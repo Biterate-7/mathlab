@@ -1,0 +1,17 @@
+import { exploreArea, exploreRevolution } from "./area";
+import { evaluateExpression, parseExpression } from "./evaluate";
+import { operate } from "./operations";
+import { exploreSeries } from "./series";
+import { measureSolid } from "./solids";
+import type { MathOperation, MathRequests } from "./types";
+
+/** Everything the maths engine can be asked. The app only runs these in a worker. */
+export const operations: { [K in MathOperation]: (input: MathRequests[K]["input"]) => MathRequests[K]["output"] } = {
+  evaluate: evaluateExpression,
+  parse: parseExpression,
+  operate,
+  series: exploreSeries,
+  area: exploreArea,
+  revolution: exploreRevolution,
+  solid: measureSolid,
+};

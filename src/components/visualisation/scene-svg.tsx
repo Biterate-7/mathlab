@@ -1,0 +1,40 @@
+import { memo } from "react";
+import type { Scene, SceneItem } from "@/lib/visualisation/scene";
+
+const round = (n: number) => Math.round(n * 100) / 100;
+
+function Item({ item }: { item: SceneItem }) {
+  switch (item.kind) {
+    case "path": {
+      const d = item.lines.map((line) => `M${line.map(([x, y]) => `${round(x)} ${round(y)}`).join("L")}${item.closed ? "Z" : ""}`).join("");
+      return (
+        <path d={d} fill={item.fill ?? "none"} fillOpacity={item.fillOpacity} stroke={item.stroke} strokeWidth={item.strokeWidth} strokeDasharray={item.dash?.join(" ")} strokeLinejoin="round" />
+      );
+    }
+    case "rect":
+      return (
+        <rect x={round(item.x)} y={round(item.y)} width={round(item.width)} height={round(item.height)} fill={item.fill ?? "none"} fillOpacity={item.fillOpacity} stroke={item.stroke} strokeWidth={item.strokeWidth} strokeDasharray={item.dash?.join(" ")} />
+      );
+    case "circle":
+      return <circle cx={round(item.x)} cy={round(item.y)} r={item.radius} fill={item.fill ?? "none"} stroke={item.stroke} strokeWidth={item.strokeWidth} />;
+    case "text":
+      return (
+        <text x={round(item.x)} y={round(item.y)} fontSize={item.size} fill={item.color} textAnchor={item.anchor} className={`${item.italic ? "font-serif italic" : "tabular-nums"} ${item.halo ? "graph-label" : ""}`}>
+          {item.text}
+        </text>
+      );
+    case "image":
+      return <image x={item.x} y={item.y} width={item.width} height={item.height} href={item.href} />;
+  }
+}
+
+/** Draws a scene on the page. */
+export const SceneSvg = memo(function SceneSvg({ scene, className = "" }: { scene: Scene; className?: string }) {
+  return (
+    <svg role="img" aria-label={scene.label} viewBox={`0 0 ${scene.width} ${scene.height}`} className={`block w-full ${className}`} style={{ aspectRatio: `${scene.width} / ${scene.height}` }}>
+      {scene.items.map((item, i) => (
+        <Item key={i} item={item} />
+      ))}
+    </svg>
+  );
+});

@@ -1,0 +1,227 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "STIX Two Text Variable", "STIX Two Text", Cambria, Georgia, serif;
+
+  --color-canvas: #ffffff;
+  --color-panel: #f5f6f7;
+  --color-panel-strong: #e9ebee;
+  --color-line: #dfe2e6;
+  --color-line-strong: #c3c9d0;
+  --color-ink: #16191d;
+  --color-muted: #59626d;
+  --color-faint: #69727d;
+  --color-accent: #1d4e89;
+  --color-accent-soft: #e6eef7;
+  --color-danger: #a92a22;
+  --color-danger-soft: #fbeeed;
+
+  --shadow-pop: 0 1px 2px rgb(22 25 29 / 0.06), 0 8px 24px rgb(22 25 29 / 0.12);
+}
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  [role="button"] {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 1px;
+  }
+  /* Writing surfaces show a caret; an outline as well would be noise. */
+  .writing-surface:focus-visible,
+  .writing-surface :focus-visible {
+    outline: none;
+  }
+  ::placeholder {
+    color: var(--color-faint);
+    opacity: 1;
+  }
+  [popover] {
+    margin: 0;
+    inset: auto;
+    color: inherit;
+  }
+  dialog {
+    margin: auto;
+    color: inherit;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0.01ms !important;
+      animation-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+/* ------------------------------------------------------- mathematical input */
+
+math-field {
+  display: block;
+  width: 100%;
+  min-height: 1.9em;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-ink);
+  font-size: inherit;
+  --caret-color: var(--color-accent);
+  --selection-color: var(--color-ink);
+  --selection-background-color: #cfe0f3;
+  --contains-highlight-background-color: transparent;
+  --placeholder-color: var(--color-accent);
+  --placeholder-opacity: 0.55;
+  --smart-fence-color: var(--color-faint);
+}
+math-field:focus-within,
+math-field:focus {
+  outline: none;
+}
+math-field::part(menu-toggle),
+math-field::part(virtual-keyboard-toggle) {
+  display: none;
+}
+@media (pointer: coarse) {
+  math-field::part(virtual-keyboard-toggle) {
+    display: flex;
+  }
+}
+math-field::part(container) {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+/* --------------------------------------------------------------- rich text */
+
+.rich-text {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.rich-text:focus {
+  outline: none;
+}
+.rich-text p + p,
+.rich-text ul,
+.rich-text ol {
+  margin-top: 0.5em;
+}
+.rich-text ul,
+.rich-text ol {
+  padding-left: 1.4em;
+}
+.rich-text ul {
+  list-style: disc;
+}
+.rich-text ol {
+  list-style: decimal;
+}
+.rich-text li::marker {
+  color: var(--color-muted);
+}
+.rich-text code {
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  background: var(--color-panel);
+  font-size: 0.85em;
+}
+.rich-text p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--color-faint);
+  pointer-events: none;
+}
+.inline-math {
+  border-radius: 3px;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.inline-math:hover,
+.inline-math.is-selected {
+  background: var(--color-accent-soft);
+}
+
+/* ------------------------------------------------------------------ graphs */
+
+.graph-surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.graph-surface:active {
+  cursor: grabbing;
+}
+.graph-surface text {
+  font-family: var(--font-sans);
+}
+
+/* ------------------------------------------------------------- block frame */
+
+.block-tools {
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.block-frame:hover .block-tools,
+.block-frame:focus-within .block-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .block-tools {
+    opacity: 1;
+  }
+}
+/* The block commands act on, while the person is typing elsewhere. */
+.block-frame[data-selected="true"]:not(:focus-within)::before {
+  content: "";
+  position: absolute;
+  inset: 0.375rem auto 0.375rem -0.6rem;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-accent);
+  opacity: 0.55;
+}
+.command-text {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.command-text .rich-math {
+  font-size: 1.05em;
+}
+.insert-line {
+  opacity: 0;
+  transition: opacity 100ms;
+}
+.insert-line:hover,
+.insert-line:focus-visible,
+.insert-line[data-open="true"] {
+  opacity: 1;
+}
+
+/* Axis numbers stay legible where a curve or grid line runs through them. */
+.graph-label {
+  paint-order: stroke;
+  stroke: var(--color-canvas);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
