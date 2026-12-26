@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CONFIDENCE, interpret, proseWithMaths, sentences, type Interpretation } from "@/lib/spoken/interpret";
+import { CONFIDENCE, interpret, proseWithMaths, type Interpretation } from "@/lib/words/interpret";
 
 const intentOf = (text: string) => interpret(text).intent;
 const actionOf = (text: string) => {
@@ -15,15 +15,14 @@ describe("intent", () => {
     ["The derivative is positive", "explanation"],
     ["Actually, change the exponent to three", "correction"],
     ["Substitute two into that equation", "instruction"],
-    ["Can you hear me?", "conversation"],
+    ["Can you help me?", "conversation"],
     ["I think we should get some lunch after this.", "conversation"],
     ["Are you hungry?", "conversation"],
     ["He told me about the football yesterday", "conversation"],
     ["what time is it", "conversation"],
     ["I have two dogs", "conversation"],
-    ["Thank you.", "noise"],
-    ["[Music]", "noise"],
-    ["you", "noise"],
+    ["Thank you.", "conversation"],
+    ["???", "noise"],
     ["go back to equation one", "reference"],
     ["the first equation", "reference"],
     ["Now I need to factorise.", "explanation"],
@@ -33,7 +32,6 @@ describe("intent", () => {
     ["we multiply both sides by two", "explanation"],
     ["x squared plus", "unfinished"],
     ["yes", "control"],
-    ["stop listening", "control"],
     ["why is the discriminant negative?", "unclear"],
     ["the derivative of x cubed", "expression"],
     ["find the derivative of x cubed", "instruction"],
@@ -54,9 +52,9 @@ describe("intent", () => {
     expect(interpret("a").confidence).toBeLessThan(CONFIDENCE.act);
     expect(interpret("five").confidence).toBeLessThan(CONFIDENCE.act);
   });
-  it("is less sure where words had to be mended", () => {
-    expect(actionOf("Facto Rhys the equation.")).toMatchObject({ do: "transform", into: "factorised" });
-    expect(interpret("Facto Rhys the equation.").confidence).toBeLessThan(interpret("Expand the equation.").confidence);
+  it("is less sure where a misspelling had to be put right", () => {
+    expect(actionOf("Differenciate the equation.")).toMatchObject({ do: "differentiate" });
+    expect(interpret("Differenciate the equation.").confidence).toBeLessThan(interpret("Differentiate the equation.").confidence);
   });
 });
 
@@ -107,8 +105,5 @@ describe("corrections", () => {
 describe("prose", () => {
   it("sets the mathematics in it", () => {
     expect(proseWithMaths("the derivative of the expression is two x")).toEqual({ markdown: "The derivative of the expression is $2x$.", spans: 1 });
-  });
-  it("keeps sentences apart but not decimals", () => {
-    expect(sentences("x equals 3.5. Now square both sides.")).toEqual(["x equals 3.5.", "Now square both sides."]);
   });
 });

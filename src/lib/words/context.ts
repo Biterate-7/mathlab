@@ -4,7 +4,7 @@ import { nameOf } from "@/lib/notebook/names";
 import { originOf, type Origin } from "@/lib/notebook/origin";
 import type { Target } from "./interpret";
 
-/** One expression that can be referred to: a block on the page, or something said and not yet accepted. */
+/** One expression that can be referred to: a block on the page, or something written in words and not yet accepted. */
 export interface Entry {
   id: string;
   isPending: boolean;
@@ -87,7 +87,7 @@ export function resolveTarget(target: Exclude<Target, { ref: "math" }>, { entrie
       const before = current === null ? undefined : entries[current - 1];
       if (!now) return only(entries.at(-1)!);
       if (!before) return only(now);
-      // Just after saying something, "the previous expression" is as often that as the one before.
+      // Just after writing something, "the previous expression" is as often that as the one before.
       return isFresh ? { found: [now, before], isUnsure: true } : only(before);
     }
     case "nth": {

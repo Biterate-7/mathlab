@@ -1,6 +1,6 @@
 # MathLab
 
-An interactive mathematics notebook: text, equations, calculations, graphs and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be typed or spoken in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"). Notebooks have a version history and export to PDF. Notebooks are stored in the browser only, and the words and the mathematics are worked out there. Typed requests MathLab can't carry out itself ("make it 100 rectangles") go to Claude through a small server route.
+An interactive mathematics notebook: text, equations, calculations, graphs and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"). Notebooks have a version history and export to PDF. Notebooks are stored in the browser only, and the words and the mathematics are worked out there. Requests MathLab can't carry out itself ("make it 100 rectangles") go to Claude through a small server route.
 
 ## Run it
 
@@ -11,22 +11,9 @@ npm run dev
 
 Then open http://localhost:3000. npm may warn that `@cortex-js/compute-engine` asks for a newer Node. That warning is harmless here, because the package runs in the browser.
 
-## Voice
-
-The microphone is off when MathLab opens. Under the writing line, choose **Push to speak** (hold the button, or click to start and again to stop) or **Continuous** (until you press Stop). What is heard waits on the page for you to accept, edit or reject, unless you turn on **Add automatically**. That adds only what is clear. Anything ambiguous or uncertain still waits, and ordinary conversation is left out.
-
-The first time, MathLab asks who should turn speech into text. No account or key is needed for either.
-
-| Choice | Where the sound goes | Needs |
-| --- | --- | --- |
-| On this device | Nowhere. Whisper (base, English) runs in the browser | About 80 MB from huggingface.co, once |
-| By the browser | Possibly to the browser's maker. Chrome sends it to Google | A browser with its own recogniser. Firefox has none |
-
-MathLab keeps no recordings. It understands English only. Settings changes the choice and deletes the speech model.
-
 ## Commands
 
-Writing, speaking and everything MathLab works out itself need no setup. Requests passed to Claude need access to the Claude API, given to the server in one of these ways:
+Writing in words and everything MathLab works out itself need no setup. Requests passed to Claude need access to the Claude API, given to the server in one of these ways:
 
 ```
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
@@ -53,9 +40,8 @@ The server has no sign-in of its own. Anyone who can reach it can spend its Clau
 | --- | --- |
 | `npm run typecheck` | Type-checks everything |
 | `npm run lint` | Lints, allowing no warnings |
-| `npm test` | Unit tests for storage, mathematics, words, voice, figures, commands, versions, PDF export and the server |
+| `npm test` | Unit tests for storage, mathematics, words, figures, commands, versions, PDF export and the server |
 | `npm run build`, then `npm run test:e2e` | Browser tests against the production build, with a scripted stand-in for Claude |
-| `npm run test:e2e recorded-speech` | Recorded speech through the real speech model. Skipped until set up: see `tests/audio/README.md` |
 | `npm run test:live` | The main scenarios with the real Claude. Needs access, and costs money |
 
 The browser tests need Chromium once: `npx playwright install chromium`.
@@ -74,12 +60,11 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/document` | PDF export: composing, typesetting, page breaks and writing the file. Loaded only when needed |
 | `src/lib/graph` | The graph view, behind an interface that hides JSXGraph |
 | `src/lib/commands` | Commands: the tools Claude can use, the context it is sent, and the code that carries out its requests |
-| `src/lib/voice` | The microphone, finding speech between pauses, and the two recognisers behind `provider.ts` |
-| `src/lib/spoken` | From words to mathematics: grammar, intent, references, corrections, and what is waiting to be accepted |
+| `src/lib/words` | From words to mathematics: grammar, intent, references, corrections, and what is waiting to be accepted |
 | `src/server/ai`, `src/app/api` | The server's part: credentials, limits and calls to Claude |
 | `src/components` | The interface |
 
-Spoken or typed words pass through `interpret.ts` (what kind of thing was said, and every way to read it), `context.ts` (which entry "this" or "equation one" is), `plan.ts` (what would be written, checked by the maths engine) and `session.ts` (write it, ask, or wait). To teach it a phrase, add to `grammar.ts` for mathematics or `interpret.ts` for instructions. To add a recogniser, implement `SpeechProvider`.
+Words pass through `interpret.ts` (what kind of thing was meant, and every way to read it), `context.ts` (which entry "this" or "equation one" is), `plan.ts` (what would be written, checked by the maths engine) and `session.ts` (write it, ask, or wait). To teach it a phrase, add to `grammar.ts` for mathematics or `interpret.ts` for instructions.
 
 A request passed to Claude goes through four layers. Claude picks tools (`server/ai`), `executor.ts` checks each request and runs it, `lib/math` does the mathematics, and `actions.ts` changes the notebook. Claude never supplies a result itself, and never touches storage or the page.
 

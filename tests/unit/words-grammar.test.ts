@@ -2,16 +2,16 @@ import { describe, expect, it } from "vitest";
 import { operations } from "@/lib/math/dispatch";
 import { writeLatex } from "@/lib/math/write-latex";
 import type { MathJson } from "@/lib/math/types";
-import { applyEdit, flatten, type Edit } from "@/lib/spoken/edits";
-import { isAmbiguous, parseSpoken, type AmbiguityKind } from "@/lib/spoken/grammar";
+import { applyEdit, flatten, type Edit } from "@/lib/words/edits";
+import { isAmbiguous, parseWords, type AmbiguityKind } from "@/lib/words/grammar";
 
-const latexOf = (phrase: string, isTyped = false) => {
-  const outcome = parseSpoken(phrase, undefined, isTyped);
+const latexOf = (phrase: string) => {
+  const outcome = parseWords(phrase);
   return outcome.status === "read" ? outcome.readings.map((r) => r.latex) : outcome.reason;
 };
 const isReadable = (latex: string) => operations.read({ latex }).status === "parsed";
 
-describe("spoken mathematics with one meaning", () => {
+describe("mathematics in words with one meaning", () => {
   it.each([
     ["x squared plus three x minus four equals zero", "x^2+3x-4=0"],
     ["x squared plus 3x minus 4 equals 0", "x^2+3x-4=0"],
@@ -42,7 +42,7 @@ describe("spoken mathematics with one meaning", () => {
     ["x equals minus two or minus three", "x=-2\\quad\\text{or}\\quad x=-3"],
     ["pi r squared", "\\pi r^2"],
   ])("%s", (phrase, expected) => {
-    const outcome = parseSpoken(phrase);
+    const outcome = parseWords(phrase);
     if (outcome.status !== "read") throw new Error(outcome.reason);
     expect(outcome.readings[0]!.latex.replace(/\\(?:le|ge)q/g, (m) => m.slice(0, -1))).toBe(expected);
     expect(isAmbiguous(outcome.readings)).toBe(false);
@@ -50,34 +50,40 @@ describe("spoken mathematics with one meaning", () => {
   });
 });
 
-describe("spoken mathematics with several meanings", () => {
+describe("mathematics in words with several meanings", () => {
   it.each([
     ["one over x plus two", ["\\frac{1}{x}+2", "\\frac{1}{x+2}"]],
     ["the square root of x plus three", ["\\sqrt{x}+3", "\\sqrt{x+3}"]],
     ["e to the x plus one", ["e^x+1", "e^{x+1}"]],
   ])("asks about “%s”", (phrase, expected) => {
-    const outcome = parseSpoken(phrase);
+    const outcome = parseWords(phrase);
     if (outcome.status !== "read") throw new Error(outcome.reason);
     expect(isAmbiguous(outcome.readings)).toBe(true);
     expect(outcome.readings.map((r) => r.latex).sort()).toEqual([...expected].sort());
     for (const { latex } of outcome.readings) expect(isReadable(latex)).toBe(true);
   });
   it("puts the meaning picked before first", () => {
-    const first = parseSpoken("one over x plus two");
+    const first = parseWords("one over x plus two");
     if (first.status !== "read") throw new Error("unread");
     const wanted = first.readings.find((r) => r.latex === "\\frac{1}{x+2}")!;
     const preferences = new Map<AmbiguityKind, { pick: number; times: number }>(wanted.choices.map((c) => [c.kind, { pick: c.pick, times: 1 }]));
-    const again = parseSpoken("three over y plus five", preferences);
+    const again = parseWords("three over y plus five", preferences);
     expect(again.status === "read" && again.readings[0]!.latex).toBe("\\frac{3}{y+5}");
   });
-  it("takes typed symbols by the usual rules, without asking", () => {
-    expect(latexOf("1/x+2", true)).toEqual(["\\frac{1}{x}+2"]);
-    expect(latexOf("1/(x+2)", true)).toEqual(["\\frac{1}{x+2}"]);
+  it("takes symbols by the usual rules, without asking", () => {
+    expect(latexOf("1/x+2")).toEqual(["\\frac{1}{x}+2"]);
+    expect(latexOf("1/(x+2)")).toEqual(["\\frac{1}{x+2}"]);
+  });
+});
+
+describe("words often written for others", () => {
+  it.each([["pie r squared", "\\pi r^2"], ["sign of x", "\\sin x"], ["zed squared", "z^2"], ["the square route of x", "\\sqrt{x}"], ["intergral of x squared d x", "\\int x^2\\,dx"]])("“%s”", (phrase, latex) => {
+    expect(latexOf(phrase)).toEqual([latex]);
   });
 });
 
 describe("what isn’t finished or isn’t mathematics", () => {
-  it.each([["x squared plus", "unfinished"], ["", "empty"], ["can you hear me", "unknown"]])("“%s” is %s", (phrase, reason) => {
+  it.each([["x squared plus", "unfinished"], ["", "empty"], ["can you help me", "unknown"]])("“%s” is %s", (phrase, reason) => {
     expect(latexOf(phrase)).toBe(reason);
   });
 });

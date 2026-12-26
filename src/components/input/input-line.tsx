@@ -7,29 +7,25 @@ import { isLive } from "@/lib/commands/center";
 import { LIMITS } from "@/lib/commands/protocol";
 import { expressionsOf } from "@/lib/commands/refs";
 import { blockDefinitions, getBlockPlainText } from "@/lib/notebook/block-definitions";
-import { listening, spoken, useListening, useSpoken } from "@/lib/spoken";
-import { useWorkspace, workspace } from "@/lib/store";
+import { useWorkspace } from "@/lib/store";
 import { useUi } from "@/lib/store/ui";
-import type { ListeningMode } from "@/lib/voice/listening";
+import { useWords, words } from "@/lib/words";
 import { CommandResponse } from "@/components/commands/command-response";
 import { MathStatic } from "@/components/math/math-static";
 import { InlineText } from "@/components/text/rich-text-view";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
-import { ListeningStatus, ModeSwitch, ProviderChoice, PushButton } from "./voice-controls";
 
 /** What has been typed in each notebook since the app was opened, for going back to with the arrow keys. */
 const typed = new Map<string, string[]>();
 
 /**
- * Where mathematics is typed or spoken in words. MathLab reads it here and
- * works it out itself. Only what it can't do is passed to Claude, and only
- * when the person typed it or asked for that.
+ * Where mathematics is written in words. MathLab reads it here and works it out
+ * itself. Only what it can't do is passed to Claude.
  */
 export function InputLine({ notebookId, pageId, ready }: { notebookId: string; pageId: string; ready: boolean }) {
   const [text, setText] = useState("");
   const [isFocused, setFocused] = useState(false);
   const [recalled, setRecalled] = useState<number | null>(null);
-  const [asksProvider, setAsksProvider] = useState<ListeningMode | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
   const latest = useCommands((s) => s.entries.at(-1));
@@ -37,29 +33,12 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
   const isAsking = latest?.status === "asking" && latest.notebookId === notebookId;
   const selectedId = useUi((s) => s.activeBlockId);
   const isOnPage = useWorkspace((s) => s.pages[pageId]?.blockIds.includes(selectedId ?? "") ?? false);
-  const autoInsert = useWorkspace((s) => s.settings.autoInsert);
-  const isWorking = useSpoken((s) => s.working > 0);
-  const waiting = useSpoken((s) => s.proposals.filter((p) => p.pageId === pageId).length);
-  const mode = useListening((s) => s.mode);
-  const isListening = useListening((s) => s.phase !== null);
+  const isWorking = useWords((s) => s.working > 0);
+  const waiting = useWords((s) => s.proposals.filter((p) => p.pageId === pageId).length);
 
   useEffect(() => {
-    if (ready) spoken.open(notebookId, pageId);
+    if (ready) words.open(notebookId, pageId);
   }, [notebookId, pageId, ready]);
-
-  // Leaving the page or the tab turns the microphone off, so it is never on out of sight.
-  useEffect(() => {
-    const onHidden = () => {
-      if (document.visibilityState !== "hidden" || !listening.isOpen) return;
-      listening.release();
-      spoken.tell("info", "Listening stopped when you left this tab.");
-    };
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      document.removeEventListener("visibilitychange", onHidden);
-      listening.close();
-    };
-  }, [pageId]);
 
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
@@ -81,7 +60,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     });
 
   const send = () => {
-    if (text.trim() === "" && waiting > 0) return void spoken.hear({ transcript: "accept", source: "typed" });
+    if (text.trim() === "" && waiting > 0) return void words.submit("accept");
     if (!canSend) return;
     setRecalled(null);
     setText("");
@@ -89,12 +68,12 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     const sent = text;
     typed.set(notebookId, [...(typed.get(notebookId) ?? []), sent].slice(-50));
     commands.dismiss();
-    void spoken.hear({ transcript: sent, source: "typed" }).then((outcome) => outcome === "not-understood" && ask(sent));
+    void words.submit(sent).then((outcome) => outcome === "not-understood" && ask(sent));
   };
 
-  const edit = (transcript: string) => {
-    setText(transcript);
-    spoken.dismissNotice();
+  const edit = (entry: string) => {
+    setText(entry);
+    words.dismissNotice();
     field.current?.focus();
   };
 
@@ -104,8 +83,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
       event.preventDefault();
       send();
     } else if (event.key === "Escape") {
-      if (isListening) listening.close();
-      else field.current?.blur();
+      field.current?.blur();
     } else if ((event.key === "ArrowUp" && (text === "" || recalled !== null)) || (event.key === "ArrowDown" && recalled !== null)) {
       const past = typed.get(notebookId) ?? [];
       const next = (recalled ?? past.length) + (event.key === "ArrowUp" ? -1 : 1);
@@ -123,8 +101,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      {asksProvider && <ProviderChoice mode={asksProvider} onDone={() => setAsksProvider(null)} />}
-      <SpokenNotice onEdit={edit} onAsk={live ? null : ask} />
+      <WordsNotice onEdit={edit} />
       <CommandResponse notebookId={notebookId} pageId={pageId} onRetry={() => field.current?.focus()} />
       <form
         onSubmit={(event: FormEvent) => {
@@ -139,7 +116,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             ref={field}
             aria-label="Mathematics in words"
             aria-describedby={hintId}
-            placeholder={isAsking ? "Choose above, or type your answer" : "Write mathematics in words, or say what to do with it"}
+            placeholder={isAsking ? "Choose above, or type your answer" : "Write mathematics in words, or give an instruction"}
             value={text}
             maxLength={LIMITS.instruction}
             onChange={(e) => {
@@ -149,12 +126,6 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             onKeyDown={onKeyDown}
             className="max-h-40 min-w-0 flex-1 overflow-y-auto py-1.5 leading-5"
           />
-          {mode === "push" && <PushButton />}
-          {mode === "continuous" && (
-            <button type="button" onClick={() => listening.release()} aria-label="Stop listening" title="Stop listening" className="flex h-8 items-center gap-1.5 rounded bg-danger px-2.5 text-[13px] font-medium text-white">
-              <Square size={10} fill="currentColor" aria-hidden /> Stop
-            </button>
-          )}
           {live && !isAsking ? (
             // The keys keep one button from turning into the other in the middle of a click.
             <button key="stop" type="button" onClick={() => commands.stop()} aria-label="Stop Claude" title="Stop" className="flex size-8 items-center justify-center rounded bg-panel-strong text-ink hover:bg-line">
@@ -173,23 +144,16 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
           )}
         </div>
       </form>
-      <div className="flex min-h-7 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[12px] leading-4 text-faint">
-        <ModeSwitch onAsk={setAsksProvider} />
-        <ListeningStatus isWorking={isWorking} />
+      <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[12px] leading-4 text-faint">
+        {isWorking && <span role="status" className="text-muted">Working…</span>}
         {waiting > 0 && <WaitingCount count={waiting} />}
-        {isOnPage && selectedId && !isListening && <Selection blockId={selectedId} />}
+        {isOnPage && selectedId && <Selection blockId={selectedId} />}
         <UndoLast />
-        {mode !== "off" && (
-          <label className="ml-auto flex items-center gap-1.5 text-muted" title="What was understood clearly goes straight on the page. Anything uncertain still waits for you.">
-            <input type="checkbox" className="size-3.5 accent-accent" checked={autoInsert} onChange={(e) => workspace.updateSettings({ autoInsert: e.target.checked })} />
-            Add automatically
-          </label>
-        )}
+        {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
+        <p id={hintId} className={isFocused ? "" : "opacity-0"}>
+          MathLab reads this here. A request it can’t carry out itself is sent to Claude, by Anthropic, with this page.
+        </p>
       </div>
-      {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
-      <p id={hintId} className={`px-1 text-[12px] leading-4 text-faint ${isFocused ? "" : "opacity-0"}`}>
-        MathLab reads this here. A typed request it can’t carry out itself is sent to Claude, by Anthropic, with this page.
-      </p>
     </div>
   );
 }
@@ -200,50 +164,35 @@ function WaitingCount({ count }: { count: number }) {
   return (
     <span className="flex items-center gap-2 text-muted">
       {count === 1 ? "1 entry is waiting" : `${count} entries are waiting`}
-      {count > 1 && <button type="button" onClick={() => void spoken.acceptAll()} className={LINK}>Accept all</button>}
+      {count > 1 && <button type="button" onClick={() => void words.acceptAll()} className={LINK}>Accept all</button>}
     </span>
   );
 }
 
 function UndoLast() {
-  const label = useSpoken((s) => s.undoable);
+  const label = useWords((s) => s.undoable);
   if (!label) return null;
   return (
     <span className="flex items-center gap-2 text-muted">
-      {label}. <button type="button" onClick={() => spoken.undo()} className={LINK}>Undo</button>
+      {label}. <button type="button" onClick={() => words.undo()} className={LINK}>Undo</button>
     </span>
   );
 }
 
-/** Why something said did nothing, with the words kept so they can be put right. */
-function SpokenNotice({ onEdit, onAsk }: { onEdit(transcript: string): void; onAsk: ((transcript: string) => void) | null }) {
-  const notice = useSpoken((s) => s.notice);
-  const problem = useListening((s) => s.problem);
-  if (!notice && !problem) return null;
-  const message = problem?.message ?? notice!.message;
-  const transcript = problem ? null : notice!.transcript;
-  const isProblem = problem !== null || notice!.kind === "problem";
+/** Why an entry did nothing, with the words kept so they can be put right. */
+function WordsNotice({ onEdit }: { onEdit(text: string): void }) {
+  const notice = useWords((s) => s.notice);
+  if (!notice) return null;
+  const { message, text } = notice;
+  const isProblem = notice.kind === "problem";
   return (
-    <div role={isProblem ? "alert" : "status"} data-testid="spoken-notice" className="mb-2 flex items-start gap-3 rounded-lg border border-line bg-canvas py-2 pr-2 pl-4">
+    <div role={isProblem ? "alert" : "status"} data-testid="words-notice" className="mb-2 flex items-start gap-3 rounded-lg border border-line bg-canvas py-2 pr-2 pl-4">
       <div className="min-w-0 flex-1">
-        {transcript && <p className="truncate text-[13px] text-muted" title={transcript}>“{transcript}”</p>}
+        {text && <p className="truncate text-[13px] text-muted" title={text}>“{text}”</p>}
         <p className={isProblem ? "text-danger" : ""}><InlineText text={message} /></p>
-        {transcript && (
-          <p className="mt-0.5 flex gap-3 text-[13px]">
-            <button type="button" onClick={() => onEdit(transcript)} className={LINK}>Edit and try again</button>
-            {notice!.canAsk && onAsk && (
-              <button
-                type="button"
-                title="Sends these words and this page to Claude, by Anthropic"
-                onClick={() => {
-                  spoken.dismissNotice();
-                  onAsk(transcript);
-                }}
-                className={LINK}
-              >
-                Ask Claude
-              </button>
-            )}
+        {text && (
+          <p className="mt-0.5 text-[13px]">
+            <button type="button" onClick={() => onEdit(text)} className={LINK}>Edit and try again</button>
           </p>
         )}
       </div>
@@ -251,10 +200,7 @@ function SpokenNotice({ onEdit, onAsk }: { onEdit(transcript: string): void; onA
         type="button"
         aria-label="Close"
         title="Close"
-        onClick={() => {
-          spoken.dismissNotice();
-          listening.clearProblem();
-        }}
+        onClick={() => words.dismissNotice()}
         className="flex size-7 shrink-0 items-center justify-center rounded text-muted hover:bg-panel-strong hover:text-ink"
       >
         <X size={14} />

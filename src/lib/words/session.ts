@@ -10,27 +10,25 @@ import type { AngleUnit, Block } from "@/lib/notebook/model";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
 import { sceneOf, type PendingEntry, type Scene } from "./context";
 import type { AmbiguityKind, Preferences } from "./grammar";
-import { CONFIDENCE, continues, interpret, sentences, type Interpretation } from "./interpret";
+import { CONFIDENCE, interpret, type Interpretation } from "./interpret";
 import { isClear, planAction, planCorrection, planExpression, PlanIssue, type Option, type Plan, type PlanContext, type Step } from "./plan";
 
 /**
- * Takes what was typed or said and turns it into entries in the notebook. What
+ * Takes what was written in words and turns it into entries in the notebook. What
  * isn't certain waits on the page as a proposal until the person accepts,
  * changes or rejects it. Nothing reaches the notebook itself by guesswork.
  */
-export type Source = "typed" | "push" | "continuous";
-
 export interface Proposal {
   id: string;
   pageId: string;
-  /** The words it came from, as they were recognised. */
-  transcript: string;
+  /** The words it came from. */
+  text: string;
   summary: string;
   options: Option[];
-  /** Which option will be added. Null until the person has said which they meant. */
+  /** Which option will be added. Null until the person has picked the one they meant. */
   chosen: number | null;
-  /** Why it is waiting: several meanings, an unsure reading, or simply the setting. */
-  reason: "choose" | "check" | "remove" | "setting";
+  /** Why it is waiting: several meanings, an unsure reading, something to be removed, or only to be accepted. */
+  reason: "choose" | "check" | "remove" | "ready";
   /** The block it will go below. Null for the top of the page. */
   after: string | null;
   name: string | null;
@@ -42,12 +40,10 @@ export interface Notice {
   kind: "info" | "problem";
   message: string;
   /** Kept so that it can be edited and tried again. */
-  transcript: string | null;
-  /** Set when Claude could be asked instead. */
-  canAsk: boolean;
+  text: string | null;
 }
 
-export interface SpokenState {
+export interface WordsState {
   proposals: Proposal[];
   notice: Notice | null;
   working: number;
@@ -56,26 +52,16 @@ export interface SpokenState {
   redoable: boolean;
 }
 
-export interface Heard {
-  transcript: string;
-  source: Source;
-  /** How sure the recogniser was, from 0 to 1, if it says. */
-  confidence?: number | null;
-}
-
-/** What became of something typed: done or waiting here, or not something MathLab can do by itself. */
+/** What became of an entry: done or waiting here, or not something MathLab can do by itself. */
 export type Outcome = "handled" | "not-understood";
 
-export interface SpokenOptions {
+export interface WordsOptions {
   api: WorkspaceApi;
   math: MathRunner;
   player?: FigurePlayer;
-  settings(): { autoInsert: boolean; angleUnit: AngleUnit };
+  settings(): { angleUnit: AngleUnit };
   /** The block the person is working on. */
   selection: { get(): string | null; set(blockId: string | null): void };
-  /** "Stop listening" was said. */
-  onStop?(): void;
-  now?(): number;
 }
 
 interface Change {
@@ -85,30 +71,16 @@ interface Change {
   run(): Promise<string | null>;
   undo(): number;
 }
-interface Said {
-  transcript: string;
-  at: number;
-  /** The proposal or block it became. */
-  id: string | null;
-  latex: string | null;
-}
 
-/** How long a sentence can be carried on for, and how soon the same words are taken for an echo. */
-const CONTINUES_MS = 20_000;
-const ECHO_MS = 2_500;
 const NEVER: never[] = [];
 
-export class SpokenSession {
-  readonly store: StoreApi<SpokenState> = createStore(() => ({ proposals: [], notice: null, working: 0, undoable: null, redoable: false }));
+export class WordsSession {
+  readonly store: StoreApi<WordsState> = createStore(() => ({ proposals: [], notice: null, working: 0, undoable: null, redoable: false }));
   private readonly preferences = new Map<AmbiguityKind, { pick: number; times: number }>();
   private queue: Promise<unknown> = Promise.resolve();
   private done: Change[] = [];
   private undone: Change[] = [];
   private lastMade: string | null = null;
-  private lastSaid: Said | null = null;
-  /** Mathematics that broke off, waiting for its other half. */
-  private held: Said | null = null;
-  private lastHeard: { text: string; at: number } | null = null;
   private variable: string | null = null;
   private lastVariable: string | null = null;
   /** What was selected when the latest proposal was made. */
@@ -116,12 +88,9 @@ export class SpokenSession {
   private place: { notebookId: string; pageId: string } | null = null;
   private notices = 0;
 
-  constructor(private readonly options: SpokenOptions) {}
+  constructor(private readonly options: WordsOptions) {}
 
-  private get now(): number {
-    return this.options.now?.() ?? Date.now();
-  }
-  private get state(): SpokenState {
+  private get state(): WordsState {
     return this.store.getState();
   }
 
@@ -129,12 +98,12 @@ export class SpokenSession {
   open(notebookId: string, pageId: string): void {
     if (this.place?.pageId === pageId) return;
     this.place = { notebookId, pageId };
-    this.lastMade = this.lastSaid = this.held = this.variable = this.lastVariable = null;
+    this.lastMade = this.variable = this.lastVariable = null;
     [this.done, this.undone] = [[], []];
     this.store.setState({ notice: null, undoable: null, redoable: false });
   }
 
-  /** Things are taken one at a time, in the order they were said. */
+  /** Things are taken one at a time, in the order they were written. */
   private inTurn<T>(work: () => Promise<T>): Promise<T> {
     this.store.setState((s) => ({ working: s.working + 1 }));
     const result = this.queue.then(work);
@@ -142,32 +111,23 @@ export class SpokenSession {
     return result;
   }
 
-  hear(heard: Heard): Promise<Outcome> {
+  submit(entry: string): Promise<Outcome> {
     return this.inTurn(async () => {
-      const text = heard.transcript.trim();
+      const text = entry.trim();
       if (!text || !this.place) return "handled";
-      if (heard.source === "continuous") {
-        const isEcho = this.lastHeard?.text === text && this.now - this.lastHeard.at < ECHO_MS;
-        this.lastHeard = { text, at: this.now };
-        if (isEcho) return "handled";
+      try {
+        return await this.take(text);
+      } catch (error) {
+        if (!(error instanceof PlanIssue || error instanceof CommandIssue)) console.error("An entry could not be used", error);
+        this.tell("problem", error instanceof PlanIssue || error instanceof CommandIssue ? error.message : "Something went wrong. Your page is unchanged.", text);
+        return "handled";
       }
-      let outcome: Outcome = "handled";
-      const parts = heard.source === "typed" ? [text] : sentences(text);
-      for (const part of parts) {
-        try {
-          if ((await this.take(part, heard)) === "not-understood") outcome = "not-understood";
-        } catch (error) {
-          if (!(error instanceof PlanIssue || error instanceof CommandIssue)) console.error("Something said could not be used", error);
-          this.tell("problem", error instanceof PlanIssue || error instanceof CommandIssue ? error.message : "Something went wrong. Your page is unchanged.", part);
-        }
-      }
-      return outcome;
     });
   }
 
-  tell(kind: Notice["kind"], message: string, transcript: string | null = null, canAsk = false): void {
+  tell(kind: Notice["kind"], message: string, text: string | null = null): void {
     this.notices += 1;
-    this.store.setState({ notice: { id: this.notices, kind, message, transcript, canAsk } });
+    this.store.setState({ notice: { id: this.notices, kind, message, text } });
   }
   dismissNotice(): void {
     this.store.setState({ notice: null });
@@ -175,36 +135,25 @@ export class SpokenSession {
 
   // --------------------------------------------------------- understanding
 
-  private async take(transcript: string, heard: Heard): Promise<Outcome> {
-    const isTyped = heard.source === "typed";
-    const said = this.joined(transcript, isTyped);
-    const { meaning } = said;
-    // The recogniser's doubts count, though it is often unsure of what it got right.
-    const confidence = meaning.confidence * (heard.confidence == null ? 1 : 0.75 + 0.25 * Math.min(1, Math.max(0, heard.confidence)));
-    if (meaning.intent !== "unfinished") this.held = null;
+  private async take(text: string): Promise<Outcome> {
+    // LaTeX means what it says.
+    const meaning = /\\[a-zA-Z]/.test(text) ? latexMeaning(text) : interpret(text, { preferences: this.preferences as Preferences });
     if (meaning.intent !== "noise" && meaning.intent !== "conversation") this.dismissNotice();
 
     switch (meaning.intent) {
       case "noise": return "handled";
-      case "conversation":
-        if (isTyped) return "not-understood";
-        // While listening continuously, talk that isn't about the mathematics passes without comment.
-        if (heard.source === "push") this.tell("info", "That didn’t sound like mathematics, so nothing was added.", transcript, true);
-        return "handled";
+      case "conversation": return "not-understood";
       case "unfinished":
-        this.held = { transcript: said.text, at: this.now, id: null, latex: null };
-        this.tell("info", "That stops part way. Carry on, or edit it.", said.text);
+        this.tell("info", "That stops part way. Edit it to finish it.", text);
         return "handled";
       case "unclear":
         if (meaning.isInstruction) {
-          const steps = inSteps(said.text);
-          if (steps.length > 1 && steps.every((step) => isSimpleInstruction(interpret(step, { isTyped })))) {
-            for (const step of steps) await this.take(step, heard);
-            return "handled";
-          }
+          const steps = inSteps(text);
+          if (steps.length < 2 || !steps.every((step) => isSimpleInstruction(interpret(step)))) return "not-understood";
+          for (const step of steps) await this.take(step);
+          return "handled";
         }
-        if (isTyped && meaning.isInstruction) return "not-understood";
-        this.tell("problem", meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.", transcript, meaning.isInstruction);
+        this.tell("problem", meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.", text);
         return "handled";
       case "control": await this.control(meaning); return "handled";
       default: {
@@ -216,39 +165,10 @@ export class SpokenSession {
         const context = await this.context();
         const plan = await this.plan(meaning, context);
         this.remember(meaning);
-        await this.settle(plan, said, confidence, heard.source, context.scene);
+        await this.settle(plan, text, meaning.confidence, context.scene);
         return "handled";
       }
     }
-  }
-
-  /** What was said may carry on from the last thing: "x squared plus", then "three x". */
-  private joined(transcript: string, isTyped: boolean): { text: string; meaning: Interpretation; replaces: Said | null } {
-    const read = (text: string) => interpret(text, { preferences: this.preferences as Preferences, isTyped });
-    const alone = { text: transcript, meaning: /\\[a-zA-Z]/.test(transcript) ? latexMeaning(transcript) : read(transcript), replaces: null };
-    if (isTyped) return alone;
-    const isRecent = (said: Said | null): said is Said => said !== null && this.now - said.at < CONTINUES_MS;
-    const join = (said: Said) => {
-      const text = `${said.transcript.replace(/[\s.,;]+$/, "")} ${transcript}`;
-      return { text, meaning: read(text) };
-    };
-    if (isRecent(this.held)) {
-      const whole = join(this.held);
-      if (whole.meaning.intent === "expression" || (whole.meaning.intent === "unfinished" && alone.meaning.intent !== "expression")) return { ...whole, replaces: null };
-      return alone;
-    }
-    if (isRecent(this.lastSaid) && this.isUntouched(this.lastSaid) && continues(transcript) && ["expression", "unfinished", "unclear"].includes(alone.meaning.intent)) {
-      const whole = join(this.lastSaid);
-      if (whole.meaning.intent === "expression") return { ...whole, replaces: this.lastSaid };
-    }
-    return alone;
-  }
-
-  private isUntouched({ id, latex }: Said): boolean {
-    if (id === null) return false;
-    if (this.state.proposals.some((p) => p.id === id)) return true;
-    const block = this.options.api.getBlock(id);
-    return block?.type === "equation" && block.content.latex === latex;
   }
 
   private async plan(meaning: Interpretation, context: PlanContext): Promise<Plan> {
@@ -292,8 +212,8 @@ export class SpokenSession {
 
   // ------------------------------------------------------------- deciding
 
-  /** Puts it on the page if it is certain and that is what the person has chosen. Otherwise it waits. */
-  private async settle(plan: Plan, said: { text: string; replaces: Said | null }, confidence: number, source: Source, scene: Scene): Promise<void> {
+  /** Puts it on the page if it is certain. Otherwise it waits. */
+  private async settle(plan: Plan, text: string, confidence: number, scene: Scene): Promise<void> {
     const [best] = plan.options;
     const clear = isClear(plan.options);
     const removes = best!.step.kind === "remove";
@@ -305,7 +225,7 @@ export class SpokenSession {
       if (!scene.entries.find((e) => e.id === step.id)?.isPending) this.options.selection.set(step.id);
       return;
     }
-    // Saying the answer after MathLab has worked it out doesn't write it twice.
+    // Writing the answer after MathLab has worked it out doesn't add it twice.
     const current = scene.current === null ? undefined : scene.entries[scene.current];
     if (isSure && scene.isFresh && step.kind === "equation" && step.origin === null && current?.origin?.author === "engine" && current.latex === step.latex) {
       this.tell("info", "That’s already there.");
@@ -317,30 +237,19 @@ export class SpokenSession {
       return;
     }
 
-    const replaced = said.replaces && this.state.proposals.find((p) => p.id === said.replaces!.id);
-    const wasPlaced = said.replaces !== null && !replaced ? said.replaces : null;
-    const options = wasPlaced
-      ? plan.options.map((o): Option => ({ ...o, step: { kind: "change", id: wasPlaced.id!, latex: o.latex! } }))
-      : plan.options;
-    const proposal: Proposal = {
-      id: replaced?.id ?? createId("cmd"), pageId: this.place!.pageId, transcript: said.text, summary: wasPlaced ? "Carry on from this" : plan.summary, options,
-      chosen: clear ? 0 : null,
-      reason: removes ? "remove" : !clear ? "choose" : confidence < CONFIDENCE.act ? "check" : "setting",
-      after: null, name: null, confidence,
-    };
     const blockIds = (await this.blocks()).map((b) => b.id);
     const selected = this.options.selection.get();
-    proposal.after = replaced ? replaced.after : selected !== null && blockIds.includes(selected) ? selected : (blockIds.at(-1) ?? null);
-
-    const isExpression = step.kind === "equation" && step.origin === null;
-    const isAllowed = source === "typed" || this.options.settings().autoInsert;
-    if (isSure && isAllowed && !replaced) {
-      const id = await this.apply(proposal, options[0]!);
-      this.lastSaid = isExpression ? { transcript: said.text, at: this.now, id, latex: best!.latex } : null;
+    const proposal: Proposal = {
+      id: createId("cmd"), pageId: this.place!.pageId, text, summary: plan.summary, options: plan.options,
+      chosen: clear ? 0 : null,
+      reason: removes ? "remove" : clear ? "check" : "choose",
+      after: selected !== null && blockIds.includes(selected) ? selected : (blockIds.at(-1) ?? null), name: null, confidence,
+    };
+    if (isSure) {
+      await this.apply(proposal, best!);
       return;
     }
-    this.store.setState((s) => ({ proposals: replaced ? s.proposals.map((p) => (p.id === replaced.id ? proposal : p)) : [...s.proposals, proposal] }));
-    this.lastSaid = isExpression ? { transcript: said.text, at: this.now, id: proposal.id, latex: null } : null;
+    this.store.setState((s) => ({ proposals: [...s.proposals, proposal] }));
     this.selectedThen = selected;
   }
 
@@ -359,7 +268,7 @@ export class SpokenSession {
     this.store.setState((s) => ({ proposals: s.proposals.map((p) => (p.id === id ? { ...p, ...change } : p)) }));
   }
 
-  /** Says which option was meant. It is remembered, and tried first the next time. */
+  /** Records which option was meant. It is remembered, and tried first the next time. */
   choose(id: string, index: number): void {
     const proposal = this.state.proposals.find((p) => p.id === id);
     const option = proposal?.options[index];
@@ -370,7 +279,7 @@ export class SpokenSession {
       const before = this.preferences.get(kind);
       this.preferences.set(kind, { pick, times: before?.pick === pick ? before.times + 1 : 1 });
     }
-    this.patch(id, { chosen: index, reason: proposal.reason === "choose" ? "setting" : proposal.reason });
+    this.patch(id, { chosen: index, reason: proposal.reason === "choose" ? "ready" : proposal.reason });
   }
 
   /** Puts a proposal on the page, as it is or as the person has corrected it. */
@@ -412,7 +321,6 @@ export class SpokenSession {
 
   reject(id: string): void {
     this.store.setState((s) => ({ proposals: s.proposals.filter((p) => p.id !== id) }));
-    if (this.lastSaid?.id === id) this.lastSaid = null;
   }
 
   // --------------------------------------------------------------- doing
@@ -465,7 +373,6 @@ export class SpokenSession {
         return [{ ...p, options, after: index >= 0 && i > index && p.after === proposals[index]!.after ? blockId : p.after }];
       }),
     });
-    if (this.lastSaid?.id === proposalId) this.lastSaid = { ...this.lastSaid, id: blockId, latex: latexOf(blockId === null ? null : this.options.api.getBlock(blockId)) };
     if (blockId !== null) {
       this.lastMade = blockId;
       this.select(blockId);
@@ -528,7 +435,6 @@ export class SpokenSession {
     if (!change) return this.tell("info", "There’s nothing to undo.");
     const kept = change.undo();
     if (kept === 0) this.undone.push(change);
-    this.lastSaid = null;
     if (kept === 0) this.select(change.selected);
     this.store.setState({ undoable: this.done.at(-1)?.label ?? null, redoable: kept === 0 });
     this.tell("info", kept === 0 ? "Undone." : "That has been edited since, so it was left as it is.");
@@ -553,7 +459,6 @@ export class SpokenSession {
     const here = this.state.proposals.filter((p) => p.pageId === this.place?.pageId);
     const last = here.at(-1);
     switch (meaning.control) {
-      case "stop": this.options.onStop?.(); return;
       case "redo": void this.redo(); return;
       // Something still waiting is taken back before anything on the page.
       case "undo": return last ? this.reject(last.id) : this.undo();
@@ -580,7 +485,6 @@ const fail = (message: string): never => {
   throw new PlanIssue(message);
 };
 const isEmpty = (block: Exclude<Block, { type: "unreadable" }>) => (blockDefinitions[block.type].isEmpty as (content: unknown) => boolean)(block.content);
-const latexOf = (block: Block | null) => (block?.type === "equation" ? block.content.latex : null);
 
 const labelOf = (step: Step): string =>
   ({ equation: "Added", text: "Added", graph: "Graph added", area: "Area added", change: "Changed", remove: "Removed", name: "Named", select: "" })[step.kind];
@@ -591,7 +495,7 @@ const renamed = (step: Step, from: string, to: string): Step => {
   return "from" in step ? { ...step, from: step.from.map(swap) } : step;
 };
 
-/** Pasted or typed LaTeX means what it says. */
+/** LaTeX, with or without the signs that mark it as such. */
 function latexMeaning(text: string): Interpretation {
   const latex = text.replace(/^\s*(\${1,2}|\\\[|\\\()([\s\S]*?)(\${1,2}|\\\]|\\\))\s*$/, "$2").trim();
   return { intent: "expression", confidence: 0.95, readings: [{ json: "", latex, weight: 1, choices: [] }] };

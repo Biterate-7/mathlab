@@ -2,11 +2,11 @@ import { headOf } from "@/lib/math/mathjson";
 import type { FunctionAspect } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
 import type { Edit, Slot } from "./edits";
-import { isAmbiguous, isRelation, parseSpoken, type Preferences, type Reading } from "./grammar";
+import { isAmbiguous, isRelation, parseWords, type Preferences, type Reading } from "./grammar";
 import { repairsIn, tidy, tokenise, type Token } from "./tokens";
 
 /**
- * Decides what someone meant by what they said: mathematics to write down,
+ * Decides what someone meant by what they wrote: mathematics to write down,
  * something to do, a correction, an explanation, or nothing to do with the
  * notebook. It looks only at the words. What "this" refers to is settled
  * afterwards, against the page.
@@ -14,7 +14,7 @@ import { repairsIn, tidy, tokenise, type Token } from "./tokens";
 
 /** Which expression an instruction is about. */
 export type Target =
-  /** "last" is the latest on the page or said, "previous" the one before what is being worked on. */
+  /** "last" is the latest on the page or waiting, "previous" the one before what is being worked on. */
   | { ref: "current" | "previous" | "last" | "all" }
   | { ref: "nth"; n: number }
   /** By the label it was given, or as a function's letter. */
@@ -42,21 +42,21 @@ export type Action =
   | { do: "select"; target: Target }
   | { do: "same-variable" };
 
-export type Control = { control: "accept" | "accept-all" | "reject" | "undo" | "redo" | "stop" } | { control: "choose"; n: number };
+export type Control = { control: "accept" | "accept-all" | "reject" | "undo" | "redo" } | { control: "choose"; n: number };
 
 export type Interpretation = {
-  /** From 0 to 1, by how the words were understood. The recogniser's own doubts come on top. */
+  /** From 0 to 1, by how the words were understood. */
   confidence: number;
 } & (
   | { intent: "expression"; readings: Reading[] }
   | { intent: "instruction" | "reference"; action: Action }
-  /** Several edits when what was said to put in can itself be read in several ways. */
+  /** Several edits when what is to be put in can itself be read in several ways. */
   | { intent: "correction"; edits: Edit[]; /** The new expression, if the whole of it was given. */ whole: Reading[] | null }
   | { intent: "explanation"; markdown: string }
   | ({ intent: "control" } & Control)
   | { intent: "conversation" }
   | { intent: "noise" }
-  /** Mathematics that breaks off, so more is probably coming. */
+  /** Mathematics that breaks off. */
   | { intent: "unfinished" }
   /** Meant as mathematics or an instruction, but not understood. */
   | { intent: "unclear"; word: string | null; isInstruction: boolean }
@@ -64,8 +64,6 @@ export type Interpretation = {
 
 export interface InterpretOptions {
   preferences?: Preferences;
-  /** Typed rather than heard, so symbols mean exactly what they say. */
-  isTyped?: boolean;
 }
 
 /** From here up, an interpretation can be acted on without asking. Below `ask`, it is only reported. */
@@ -88,7 +86,7 @@ const LEAD = new RegExp(
   ].join("|")})\\b[\\s,:]*`,
   "i",
 );
-/** Someone saying what they are about to do, which is not asking for it to be done. */
+/** Someone writing what they are about to do, which is not asking for it to be done. */
 const NARRATION = /^(?:i|we|you)(?:'m|'re|'ll| am| are| will| need| have| want| can| could| should| must| might| would like)?(?: now| then| just| also)? ?(?:going to|need to|have to|want to|got to|to)?\b/i;
 
 const strip = (text: string, pattern: RegExp): string => {
@@ -98,14 +96,10 @@ const strip = (text: string, pattern: RegExp): string => {
 };
 const tail = (text: string) => text.replace(/[\s,.!?;:]+$/, "").replace(/[\s,]+(?:please|for me|now)$/i, "").trim();
 
-/** Sentences, which may each mean something different. "3.5" stays whole. */
-export const sentences = (transcript: string): string[] =>
-  transcript.split(/(?<=[.?!;])\s+(?=\S)/).map((s) => s.trim()).filter((s) => /[\p{L}\p{N}]/u.test(s));
-
 // ------------------------------------------------------------------ parsing
 
 const read = (text: string, options: InterpretOptions): Reading[] | null => {
-  const outcome = parseSpoken(text, options.preferences, options.isTyped);
+  const outcome = parseWords(text, options.preferences);
   return outcome.status === "read" ? outcome.readings : null;
 };
 /** For places where only one meaning can be used. */
@@ -422,7 +416,6 @@ const STOPWORDS = new Set("a an the is are was were be been of to in on at by fo
 /** Signs that words are meant for another person. */
 const SOCIAL = /\b(?:you|your|you're|yours|guys|mum|mom|dad|thanks|thank|hello|hey|hi|bye|goodbye|lunch|dinner|breakfast|hungry|tomorrow|yesterday|tonight|weekend|phone|homework|teacher|coffee|water|music|video|movie|football|weather|please|sorry|love|he|she|they|him|her|did|going out|what time)\b/gi;
 const ASKING = /^(?:why|how|what|which|when|where|who|explain|describe|compare|create|make|build|draw|show|tell|give|prove|rotate|find|list|write|is|are|does|do|did|can|could|would|will|should)\b|\?\s*$/i;
-const HALLUCINATED = /^\W*(?:thanks? (?:you )?(?:so much )?(?:for (?:watching|listening))?|thank you(?: very much)?|you|bye|please subscribe|\[.*\]|\(.*\)|\*.*\*|♪.*)\W*$/i;
 
 /** Function words that belong to the sentence rather than to the mathematics beside them. */
 const SENTENCE = new Set(["the", "of", "and", "or", "is", "to", "if", "as", "by", "all", "from", "point", "wrt", "comma", "otherwise"]);
@@ -432,8 +425,8 @@ const isMaths = (token: Token): boolean => token.kind === "num" || token.kind ==
  * Prose with the mathematics in it set as mathematics: "the derivative is two
  * x" has 2x in it. Anything that could be read two ways is left in words.
  */
-export function proseWithMaths(transcript: string, options: InterpretOptions = {}): { markdown: string; spans: number } {
-  const text = tidy(transcript);
+export function proseWithMaths(written: string, options: InterpretOptions = {}): { markdown: string; spans: number } {
+  const text = tidy(written);
   const tokens = tokenise(text);
   let out = "";
   let end = 0;
@@ -487,7 +480,6 @@ const CONTROLS: [RegExp, Control["control"]][] = [
   [/^(?:reject(?: (?:it|that|this))?|no|nope|discard(?: (?:it|that|this))?|cancel(?: that| it)?|never ?mind|ignore that|forget (?:it|that)|that's (?:wrong|not right))$/i, "reject"],
   [/^(?:undo(?: (?:it|that|this|the last (?:step|change|one)))?|scratch that|take that back|(?:delete|remove) (?:that|it))$/i, "undo"],
   [/^(?:redo(?: (?:it|that))?|put (?:it|that) back)$/i, "redo"],
-  [/^(?:stop listening|stop recording|(?:turn|switch) off the microphone|(?:turn|switch) the microphone off|microphone off|pause listening)$/i, "stop"],
 ];
 function controlOf(text: string): Control | null {
   const t = tail(text);
@@ -499,16 +491,16 @@ function controlOf(text: string): Control | null {
 
 // ------------------------------------------------------------------ the whole
 
-/** Interprets one sentence. */
-export function interpret(transcript: string, options: InterpretOptions = {}): Interpretation {
-  const spoken = transcript.replace(/[’‘]/g, "'").trim();
-  if (!/[\p{L}\p{N}]/u.test(spoken) || (HALLUCINATED.test(spoken) && !options.isTyped)) return { intent: "noise", confidence: 0.95 };
-  const control = controlOf(strip(spoken, FILLER) || spoken);
+/** Interprets one entry. */
+export function interpret(entry: string, options: InterpretOptions = {}): Interpretation {
+  const written = entry.replace(/[’‘]/g, "'").trim();
+  if (!/[\p{L}\p{N}]/u.test(written)) return { intent: "noise", confidence: 0.95 };
+  const control = controlOf(strip(written, FILLER) || written);
   if (control) return { intent: "control", ...control, confidence: 0.95 };
 
-  // Mishearings that were put right leave some doubt.
-  const doubt = 0.93 ** repairsIn(spoken);
-  const mended = tidy(spoken).replace(/ ?'/g, "'");
+  // Misspellings that were put right leave some doubt.
+  const doubt = 0.93 ** repairsIn(written);
+  const mended = tidy(written).replace(/ ?'/g, "'");
   let text = strip(mended, FILLER);
   const isCorrecting = CORRECTING.test(text);
   if (isCorrecting) text = strip(strip(text, CORRECTING), FILLER);
@@ -518,7 +510,7 @@ export function interpret(transcript: string, options: InterpretOptions = {}): I
   if (correction) return { intent: "correction", ...correction, confidence: 0.92 * doubt };
 
   const asked = strip(text, POLITE);
-  // "What is the derivative" is a question to answer. "Can you hear me" is not.
+  // "What is the derivative" is a question to answer. "Can you help me" is not.
   const action = actionOf(asked, options);
   if (action && action !== "unclear") {
     const isInline = "target" in action && action.target.ref === "math";
@@ -531,14 +523,14 @@ export function interpret(transcript: string, options: InterpretOptions = {}): I
 
   const statement = strip(asked, new RegExp(`${FILLER.source}|${LEAD.source}`, "i"));
   for (const words of new Set([asked, statement])) {
-    const outcome = parseSpoken(words, options.preferences, options.isTyped);
+    const outcome = parseWords(words, options.preferences);
     if (outcome.status !== "read") continue;
     const [best] = outcome.readings;
     return { intent: "expression", readings: outcome.readings, confidence: weightOf(best!.json, words !== asked) * 0.85 ** (outcome.repairs - repairsIn(words)) * doubt };
   }
 
   if (action === "unclear") return { intent: "unclear", word: null, isInstruction: true, confidence: 0.4 };
-  const outcome = parseSpoken(statement, options.preferences, options.isTyped);
+  const outcome = parseWords(statement, options.preferences);
   const words = tidy(statement);
   const tokens = tokenise(words);
   const maths = tokens.filter(isMaths).length;
@@ -557,11 +549,4 @@ function weightOf(json: MathJson, wasIntroduced: boolean): number {
   if (typeof json === "number" || typeof json === "string") return wasIntroduced ? 0.8 : 0.5;
   if (isRelation(json) || headOf(json) !== "InvisibleOperator") return 0.95;
   return 0.9;
-}
-
-/** Whether words carry on from the ones before: "plus three", "squared", "equals zero", "or minus three". */
-export function continues(transcript: string): boolean {
-  const [first, second] = tokenise(tidy(strip(transcript, FILLER)));
-  if (first?.kind !== "op" || !second) return first?.kind === "op" && ["squared", "cubed", "close", "factorial"].includes(first.op);
-  return ["plus", "times", "over", "allover", "pm", "squared", "cubed", "power", "Equal", "Less", "Greater", "LessEqual", "GreaterEqual", "NotEqual", "close", "or", "allsquared", "allcubed", "union", "intersection", "wrt", "minus"].includes(first.op);
 }

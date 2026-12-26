@@ -1,9 +1,9 @@
 /**
- * Turns a transcript into tokens the grammar understands. Recognisers write
- * the same thing in many ways ("x squared", "x²", "X-squared", "3x"), and all of
- * them have to come out alike.
+ * Turns words and symbols into tokens the grammar understands. People write the
+ * same thing in many ways ("x squared", "x²", "X-squared", "3x"), and all of them
+ * have to come out alike.
  */
-export type Token = { at: number; end: number; /** Heard as something else and put right. */ repaired?: boolean } & (
+export type Token = { at: number; end: number } & (
   | { kind: "num"; value: number }
   /** `third`, as a power or a place, and `thirds`, only as a fraction. */
   | { kind: "ord"; n: number; isFraction: boolean }
@@ -138,36 +138,18 @@ for (const [phrase, head] of FUNCTIONS) add(phrase, (at, end) => ({ kind: "fn", 
 for (const [phrase, name] of CONSTANTS) add(phrase, (at, end) => ({ kind: "id", name, at, end }));
 
 /**
- * Words recognisers write for mathematical ones. They are only believed where
- * the surrounding words leave no other sense, which the grammar decides by
- * asking for `heardAs`.
+ * Ordinary words often written for mathematical ones that sound the same. They
+ * are only believed where the surrounding words leave no other sense, which the
+ * grammar decides by asking for `meantBy`.
  */
-const HOMOPHONES: Record<string, Pick<Extract<Token, { kind: "num" }>, "kind" | "value"> | { kind: "id"; name: string } | { kind: "fn"; head: string }> = {
-  too: { kind: "num", value: 2 }, to: { kind: "num", value: 2 }, for: { kind: "num", value: 4 }, won: { kind: "num", value: 1 }, ate: { kind: "num", value: 8 }, free: { kind: "num", value: 3 },
-  ex: { kind: "id", name: "x" }, eggs: { kind: "id", name: "x" }, axe: { kind: "id", name: "x" },
-  why: { kind: "id", name: "y" }, wye: { kind: "id", name: "y" }, zed: { kind: "id", name: "z" }, zee: { kind: "id", name: "z" },
-  see: { kind: "id", name: "c" }, sea: { kind: "id", name: "c" }, be: { kind: "id", name: "b" }, bee: { kind: "id", name: "b" }, are: { kind: "id", name: "r" },
-  tea: { kind: "id", name: "t" }, tee: { kind: "id", name: "t" }, pie: { kind: "id", name: "Pi" }, em: { kind: "id", name: "m" }, en: { kind: "id", name: "n" }, and: { kind: "id", name: "n" },
-  data: { kind: "id", name: "theta" }, feta: { kind: "id", name: "theta" }, theatre: { kind: "id", name: "theta" }, theater: { kind: "id", name: "theta" }, fee: { kind: "id", name: "phi" },
-  sign: { kind: "fn", head: "Sin" }, signed: { kind: "fn", head: "Sin" }, cosign: { kind: "fn", head: "Cos" }, ten: { kind: "fn", head: "Tan" },
+const LOOKALIKES: Record<string, { kind: "id"; name: string } | { kind: "fn"; head: string }> = {
+  zed: { kind: "id", name: "z" }, zee: { kind: "id", name: "z" }, pie: { kind: "id", name: "Pi" }, sign: { kind: "fn", head: "Sin" }, cosign: { kind: "fn", head: "Cos" },
 };
-export function heardAs(token: Token | undefined): Token | null {
-  if (!token) return null;
-  const word = token.kind === "word" ? token.word : token.kind === "op" && ["to", "and"].includes(token.op) ? token.op : token.kind === "op" && token.op === "if" ? "for" : null;
-  const meant = word === null ? undefined : HOMOPHONES[word];
-  return meant ? { ...meant, at: token.at, end: token.end, repaired: true } : null;
-}
+export const meantBy = (token: Token | undefined) => (token?.kind === "word" ? (LOOKALIKES[token.word] ?? null) : null);
 
-/** Put right before anything else, since no other sense is possible in a notebook. */
+/** Misspellings put right before anything else, since no other sense is possible in a notebook. */
 const REPAIRS: [RegExp, string][] = [
-  [/\bfact(?:o|a|er|or|ory)?[ -]?(?:a[ -])?(?:rhys|rise|rize|eyes|ize|ise|wreath|ries|reis|rice|res|reese|rays)\b/gi, "factorise"],
-  [/\bfactories\b/gi, "factorise"],
-  [/\bdifferent(?:ly)?[ -](?:she|c|chi|she's)[ -]?(?:ate|8|eight)\b/gi, "differentiate"],
-  [/\bdifferenciate\b/gi, "differentiate"],
-  [/\b(?:in to|into|inter)[ -]?grate\b/gi, "integrate"], [/\bintergra(l|te)\b/gi, "integra$1"],
-  [/\bco[ -]?(?:sign|sine)\b|\bcoast[ -]sign\b/gi, "cosine"], [/\barc[ -]sign\b/gi, "arc sine"],
-  [/\bthe some (from|of)\b/gi, "the sum $1"], [/\bsquare route\b/gi, "square root"],
-  [/\bsimplif(?:i|ied) (this|that|it|the)\b/gi, "simplify $1"], [/\bbrack it\b/gi, "bracket"], [/\bequal[ -]zero\b/gi, "equal zero"],
+  [/\bdifferenciate\b/gi, "differentiate"], [/\bintergra(l|te)\b/gi, "integra$1"], [/\bco[ -]?sine\b/gi, "cosine"], [/\bsquare route\b/gi, "square root"],
 ];
 
 const SYMBOLS: [RegExp, string][] = [
@@ -176,9 +158,9 @@ const SYMBOLS: [RegExp, string][] = [
   [/≈/g, " approximately equal to "], [/±|\+\/-/g, " plus or minus "], [/∫/g, " integral of "], [/½/g, " 1/2 "], [/¼/g, " 1/4 "], [/¾/g, " 3/4 "], [/[’‘`]/g, "'"],
 ];
 
-/** The transcript with mishearings and symbols put into plain words. Positions in tokens refer to this. */
-export function tidy(transcript: string): string {
-  let text = transcript;
+/** The words with misspellings put right and symbols turned into plain words. Positions in tokens refer to this. */
+export function tidy(written: string): string {
+  let text = written;
   for (const [pattern, meant] of REPAIRS) text = text.replace(pattern, meant);
   for (const [pattern, words] of SYMBOLS) text = text.replace(pattern, words);
   return text
@@ -190,7 +172,7 @@ export function tidy(transcript: string): string {
     .trim();
 }
 /** How many words had to be guessed at. */
-export const repairsIn = (transcript: string): number => REPAIRS.reduce((n, [pattern]) => n + (transcript.match(pattern)?.length ?? 0), 0);
+export const repairsIn = (written: string): number => REPAIRS.reduce((n, [pattern]) => n + (written.match(pattern)?.length ?? 0), 0);
 
 const PUNCTUATION: Record<string, string> = {
   "+": "plus", "-": "minus", "/": "over", "^": "power", "=": "Equal", "<": "Less", ">": "Greater", "(": "open", ")": "close", "[": "open", "]": "close",
@@ -207,7 +189,7 @@ export function tokenise(text: string): Token[] {
   let i = 0;
 
   /** Reads "two hundred and five point three" from words. */
-  const spokenNumber = (): Token | null => {
+  const numberInWords = (): Token | null => {
     const from = i;
     let total = 0;
     let part: number | null = null;
@@ -276,8 +258,8 @@ export function tokenise(text: string): Token[] {
       i += 1;
       continue;
     }
-    const spoken = spokenNumber();
-    if (spoken) { tokens.push(spoken); continue; }
+    const number = numberInWords();
+    if (number) { tokens.push(number); continue; }
 
     if ((word === "capital" || word === "big" || word === "uppercase") && next && /^[a-z]$/.test(next.word)) {
       tokens.push({ kind: "id", name: next.word.toUpperCase(), at, end: next.end });
@@ -317,6 +299,6 @@ export function tokenise(text: string): Token[] {
   return tokens;
 }
 
-/** Recognisers capitalise at random, so a capital counts only where one is usual. */
+/** Sentences start with a capital too, so one counts only where it is usual in mathematics. */
 const isFormal = (before: Token | undefined): boolean =>
   before?.kind === "op" && ["union", "intersection", "matrix", "det", "Subset", "Element"].includes(before.op);

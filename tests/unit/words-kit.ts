@@ -1,34 +1,23 @@
-import type { Transport } from "@/lib/commands/agent";
 import type { Block } from "@/lib/notebook/model";
-import { SpokenSession, type Source } from "@/lib/spoken/session";
+import { WordsSession } from "@/lib/words/session";
 import { math, notebook } from "./command-kit";
 
-export const noTransport: Transport = async () => {
-  throw new Error("Nothing said may be sent to Claude by itself");
-};
-
-/** A real workspace and the real engine, with a session that is told what was said. */
-export async function spoken({ autoInsert = false } = {}) {
+/** A real workspace and the real engine, with a session that is given what was written. */
+export async function words() {
   const page = await notebook();
-  const settings = { autoInsert, angleUnit: "radians" as const };
   let active: string | null = null;
-  let clock = 1_000_000;
-  let stops = 0;
-  const session = new SpokenSession({
-    api: page.api, math, settings: () => settings, now: () => clock, onStop: () => (stops += 1),
+  const session = new WordsSession({
+    api: page.api, math, settings: () => ({ angleUnit: "radians" }),
     selection: { get: () => active, set: (id) => (active = id) },
   });
   session.open(page.notebookId, page.pageId);
   const state = () => session.store.getState();
   const latexOf = (block: Block) => (block.type === "equation" || block.type === "calculation" ? block.content.latex : block.type === "text" ? page.api.getBlock(block.id) && textOf(block) : `[${block.type}]`);
   return {
-    ...page, session, settings, state,
+    ...page, session, state,
     get active() { return active; },
-    get stops() { return stops; },
     select: (id: string | null) => (active = id),
-    wait: (ms: number) => (clock += ms),
-    say: (transcript: string, source: Source = "continuous") => session.hear({ transcript, source }),
-    type: (transcript: string) => session.hear({ transcript, source: "typed" }),
+    write: (text: string) => session.submit(text),
     /** Everything on the page, top to bottom. */
     page: () => page.blocks().map(latexOf),
     pending: () => state().proposals.map((p) => ({ options: p.options.map((o) => o.latex), chosen: p.chosen, reason: p.reason, summary: p.summary })),

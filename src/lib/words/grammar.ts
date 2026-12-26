@@ -1,12 +1,12 @@
 import { argsOf, headOf, someNode } from "@/lib/math/mathjson";
 import type { MathJson } from "@/lib/math/types";
 import { RELATION_LATEX, UnwritableError, writeLatex } from "@/lib/math/write-latex";
-import { heardAs, repairsIn, tidy, tokenise, type Token } from "./tokens";
+import { meantBy, repairsIn, tidy, tokenise, type Token } from "./tokens";
 
 /**
- * Reads spoken mathematics into MathJSON, the structure the maths engine uses.
+ * Reads mathematics in words into MathJSON, the structure the maths engine uses.
  *
- * Speech has no brackets, so many phrases can be grouped in more than one way.
+ * Words have no brackets, so many phrases can be grouped in more than one way.
  * Wherever that happens the parser makes a choice and notes it. The phrase is
  * then read again with every other choice, and what comes out is the list of
  * different things that could have been meant.
@@ -75,7 +75,7 @@ class Parser {
   /** Terms already read in the sum being read, when they could be part of what follows. */
   private before: MathJson[] = [];
 
-  constructor(private readonly tokens: Token[], private readonly decisions: number[], private readonly preferences: Preferences, private readonly isWritten = false) {
+  constructor(private readonly tokens: Token[], private readonly decisions: number[], private readonly preferences: Preferences, private readonly isSymbols: boolean) {
     this.limit = tokens.length;
   }
 
@@ -128,8 +128,8 @@ class Parser {
   private choose(kind: AmbiguityKind, weights: number[]): number {
     const pick = this.decisions[this.taken.length] ?? 0;
     this.taken.push({ kind, options: weights.length, pick });
-    // In written symbols, precedence settles it.
-    if (this.isWritten && kind in CONVENTION) {
+    // In symbols, precedence settles it.
+    if (this.isSymbols && kind in CONVENTION) {
       this.weight *= CONVENTION[kind] === pick ? 0.98 : 0.02;
       return pick;
     }
@@ -187,7 +187,7 @@ class Parser {
       const head = op === "or" ? "Or" : "And";
       if (op === "or" || op === "and") this.pos += 1;
       let next = this.relation();
-      // "x equals minus two or minus three" says the first part once.
+      // "x equals minus two or minus three" gives the first part once.
       const last = headOf(result) === "Or" || headOf(result) === "And" ? argsOf(result).at(-1)! : result;
       if (!isRelation(next)) {
         if (!isRelation(last)) this.fail();
@@ -386,7 +386,7 @@ class Parser {
     }
   }
 
-  /** Whether the next token can stand beside the last factor with nothing said between them. */
+  /** Whether the next token can stand beside the last factor with nothing between them. */
   private startsFactor(k = 0): boolean {
     const token = this.peek(k);
     if (!token) return false;
@@ -421,7 +421,7 @@ class Parser {
     }
   }
 
-  /** `isWhole` after "all over", which is said when more than one thing is involved. */
+  /** `isWhole` after "all over", which is used when more than one thing is involved. */
   private denominator(isWhole = false): MathJson {
     this.skipThe();
     const start = this.peek();
@@ -553,22 +553,19 @@ class Parser {
           this.pos += 2;
           return ["Root", this.scoped("root", true), "n"];
         }
-        return this.misheard();
+        return this.miswritten();
       }
       default: return this.fail();
     }
   }
 
-  /** A word that is not mathematical but sounds like one that is. */
-  private misheard(): MathJson {
-    const meant = heardAs(this.peek());
+  /** A word that is not mathematical but is often written for one that is. */
+  private miswritten(): MathJson {
+    const meant = meantBy(this.peek());
     if (!meant) return this.fail();
     this.repairs += 1;
     this.weight *= 0.9;
-    if (meant.kind === "fn") return this.named(meant.head);
-    if (meant.kind === "num") return this.number(meant.value);
-    if (meant.kind === "id") return this.letter(meant.name);
-    return this.fail();
+    return meant.kind === "fn" ? this.named(meant.head) : this.letter(meant.name);
   }
 
   private number(value: number): MathJson {
@@ -645,7 +642,7 @@ class Parser {
 
   /**
    * What "root" or "sine" applies to: the next few words, or everything up to
-   * the end of the sum. Said "square root of x plus three", nobody can tell.
+   * the end of the sum. From "square root of x plus three", nobody can tell.
    */
   private scoped(kind: "root" | "function" | "absolute-value", hasOf: boolean, isTrig = false): MathJson {
     this.skipThe();
@@ -691,7 +688,7 @@ class Parser {
       return tight;
     }
     if (!this.canExtend()) return tight;
-    // The root of x² alone would hardly be said, but the root of x² + y² often is.
+    // The root of x² alone would hardly be written, but the root of x² + y² often is.
     const isEvenPower = kind === "root" && headOf(tight) === "Power" && argsOf(tight)[1] === 2;
     const wide = isEvenPower ? 0.93 : kind === "absolute-value" ? 0.7 : hasOf ? 0.5 : 0.08;
     return this.choose(kind, [1 - wide, wide]) === 1 ? this.restOfSum(tight) : tight;
@@ -836,7 +833,7 @@ class Parser {
         }
         return parts.length > 1 ? ["Delimiter", ["Sequence", ...parts]] : this.fail();
       }
-      default: return this.misheard();
+      default: return this.miswritten();
     }
   }
 
@@ -973,7 +970,7 @@ class Parser {
   }
 }
 
-/** Sets and matrices are named by capitals, which speech doesn't carry. */
+/** Sets and matrices are named by capitals, which people often leave out in words. */
 const capital = (json: MathJson): MathJson => (typeof json === "string" && /^[a-z]$/.test(json) ? json.toUpperCase() : json);
 
 export const isRelation = (json: MathJson): boolean => (headOf(json) ?? "") in RELATION_LATEX;
@@ -1002,17 +999,17 @@ function sizeInFront(tokens: Token[]): { size: [number, number]; at: number } | 
   return { size: [m.value, n.value], at: 3 };
 }
 
-/** Only symbols and letters, as someone types "1/x + 2". Spoken words follow no such rules. */
+/** Only symbols and letters, as in "1/x + 2". Words follow no such rules. */
 const isSymbolic = (text: string): boolean => /[-+*/^=<>()]/.test(text) && !/[a-z]{3,}/i.test(text.replace(/\b(sin|cos|tan|sec|csc|cot|log|ln|exp|pi|theta|alpha|beta|sqrt)\b/gi, " "));
 
-export function parseSpoken(transcript: string, preferences: Preferences = new Map(), isTyped = false): ParseOutcome {
-  const text = tidy(transcript);
+export function parseWords(written: string, preferences: Preferences = new Map()): ParseOutcome {
+  const text = tidy(written);
   const tokens = tokenise(text);
   while (tokens.at(-1)?.kind === "pause") tokens.pop();
   while (tokens[0]?.kind === "pause") tokens.shift();
   if (tokens.length === 0) return { status: "failed", reason: "empty", word: null };
   const source = tokens.map((t) => text.slice(t.at, t.end));
-  const isWritten = isTyped && isSymbolic(transcript);
+  const isSymbols = isSymbolic(written);
 
   const found = new Map<string, Reading>();
   let failure: Failure | null = null;
@@ -1021,7 +1018,7 @@ export function parseSpoken(transcript: string, preferences: Preferences = new M
   for (let run = 0; run < MOST_RUNS && queue.length > 0; run += 1) {
     const decisions = queue.shift()!;
     const sized = sizeInFront(tokens);
-    const parser = new Parser(sized ? tokens.slice(sized.at) : tokens, decisions, preferences, isWritten);
+    const parser = new Parser(sized ? tokens.slice(sized.at) : tokens, decisions, preferences, isSymbols);
     parser.source = source;
     try {
       const json = sized ? parser.matrix(sized.size) : parser.statement();
@@ -1050,7 +1047,7 @@ export function parseSpoken(transcript: string, preferences: Preferences = new M
     .sort((a, b) => b.weight - a.weight)
     .filter((r) => r.weight > 0.03)
     .slice(0, MOST_READINGS);
-  return { status: "read", readings, repairs: repairs + repairsIn(transcript) };
+  return { status: "read", readings, repairs: repairs + repairsIn(written) };
 }
 
 /** Above this share one reading is taken as meant, and the others are only offered. */

@@ -108,7 +108,7 @@ export const tools = {
   read_block: define("read", "Reading a block", "Read the full contents of a block that is shortened in the context.", z.strictObject({ block_id: z.string() })),
 
   // ------------------------------------------------------------- write
-  add_equation: define("write", "Adding to the page", "Add a result to the page as an equation. Pass the result id, so that it is copied exactly. LaTeX is only for a statement the person dictated or a formula being quoted.", z.strictObject({
+  add_equation: define("write", "Adding to the page", "Add a result to the page as an equation. Pass the result id, so that it is copied exactly. LaTeX is only for a statement the person wrote or a formula being quoted.", z.strictObject({
     source: text("A result id, or LaTeX."), after_block_id: after,
   })),
   add_calculation: define("write", "Adding to the page", "Add a live calculation, which shows its value and can be edited.", z.strictObject({ expression, after_block_id: after })),
