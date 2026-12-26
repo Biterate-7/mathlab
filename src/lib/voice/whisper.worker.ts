@@ -13,9 +13,12 @@ export type WhisperReply =
 const reply = (message: WhisperReply) => self.postMessage(message);
 
 env.allowLocalModels = false;
-const runtime = `${self.location.origin}/speech-runtime/ort-wasm-simd-threaded.asyncify`;
 if (env.backends.onnx.wasm) {
-  env.backends.onnx.wasm.wasmPaths = { mjs: `${runtime}.mjs`, wasm: `${runtime}.wasm` };
+  // The engine that runs the model comes with MathLab, as static files. Left alone, the library would fetch it from a public CDN.
+  env.backends.onnx.wasm.wasmPaths = {
+    mjs: new URL("onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs", import.meta.url).href,
+    wasm: new URL("onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm", import.meta.url).href,
+  };
   // Some cores are left for the maths engine and the page.
   env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(8, Math.floor((navigator.hardwareConcurrency || 2) * 0.6))) : 1;
 }
