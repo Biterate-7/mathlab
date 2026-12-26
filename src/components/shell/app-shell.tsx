@@ -4,10 +4,10 @@ import { useEffect, type ReactNode } from "react";
 import { mathClient } from "@/lib/math/client";
 import { describeStorageError } from "@/lib/persistence/repository";
 import { startWorkspace, useWorkspace, workspace } from "@/lib/store";
-import { HandTracking } from "@/components/hands/hand-panel";
 import { loadMathLive } from "@/components/math/mathlive";
 import { Button } from "@/components/ui/button";
 import { Toast } from "@/components/ui/toast";
+import { FloatingControls } from "./floating-controls";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
 
@@ -59,7 +59,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
       </div>
-      <HandTracking />
+      <FloatingControls />
       <Toast />
     </div>
   );

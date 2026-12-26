@@ -19,6 +19,15 @@ one stream   one picture     MediaPipe, off the     which hand   numbers       a
 - `introduction.ts` is the first-time walk through the gestures. It also measures the hand.
 - `../graph/pick.ts` finds what a hand points at: a plotted point, a crossing, or a curve.
 
+## On screen
+
+- `components/hands/hand-hud.tsx` is a small display in the upper right corner. It shows whether tracking is on, and opens to
+  the camera, what tracking sees, the gestures and the settings. It opens itself for the introduction and for problems, and
+  folds itself away once tracking is going.
+- `../graph/stage.ts` gives the graph in hand the whole window. “Show in page” puts it back, for editing its expressions, with
+  tracking still on. The full screen is only ever entered by its button, and Escape leaves it without touching tracking.
+- `components/graph/graph-stage.tsx` does so by changing the box around the graph. The graph itself is never built again.
+
 ## Gestures
 
 | Shape | Flat graph | Figure in space |
@@ -36,7 +45,7 @@ When several are offered the order is: zoom, turn, move, select, point.
 ## Privacy
 
 - The camera is asked for only when someone presses “Turn on camera”.
-- It is turned off by Pause, Turn off, closing the panel, leaving the page, hiding the tab, or deleting the graph. Showing the tab again doesn't turn it back on.
+- It is turned off by Pause, Turn off tracking, the hand button, leaving the page, hiding the tab, or deleting the graph. Showing the tab again doesn't turn it back on.
 - Pictures go from the camera to a worker on the same computer and are then discarded. Only the settings are stored, under `mathlab:hand-tracking`.
 - **The MediaPipe library tries to report usage** to `odml.pa.googleapis.com`. `local-only.ts` makes the worker refuse any request
   that isn't to MathLab itself. Tests check both the rule and that no request leaves the page. Keep it when upgrading.
@@ -59,7 +68,7 @@ They come from what the real model reports for drawn hands (`tests/hands/recorde
 
 - **Pinch**, in palm lengths: starts at 0.32, or 0.40 for the second of two hands. Touching fingertips read as 0.09 to 0.46 and those
   of a hand at rest as 0.33 to 0.65, so the two overlap when a hand leans or shades its own fingers. The limits prefer missing a pinch to grabbing by accident. The introduction and the “Pinch distance” setting adapt it.
-- **Speed**: under 13 pictures a second the panel says movement may lag. Under 5, for about five seconds, tracking stops and says why. The graphics card is tried first, then the processor.
+- **Speed**: under 13 pictures a second the display says movement may lag. Under 5, for about five seconds, tracking stops and says why. The graphics card is tried first, then the processor.
 - **Losing a hand**: a gesture ends 250 ms after its hand was last seen. A late picture isn't counted as a missing hand:
   the graph stands still meanwhile, and the gesture goes on from wherever the hand is by then, without a jump.
 

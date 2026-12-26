@@ -1,15 +1,14 @@
 "use client";
 
-import { Minus, Plus, RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import type { Camera } from "@/lib/notebook/figures";
 import { VIEWS, approach, homeCamera, orbit, projector, slide, type Bounds, type ViewName } from "@/lib/space/camera";
 import { flatten } from "@/lib/space/flatten";
 import type { SpaceScene } from "@/lib/space/space-scene";
 import type { SpaceView } from "@/lib/space/three-view";
-import { HandButton } from "@/components/hands/hand-button";
+import { GraphStage } from "@/components/graph/graph-stage";
+import { GraphTools } from "@/components/graph/graph-tools";
 import { SpaceHands } from "@/components/hands/space-hands";
-import { IconButton } from "@/components/ui/button";
 import { SceneSvg } from "./scene-svg";
 
 const SAVE_PAUSE_MS = 400;
@@ -17,17 +16,7 @@ const ZOOM_STEP = 1.25;
 /** Degrees turned for each pixel dragged. */
 const TURN = 0.45;
 
-/**
- * A three-dimensional scene that can be turned, moved and zoomed. The camera
- * lives here while it moves and is handed back once it rests.
- */
-export function SpaceViewport({
-  id,
-  scene,
-  camera: saved,
-  label,
-  onCameraChange,
-}: {
+interface SpaceViewportProps {
   /** The same for as long as the figure is on the page, even while it can't be drawn. */
   id: string;
   scene: SpaceScene;
@@ -35,7 +24,21 @@ export function SpaceViewport({
   camera: Camera | null;
   label: string;
   onCameraChange(camera: Camera | null): void;
-}) {
+}
+
+export function SpaceViewport(props: SpaceViewportProps) {
+  return (
+    <GraphStage id={props.id} kind="space">
+      <Space {...props} />
+    </GraphStage>
+  );
+}
+
+/**
+ * A three-dimensional scene that can be turned, moved and zoomed. The camera
+ * lives here while it moves and is handed back once it rests.
+ */
+function Space({ id, scene, camera: saved, label, onCameraChange }: SpaceViewportProps) {
   const box = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SpaceView | null>(null);
@@ -222,18 +225,13 @@ export function SpaceViewport({
           </svg>
         )
       )}
-      <div className="absolute top-2 right-2 flex flex-col rounded border border-line bg-canvas/95">
-        <IconButton label="Zoom in" onClick={() => move((c) => approach(c, 1 / ZOOM_STEP, bounds))}>
-          <Plus size={15} />
-        </IconButton>
-        <IconButton label="Zoom out" onClick={() => move((c) => approach(c, ZOOM_STEP, bounds))}>
-          <Minus size={15} />
-        </IconButton>
-        <IconButton label="Reset view" onClick={() => reset()}>
-          <RotateCcw size={13} />
-        </IconButton>
-      </div>
-      <HandButton id={id} kind="space" />
+      <GraphTools
+        id={id}
+        kind="space"
+        onZoomIn={() => move((c) => approach(c, 1 / ZOOM_STEP, bounds))}
+        onZoomOut={() => move((c) => approach(c, ZOOM_STEP, bounds))}
+        onReset={() => reset()}
+      />
       <SpaceHands
         id={id}
         label={label}

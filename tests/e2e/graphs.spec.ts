@@ -108,6 +108,8 @@ test("settings and size apply at once and persist", async ({ page }) => {
   await page.mouse.move(grip.x + grip.width / 2, grip.y + 84, { steps: 5 });
   await page.mouse.up();
   await expect.poll(async () => (await plot.boundingBox())!.height).toBeCloseTo(height + 80, -1);
+  // The drawing takes up the new room too.
+  await expect.poll(async () => (await graph.locator(".graph-surface svg").boundingBox())!.height).toBe((await plot.boundingBox())!.height);
 
   await reload(page);
   await expect.poll(() => axisNumbers(graph)).toContain("80");
@@ -133,6 +135,43 @@ test("the plot follows the width of the notebook", async ({ page }) => {
     // Nothing spills out sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
+});
+
+test("a graph takes the full screen and comes back as it was", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const graph = await add(page, "Graph", "y=x^2");
+  await expect.poll(async () => drawn(await curvePath(graph, COLORS.blue))).toBe(true);
+  const plot = graph.getByTestId("graph-plot");
+  await plot.focus();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press("ArrowRight");
+  await page.waitForTimeout(400);
+  const [home, box, latex] = [await axisNumbers(graph), await plot.boundingBox(), await latexIn(graph)];
+  const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+
+  for (const leave of [() => page.keyboard.press("Escape"), () => page.getByRole("button", { name: "Exit full screen" }).click()]) {
+    await graph.getByRole("button", { name: "Full screen" }).click();
+    await expect.poll(isFull).toBe(true);
+    const { width, height } = page.viewportSize()!;
+    await expect.poll(() => plot.boundingBox()).toEqual({ x: 0, y: 0, width, height });
+    await expect.poll(async () => (await graph.locator(".graph-surface svg").boundingBox())!.height).toBe(height);
+    // Nothing underneath can be reached, and nothing asks for the camera.
+    expect(await page.evaluate(() => document.querySelector("[data-testid=canvas] h1")!.closest("[inert]") !== null)).toBe(true);
+    await expect(page.getByRole("complementary", { name: "Hand Tracking" })).toHaveCount(0);
+    await leave();
+    await expect(page.locator("[data-stage], [inert]")).toHaveCount(0);
+    await expect.poll(isFull).toBe(false);
+    await expect.poll(() => axisNumbers(graph)).toEqual(home);
+    expect(await plot.boundingBox()).toEqual(box);
+  }
+  expect(await latexIn(graph)).toEqual(latex);
+  // The view was never changed, so there is nothing to undo or save, and the wheel works on it.
+  await graph.getByRole("button", { name: "Full screen" }).click();
+  await expect(plot).toBeFocused();
+  await page.mouse.move(400, 300);
+  await page.mouse.wheel(0, -240);
+  await expect.poll(() => axisNumbers(graph)).not.toEqual(home);
+  expect(errors).toEqual([]);
 });
 
 test("expressions that cannot be drawn say why", async ({ page }) => {

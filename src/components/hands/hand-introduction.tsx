@@ -13,8 +13,8 @@ import { GESTURES, PLACEMENTS } from "./words";
 export function CameraPromise() {
   return (
     <p className="text-muted">
-      The camera’s pictures are read on this device. They are never recorded, stored or sent anywhere. Closing this panel turns the
-      camera off.
+      The camera’s pictures are read on this device. They are never recorded, stored or sent anywhere. Turning tracking off turns
+      the camera off.
     </p>
   );
 }
@@ -40,22 +40,22 @@ export function HandIntroduction({ introduction, kind, onStart }: { introduction
       )}
       <div className="flex items-center justify-between gap-3">
         {step === "welcome" && (
-          <Button variant="primary" className="h-8" onClick={onStart}>
+          <Button variant="primary" className="h-7! px-2.5" onClick={onStart}>
             Turn on camera
           </Button>
         )}
         {isTried && (
-          <Button className="h-8" onClick={() => hands.nextStep()}>
+          <Button className="h-7! px-2.5" onClick={() => hands.nextStep()}>
             Skip this step
           </Button>
         )}
         {step === "adjust" && (
-          <Button variant="primary" className="h-8" onClick={() => hands.nextStep()}>
+          <Button variant="primary" className="h-7! px-2.5" onClick={() => hands.nextStep()}>
             Next
           </Button>
         )}
         {step === "done" ? (
-          <Button variant="primary" className="h-8" onClick={() => hands.endIntroduction()}>
+          <Button variant="primary" className="h-7! px-2.5" onClick={() => hands.endIntroduction()}>
             Finish
           </Button>
         ) : (
@@ -138,7 +138,7 @@ function Step({ introduction: { step, placement }, kind }: { introduction: Intro
     done: (
       <>
         <Title>You’re ready</Title>
-        <p>These gestures work too. All of them are listed in this panel.</p>
+        <p>These gestures work too. All of them are listed here, under Gesture help.</p>
         <GestureList gestures={GESTURES[kind].filter((g) => ["palm", "fist", "two"].includes(g.pose))} />
       </>
     ),
@@ -150,7 +150,7 @@ function Title({ glyph, children }: { glyph?: ReactNode; children: ReactNode }) 
   return (
     <div className="flex items-center gap-2.5">
       {glyph}
-      <h3 className="text-[15px] font-semibold">{children}</h3>
+      <h3 className="text-[14px] font-semibold">{children}</h3>
     </div>
   );
 }

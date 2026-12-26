@@ -14,13 +14,19 @@ const overlayOf = (block: Locator) => block.getByTestId("hand-overlay");
 const handButton = (block: Locator) => block.getByRole("button", { name: "Hand Tracking" });
 const relaxed: Shown = { pose: "relaxed", x: 0.5, y: 0.5 };
 
-/** Opens the panel for a graph, passes over the introduction and turns the camera on. */
+const details = (panel: Locator) => panel.locator("#hand-details");
+const toggle = (panel: Locator) => panel.getByRole("button", { name: /^Tracking/ });
+
+/** Opens Hand Tracking for a graph, passes over the introduction and turns the camera on. */
 async function takeUp(page: Page, block: Locator): Promise<Locator> {
   await handButton(block).click();
   const panel = panelOf(page);
   await panel.getByRole("button", { name: "Skip introduction" }).click();
   await panel.getByRole("button", { name: "Turn on camera" }).click();
   await expect(panel).toHaveAttribute("data-status", "on");
+  // Once it is going, only the small display is left.
+  await expect(details(panel)).toBeHidden();
+  await expect(toggle(panel)).toHaveText("Tracking Active");
   return panel;
 }
 
@@ -63,7 +69,7 @@ test("hands move, zoom, read and reset a graph without touching its mathematics"
 
   const panel = await takeUp(page, graph);
   expect(await camera.requests()).toEqual([expect.objectContaining({ audio: false })]);
-  await expect(panel.getByTestId("camera-light")).toHaveText("Camera on");
+  await expect(panel.getByTestId("camera-light")).toHaveText("On");
   const mode = overlayOf(graph);
   const home = await parabola(graph);
   // A hand has to be seen open before it can take hold.
@@ -245,7 +251,11 @@ test("the introduction is learnt by doing, and remembered", async ({ page }) => 
   await panel.getByRole("slider", { name: "Sensitivity" }).fill("1.5");
   await panel.getByRole("button", { name: "Next" }).click();
   await panel.getByRole("button", { name: "Finish" }).click();
-  await expect(panel.getByText("Gestures", { exact: true })).toBeVisible();
+  await expect(details(panel)).toBeHidden();
+  await toggle(panel).click();
+  await expect(panel.getByText("Pinch and move")).toBeHidden();
+  await panel.getByText("Gesture help", { exact: true }).click();
+  await expect(panel.getByText("Pinch and move")).toBeVisible();
 
   await page.reload();
   await handButton(graph).click();
@@ -270,7 +280,7 @@ test("a refused, missing or lost camera is explained, and the mouse goes on work
   await camera.answer("NotAllowedError");
   await panel.getByRole("button", { name: "Turn on camera" }).click();
   await expect(panel.getByRole("alert")).toContainText("The camera is blocked for MathLab");
-  await expect(panel.getByTestId("camera-light")).toHaveText("Camera off");
+  await expect(panel.getByTestId("camera-light")).toHaveText("Off");
   await camera.answer("NotFoundError");
   await panel.getByRole("button", { name: "Try again" }).click();
   await expect(panel.getByRole("alert")).toContainText("No camera was found");
@@ -298,9 +308,11 @@ test("the camera goes off when it is paused, out of sight, or its graph is gone"
   const panel = await takeUp(page, graph);
   expect(await camera.isOn()).toBe(true);
 
+  await toggle(panel).click();
   await panel.getByRole("button", { name: "Pause" }).click();
   expect(await camera.isOn()).toBe(false);
   await expect(panel).toContainText("Paused. The camera is off.");
+  await expect(toggle(panel)).toHaveText("Tracking Paused");
   await panel.getByRole("button", { name: "Resume" }).click();
   await expect(panel).toHaveAttribute("data-status", "on");
 
@@ -318,7 +330,9 @@ test("the camera goes off when it is paused, out of sight, or its graph is gone"
   await panel.getByRole("button", { name: "Resume" }).click();
   await expect(panel).toHaveAttribute("data-status", "on");
 
-  // Changing the expression keeps it on. Deleting the graph turns it off.
+  // Changing the expression, back in the page, keeps it on. Deleting the graph turns it off.
+  await page.getByRole("button", { name: "Show in page" }).click();
+  await toggle(panel).click();
   await graph.locator("math-field").first().click();
   await page.keyboard.press("End");
   await page.keyboard.type("+1");
@@ -331,7 +345,89 @@ test("the camera goes off when it is paused, out of sight, or its graph is gone"
   expect(errors).toEqual([]);
 });
 
-test("the panel leaves the graph in view on a small screen", async ({ page }) => {
+test("tracking carries on through full screen, resizing and its own display opening and closing", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const camera = await fakeCamera(page);
+  const graph = await graphOfParabola(page);
+  const latex = await latexIn(graph);
+  await camera.show(relaxed);
+  const panel = await takeUp(page, graph);
+  const mode = overlayOf(graph);
+  const workers = page.workers().length;
+  const plot = graph.getByTestId("graph-plot");
+  const share = async () => {
+    const [box, screen] = [(await plot.boundingBox())!, page.viewportSize()!];
+    return (box.width * box.height) / (screen.width * screen.height);
+  };
+  const stage = page.locator("[data-stage]");
+  const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+
+  // Tracking gives the graph the window. The full screen waits to be asked for.
+  await expect(stage).toHaveAttribute("data-stage", "window");
+  expect(await share()).toBeGreaterThan(0.93);
+  expect(await isFull()).toBe(false);
+  await expect(page.getByTestId("stage-legend")).toContainText("y=x^2");
+  await page.getByRole("button", { name: "Full screen" }).click();
+  await expect(stage).toHaveAttribute("data-stage", "screen");
+  await expect.poll(isFull).toBe(true);
+  await expect.poll(share).toBe(1);
+
+  // Hands work there as anywhere else.
+  await expect(panel.getByTestId("hand-readings")).toContainText("Right");
+  const home = await parabola(graph);
+  await camera.show({ ...relaxed, pose: "pinch" });
+  await expect(mode).toHaveAttribute("data-mode", "pan");
+  await camera.move(700, { x: 0.6 });
+  await expect.poll(async () => (await parabola(graph)).x - home.x).toBeGreaterThan(55);
+  await camera.show({ ...relaxed, x: 0.6 });
+  await expect(mode).toHaveAttribute("data-mode", "idle");
+  const moved = await axisNumbers(graph);
+
+  // Opening and closing the display takes nothing from the graph.
+  await toggle(panel).click();
+  await expect(details(panel).getByLabel("What the camera sees")).toBeVisible();
+  expect(await share()).toBe(1);
+
+  await page.keyboard.press("Escape");
+  await expect(stage).toHaveAttribute("data-stage", "window");
+  await expect.poll(isFull).toBe(false);
+  await expect(panel).toHaveAttribute("data-status", "on");
+  await expect(details(panel)).toBeVisible();
+  expect((await axisNumbers(graph)).filter((n) => moved.includes(n)).length).toBeGreaterThan(5);
+
+  // Escape again only folds the display away.
+  await toggle(panel).focus();
+  await page.keyboard.press("Escape");
+  await expect(details(panel)).toBeHidden();
+  await expect(stage).toHaveAttribute("data-stage", "window");
+
+  for (const size of [{ width: 1024, height: 640 }, { width: 1920, height: 1080 }, { width: 1366, height: 768 }]) {
+    await page.setViewportSize(size);
+    await expect.poll(share).toBeGreaterThan(0.93);
+    await expect.poll(async () => (await graph.locator(".graph-surface svg").boundingBox())!.height).toBe(size.height - 40);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await expect(panel).toHaveAttribute("data-status", "on");
+  }
+  await camera.show({ ...relaxed, pose: "pinch" });
+  await expect(mode).toHaveAttribute("data-mode", "pan");
+
+  // All of it with one camera, opened once, and one tracker.
+  expect(await camera.requests()).toHaveLength(1);
+  expect(await page.evaluate(() => window.fakeCamera.tracks.filter((t) => t.readyState === "live").length)).toBe(1);
+  expect(page.workers()).toHaveLength(workers);
+  expect(await latexIn(graph)).toEqual(latex);
+
+  await toggle(panel).click();
+  await panel.getByRole("button", { name: "Turn off tracking" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(stage).toHaveCount(0);
+  expect(await camera.isOn()).toBe(false);
+  await expect(handButton(graph)).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("the display fits a small screen and leaves the graph the rest", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 780 });
   await page.goto("/");
   await page.getByRole("button", { name: "Open notebooks" }).click();
@@ -342,12 +438,14 @@ test("the panel leaves the graph in view on a small screen", async ({ page }) =>
   const graph = await graphOfParabola(page);
   await camera.show(relaxed);
   const panel = await takeUp(page, graph);
+  const [plot, small] = [(await graph.getByTestId("graph-plot").boundingBox())!, (await panel.boundingBox())!];
+  expect([plot.width, plot.height]).toEqual([390, 740]);
+  expect(small.height).toBeLessThan(40);
+  await toggle(panel).click();
   await expect(panel.getByRole("button", { name: "Pause" })).toBeVisible();
-  const [plot, box] = [(await graph.getByTestId("graph-plot").boundingBox())!, (await panel.boundingBox())!];
+  const box = (await details(panel).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   expect(box.y + box.height).toBeLessThanOrEqual(780);
-  // At least 150 pixels of the graph are above the panel.
-  expect(box.y - Math.max(plot.y, 48)).toBeGreaterThan(150);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });

@@ -30,7 +30,7 @@ export function HandPreview({ stream }: { stream: MediaStream }) {
   useEffect(() => hands.onPicture((frame) => canvas.current && draw(canvas.current, frame)), []);
 
   return (
-    <div className="relative overflow-hidden rounded bg-ink">
+    <div className="relative overflow-hidden rounded bg-black">
       <video ref={video} muted playsInline aria-label="What the camera sees" className="block aspect-4/3 w-full -scale-x-100 object-cover" />
       <canvas ref={canvas} aria-hidden className="absolute inset-0 size-full" />
     </div>

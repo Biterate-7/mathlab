@@ -163,6 +163,9 @@ math-field::part(container) {
 .graph-surface {
   position: absolute;
   inset: 0;
+  /* The graphing library makes this position: relative, which would leave the height to its contents. */
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   cursor: grab;
   touch-action: none;
@@ -224,4 +227,35 @@ math-field::part(container) {
   stroke: var(--color-canvas);
   stroke-width: 4px;
   stroke-linejoin: round;
+}
+
+/* An enlarged graph is fixed to the window. In some browsers an ancestor that is a query container would hold it instead. */
+.block-frame:has([data-stage]) [class~="@container"] {
+  container-type: normal;
+}
+
+/* ------------------------------------------- what floats over a graph */
+
+/* The usual controls work in here as they are: only the colours differ. */
+.hud {
+  --color-canvas: #1b1f24;
+  --color-panel: #262b31;
+  --color-panel-strong: #3a4149;
+  --color-line: rgb(255 255 255 / 0.14);
+  --color-line-strong: rgb(255 255 255 / 0.28);
+  --color-ink: #f3f5f7;
+  --color-muted: #b4bcc6;
+  --color-faint: #98a2ad;
+  --color-accent: #3674bf;
+  --color-danger: #ff9d93;
+  border: 1px solid var(--color-line);
+  background: rgb(18 21 25 / 0.84);
+  color: var(--color-ink);
+  color-scheme: dark;
+  font-size: 12px;
+  backdrop-filter: blur(12px);
+}
+.hud :focus-visible,
+.hud:focus-visible {
+  outline-color: #8fbdf2;
 }

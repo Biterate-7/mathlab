@@ -1,14 +1,14 @@
 "use client";
 
-import { Minus, Plus, RotateCcw } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from "react";
 import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/graph/types";
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
 import { useActiveTarget } from "@/lib/hands";
-import { HandButton } from "@/components/hands/hand-button";
 import { PlaneHands } from "@/components/hands/plane-hands";
-import { Button, IconButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { GraphStage } from "./graph-stage";
+import { GraphTools } from "./graph-tools";
 
 const ZOOM_STEP = 1.4;
 const SAVE_PAUSE_MS = 200;
@@ -41,8 +41,16 @@ function assign(ref: Ref<GraphView>, view: GraphView | null) {
   else if (ref) ref.current = view;
 }
 
+export function GraphPlot(props: GraphPlotProps) {
+  return (
+    <GraphStage id={props.id} kind="plane">
+      <Plot {...props} />
+    </GraphStage>
+  );
+}
+
 /** Hosts the graphing engine. The instance lives as long as the block is on screen. */
-export function GraphPlot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
+function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<GraphView | null>(null);
@@ -234,19 +242,14 @@ export function GraphPlot({ id, label, curves, regions = NO_REGIONS, viewport, d
           </span>
         </div>
       )}
-      {focused && <span className="pointer-events-none absolute inset-0 border-2 border-accent/40" aria-hidden />}
-      <div className="absolute top-2 right-2 flex flex-col rounded border border-line bg-canvas/95">
-        <IconButton label="Zoom in" onClick={() => view?.zoom(1 / ZOOM_STEP)}>
-          <Plus size={15} />
-        </IconButton>
-        <IconButton label="Zoom out" onClick={() => view?.zoom(ZOOM_STEP)}>
-          <Minus size={15} />
-        </IconButton>
-        <IconButton label="Reset view" onClick={onReset}>
-          <RotateCcw size={13} />
-        </IconButton>
-      </div>
-      <HandButton id={id} kind="plane" />
+      {/* Around an enlarged graph it is shown only to those using the keyboard. */}
+      {focused && (
+        <span
+          className="pointer-events-none absolute inset-0 border-2 border-accent/40 group-data-[stage]/stage:opacity-0 group-data-[stage]/stage:group-focus-visible/plot:opacity-100"
+          aria-hidden
+        />
+      )}
+      <GraphTools id={id} kind="plane" onZoomIn={() => view?.zoom(1 / ZOOM_STEP)} onZoomOut={() => view?.zoom(ZOOM_STEP)} onReset={onReset} />
     </div>
   );
 }

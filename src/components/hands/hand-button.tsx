@@ -9,21 +9,19 @@ import { IconButton } from "@/components/ui/button";
 export function HandButton({ id, kind }: { id: string; kind: GraphTarget["kind"] }) {
   const isActive = useActiveTarget() === id;
   return (
-    <div className="absolute top-26 right-2 rounded border border-line bg-canvas/95">
-      <IconButton
-        label="Hand Tracking"
-        data-hand-button
-        aria-pressed={isActive}
-        className="aria-pressed:bg-accent-soft aria-pressed:text-accent"
-        onClick={() => (isActive ? hands.close() : hands.open(id, kind))}
-      >
-        <Hand size={14} />
-      </IconButton>
-    </div>
+    <IconButton
+      label="Hand Tracking"
+      data-hand-button
+      aria-pressed={isActive}
+      className="aria-pressed:bg-accent-soft aria-pressed:text-accent"
+      onClick={() => (isActive ? hands.close() : hands.open(id, kind))}
+    >
+      <Hand size={14} />
+    </IconButton>
   );
 }
 
-/** Keyboard focus goes back to the graph the panel was opened from. */
+/** Keyboard focus goes back to the graph that hands were controlling. */
 export function closeHands(): void {
   const button = targets.active?.element.querySelector<HTMLElement>("[data-hand-button]");
   hands.close();
