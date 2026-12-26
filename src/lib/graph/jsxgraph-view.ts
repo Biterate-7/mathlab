@@ -62,6 +62,16 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
   board.on("boundingbox", () => {
     if (!quiet) options.onNavigate(getViewport());
   });
+  // JSXGraph skips moves that come soon after the last one, and that can be the end of a drag. This runs before it lets go.
+  board.on("up", (event) => {
+    const { type, clientX, clientY } = event as PointerEvent;
+    if (board.mode !== board.BOARD_MODE_MOVE_ORIGIN || type !== "pointerup") return;
+    // Let go somewhere else, the graph stays where it was last dragged to.
+    if (!host.contains(document.elementFromPoint(clientX, clientY))) return;
+    const [x, y] = board.getMousePosition(event);
+    const [, left, top] = board.origin.scrCoords as [number, number, number];
+    if (Math.hypot(x - board.drag_dx - left, y - board.drag_dy - top) > 0.1) board.moveOrigin(x, y, true);
+  });
   axes.apply(display);
   board.update();
   quiet = false;

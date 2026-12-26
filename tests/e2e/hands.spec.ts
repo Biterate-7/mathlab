@@ -35,8 +35,14 @@ async function parabola(block: Locator) {
   const numbers = (await curvePath(block, COLORS.blue)).join(" ").match(/-?\d+(\.\d+)?/g)!.map(Number);
   const points = Array.from({ length: Math.floor(numbers.length / 2) }, (_, i) => ({ x: numbers[2 * i]!, y: numbers[2 * i + 1]! }));
   const lowest = points.reduce((low, p) => (p.y > low.y ? p : low));
-  const near = points.filter((p) => p.y > lowest.y - 40).map((p) => p.x);
-  return { x: lowest.x, y: lowest.y, width: Math.max(...near) - Math.min(...near) };
+  // The curve is drawn through points several pixels apart, which fall elsewhere on it whenever it moves. So this looks between them.
+  const level = lowest.y - 40;
+  const sides = points.slice(1).flatMap((b, i) => {
+    const a = points[i]!;
+    return a.y > level === b.y > level ? [] : [a.x + ((b.x - a.x) * (level - a.y)) / (b.y - a.y)];
+  });
+  const [left, right] = [Math.min(...sides), Math.max(...sides)];
+  return { x: (left + right) / 2, y: lowest.y, width: right - left };
 }
 
 async function graphOfParabola(page: Page) {
@@ -152,6 +158,10 @@ test("a hand reads coordinates, selects where curves cross, and pauses with a fi
     at = { x: at.x + (1 - px) * 0.024, y: at.y - (1 - py) * 0.03 };
     await camera.move(300, at);
   }
+  // Resting on the way may have marked a spot too near for this one to count as new, so the hand is lifted and put back.
+  await camera.show(relaxed);
+  await expect(mode).toHaveAttribute("data-mode", "idle");
+  await camera.show({ pose: "two", ...at, size: 0.2 });
   await expect(graph.getByTestId("hand-mark")).toHaveText("Crossing (1, 1)");
 
   // What is marked stays on its point as the graph moves, by any means.

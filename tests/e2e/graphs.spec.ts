@@ -39,6 +39,39 @@ test("several curves share a graph, can be edited, and survive a reload", async 
   expect(errors).toEqual([]);
 });
 
+test("a dragged graph ends up where the pointer let go, however quick the drag", async ({ page }) => {
+  await start(page);
+  const graph = await add(page, "Graph", "(1,1)");
+  const point = graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`);
+  await expect(point).toBeVisible();
+  const place = async () => {
+    const box = (await point.boundingBox())!;
+    return { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
+  };
+  // Sent all at once, so that the moves come faster than the graph is redrawn.
+  const drag = (...path: [number, number][]) =>
+    graph.locator(".graph-surface").evaluate((surface, spots) => {
+      const { left, top } = surface.getBoundingClientRect();
+      spots.forEach(([x, y], i) => {
+        const type = i === 0 ? "pointerdown" : i === spots.length - 1 ? "pointerup" : "pointermove";
+        const [clientX, clientY] = [left + x, top + y];
+        (document.elementFromPoint(clientX, clientY) ?? document).dispatchEvent(
+          new PointerEvent(type, { clientX, clientY, pointerId: 1, pointerType: "mouse", isPrimary: true, bubbles: true, cancelable: true, buttons: type === "pointerup" ? 0 : 1 }),
+        );
+      });
+    }, path);
+
+  const before = await place();
+  await drag([100, 60], [130, 80], [160, 100], [160, 100]);
+  await expect.poll(place).toEqual({ x: before.x + 60, y: before.y + 40 });
+
+  // A click moves nothing, and neither does letting go somewhere else.
+  await drag([100, 60], [100, 60]);
+  await drag([100, 60], [100, -40]);
+  await page.waitForTimeout(100);
+  expect(await place()).toEqual({ x: before.x + 60, y: before.y + 40 });
+});
+
 test("the view zooms and pans by mouse, wheel, buttons and keys, and is remembered", async ({ page }) => {
   await start(page);
   const graph = await add(page, "Graph", "y=x");
