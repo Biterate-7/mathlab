@@ -26,10 +26,13 @@ A key can go in `.env.local`, which git ignores. See `.env.example` for that and
 | `MATHLAB_MODEL` | `claude-opus-5-6` | The Claude model |
 | `MATHLAB_EFFORT` | `medium` | `low`, `medium`, `high`, `xhigh` or `max` |
 | `MATHLAB_REQUESTS_PER_MINUTE` | `40` | Limit for the whole server |
+| `MATHLAB_ALLOWED_HOSTS` | none | Other host names to answer commands on, separated by commas |
 
 Claude Opus 5.6 needs an account with 30-day data retention. If it declines a request, the request is passed to another Claude model before giving up.
 
-The server has no sign-in of its own. Anyone who can open the site can spend its Claude allowance, so add one before putting MathLab on the internet.
+MathLab only listens to this computer, and only answers commands sent to `localhost`. To open it from other devices, start it with `npx next start -H 0.0.0.0` and list the name or address they use in `MATHLAB_ALLOWED_HOSTS`.
+
+The server has no sign-in of its own. Anyone who can reach it can spend its Claude allowance, so add one before opening it to a network you don't trust or to the internet.
 
 ## Check it
 

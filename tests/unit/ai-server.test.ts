@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CommandReply, CommandRequest } from "@/lib/commands/protocol";
 import { DEFAULT_MODEL, readConfig, supportsFallback, supportsStrictTools } from "@/server/ai/config";
-import { RateLimiter, isSameOrigin } from "@/server/ai/limits";
+import { RateLimiter, isSameOrigin, readBody } from "@/server/ai/limits";
 
 interface Seen {
   headers: Record<string, string | string[] | undefined>;
@@ -177,7 +177,35 @@ describe("the route", () => {
     expect(from({ "sec-fetch-site": "cross-site", origin: "http://localhost", host: "localhost" })).toBe(false);
     expect(from({})).toBe(false);
     expect(from({ origin: "null", host: "localhost" })).toBe(false);
-    expect(from({ "sec-fetch-site": "same-origin" })).toBe(true);
+    expect(from({ "sec-fetch-site": "same-origin", host: "localhost" })).toBe(true);
+    expect(from({ "sec-fetch-site": "same-origin" })).toBe(false);
+    expect(from({ origin: "http://[::1]:3210", host: "[::1]:3210" })).toBe(true);
+  });
+
+  it("answers only to names it knows, and doesn’t believe forwarding headers", async () => {
+    // Another site's name pointed at this computer: origin and host agree.
+    const rebound = { origin: "http://evil.example:3210", host: "evil.example:3210", "sec-fetch-site": "same-origin" };
+    expect((await post(command, rebound)).status).toBe(403);
+    expect((await post(command, { origin: "http://evil.example", "x-forwarded-host": "evil.example" })).status).toBe(403);
+    expect(seen).toHaveLength(0);
+    vi.stubEnv("MATHLAB_ALLOWED_HOSTS", "maths.example, Notes.example");
+    expect((await post(command, { origin: "https://notes.example", host: "notes.example" })).status).toBe(200);
+    expect((await post(command, rebound)).status).toBe(403);
+  });
+
+  it("stops reading a body once it is too big or too slow", async () => {
+    const streamed = (pull: (c: ReadableStreamDefaultController<Uint8Array>) => void, cancel = () => {}) =>
+      new Request("http://localhost/", { method: "POST", body: new ReadableStream<Uint8Array>({ pull, cancel }), duplex: "half" } as RequestInit);
+    let sent = 0;
+    const cancelled = vi.fn();
+    const endless = streamed((c) => { sent += 1000; c.enqueue(new Uint8Array(1000).fill(97)); }, cancelled);
+    expect(await readBody(endless, { bytes: 5000, ms: 5000 })).toEqual({ refused: "too-large" });
+    expect(sent).toBeLessThan(10_000);
+    expect(cancelled).toHaveBeenCalled();
+    expect(await readBody(streamed(() => {}), { bytes: 5000, ms: 30 })).toEqual({ refused: "too-slow" });
+    // A letter split between two pieces is put back together.
+    const pieces = [new Uint8Array([0xcf]), new Uint8Array([0x80])];
+    expect(await readBody(streamed((c) => { const next = pieces.shift(); if (next) c.enqueue(next); else c.close(); }), { bytes: 10, ms: 5000 })).toEqual({ text: "π" });
   });
 
   it("limits how many commands run in a minute", async () => {
@@ -206,7 +234,7 @@ describe("the route", () => {
 describe("the status check", () => {
   const status = async () => {
     const { GET } = await import("@/app/api/command/status/route");
-    return (await GET(new Request("http://localhost/api/command/status", { headers: { "sec-fetch-site": "same-origin" } }))).json();
+    return (await GET(new Request("http://localhost/api/command/status", { headers: { "sec-fetch-site": "same-origin", host: "localhost" } }))).json();
   };
   it("confirms the model once, then remembers", async () => {
     respond = () => ({ status: 200, body: { id: DEFAULT_MODEL, type: "model", display_name: "Opus", created_at: "2026-01-01T00:00:00Z" } });

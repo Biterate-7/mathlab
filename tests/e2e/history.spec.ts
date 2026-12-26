@@ -6,7 +6,7 @@ async function commit(page: Page, name: string) {
   await page.getByRole("button", { name: "Version history" }).click();
   await dialog(page).getByLabel("Commit name").fill(name);
   await dialog(page).getByRole("button", { name: "Commit", exact: true }).click();
-  await expect(dialog(page).getByRole("heading", { name })).toBeVisible();
+  await expect(dialog(page).getByRole("heading", { name, exact: true })).toBeVisible();
 }
 const close = (page: Page) => dialog(page).getByRole("button", { name: "Close" }).click();
 

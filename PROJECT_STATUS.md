@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 25 December 2026, at the end of Phase 3.
+Last updated 26 December 2026, at the end of Phase 3.
 
 **Phase 3 is built and tested. Commands have still not run with the real Claude**, because this computer has no Claude
 credentials. The new visualisation tools are tested against a scripted stand-in, so how well Claude chooses them is
@@ -52,7 +52,7 @@ areas, volumes of revolution, measurements of standard solids.
 - A figure that doesn't fit moves to the next page, which can leave white space above it.
 - Version history is stored in this browser with the notebook. Clearing site data deletes both. Each commit stores a full copy.
 - Figures copy the expression they were made from. Changing the equation later does not update them, or any other derived block.
-- The server route has a rate limit and refuses other sites, but has no sign-in. Add one before hosting it publicly.
+- The server listens to this computer only, has a rate limit and refuses other sites, but has no sign-in. Add one before hosting it.
 - The rate limit is per server process.
 - Results of commands (`res_…`) and command history last until the page is reloaded. Blocks on the page are permanent.
 - Explanations are Claude's own wording. They are told to quote engine results only, but the text itself is not checked.
@@ -63,8 +63,8 @@ areas, volumes of revolution, measurements of standard solids.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | 466 pass |
-| Browser, production build, stand-in for Claude | 52 pass |
+| Unit and integration | 468 pass. One integral test can time out on a busy computer |
+| Browser, production build, stand-in for Claude | All 52 passed in one run on 25 December. After the security fixes of 26 December, 49 passed in one run on a slow computer (battery power), and the other 3 when run again |
 | Live, real Claude | **Not run: no credentials** |
 
 Before Phase 3 changed anything, 31 of the 39 browser tests passed on this computer. The rest timed out while the maths engine
