@@ -46,7 +46,7 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
               {blockIds.length === 0 ? (
                 <div className="mt-10">
                   <h2 className="font-serif text-xl font-semibold">This page is empty.</h2>
-                  <p className="mt-1 mb-3 text-[15px] text-muted">Add an equation, write a note or create a graph. You can also write or say mathematics in words below.</p>
+                  <p className="mt-1 mb-3 text-[15px] text-muted">Add an equation, write a note or create a graph. You can also write mathematics in words below.</p>
                   <InsertBar pageId={pageId} index={0} />
                 </div>
               ) : (

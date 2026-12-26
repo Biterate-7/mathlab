@@ -18,7 +18,7 @@ export interface Addition<T extends BlockType = BlockType> {
   type: T;
   content: BlockContent<T>;
   links: BlockLink[];
-  /** Null for something the person said or wrote themselves. */
+  /** Null for something the person wrote themselves. */
   origin: Omit<Origin, "fingerprint"> | null;
 }
 

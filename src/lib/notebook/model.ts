@@ -171,12 +171,8 @@ export type Notebook = z.infer<typeof notebookSchema>;
 // --------------------------------------------------------------- settings
 
 export const settingsSchema = z.object({
-  /** The line for typing and speaking. The key is from when it was only for commands. */
+  /** The line for writing in words. The key is from when it was only for commands. */
   showCommandBar: z.boolean().catch(true),
-  /** Whether what was said clearly goes on the page without being accepted first. */
-  autoInsert: z.boolean().catch(false),
-  /** Who turns speech into text. Null until the person has chosen. */
-  speechProvider: z.enum(["device", "browser"]).nullable().catch(null),
   defaultAngleUnit: angleUnitSchema.catch("radians"),
   sidebarCollapsed: z.boolean().catch(false),
   /** How a PDF was last exported. */

@@ -12,9 +12,10 @@ const listeners = new Set<() => void>();
 export function loadMathLive(): Promise<MathLive> {
   loading ??= import("mathlive").then(
     (module) => {
-      // Fonts come from the stylesheet; the typing sounds are not wanted.
+      // Fonts come from the stylesheet; the typing sounds and the shortcuts that read a formula out loud are not wanted.
       module.MathfieldElement.fontsDirectory = null;
       module.MathfieldElement.soundsDirectory = null;
+      module.MathfieldElement.speakHook = () => {};
       library = module;
       for (const notify of listeners) notify();
       return module;

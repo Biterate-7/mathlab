@@ -4,7 +4,7 @@ import type { MathJson } from "./types";
 /**
  * Writes MathJSON as LaTeX exactly as it is structured, adding only the
  * brackets its grouping needs. The engine's own writer rearranges and lives in
- * the worker, so it can't be used for what a person has just said.
+ * the worker, so it can't be used for what a person has just written.
  */
 
 /** How tightly each kind of node holds together. A child looser than its place needs is bracketed. */

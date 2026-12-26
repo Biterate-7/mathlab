@@ -13,7 +13,7 @@ export type Edit =
   | { kind: "function"; from: string | null; to: string }
   | { kind: "slot"; slot: Slot; to: MathJson; of?: MathJson }
   | { kind: "sign"; to: "plus" | "minus" }
-  /** "That should be x cubed", without saying what "that" was. */
+  /** "That should be x cubed", without giving what "that" was. */
   | { kind: "similar"; to: MathJson }
   | { kind: "remove"; what: MathJson }
   | { kind: "unbracket"; which: "first" | "last" | "all" }
@@ -94,7 +94,7 @@ export function applyEdit(source: MathJson, edit: Edit): Edited[] {
     case "replace": {
       const from = flatten(edit.from);
       let found = paths((node) => same(node, from));
-      // "Change x plus two to …" may be said of part of a longer sum.
+      // "Change x plus two to …" may be about part of a longer sum.
       if (found.length === 0 && headOf(from) === "Add") return partOfSum(json, argsOf(from), edit.to);
       // −3 is a 3 with a sign. "Change the three" means the 3, "change minus three" the whole.
       found = found.filter((p) => !found.some((other) => other !== p && other.length < p.length && other.every((s, i) => s === p[i])));
@@ -180,7 +180,7 @@ function slotPaths(json: MathJson, slot: Slot, of?: MathJson): Path[] {
   }
 }
 
-/** Parts of the same shape as what was said, differing in one respect. */
+/** Parts of the same shape as what was given, differing in one respect. */
 function similar(json: MathJson, to: MathJson, place: (path: Path) => string): Edited[] {
   const near = (node: MathJson): number => {
     if (same(node, to)) return 0;

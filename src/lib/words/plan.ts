@@ -12,7 +12,7 @@ import type { Action, SideOperation, Target } from "./interpret";
 
 /**
  * Works out what an instruction would put on the page, without putting it
- * there. The mathematics is done by MathLab's own engine. Where something said
+ * there. The mathematics is done by MathLab's own engine. Where the words
  * could mean several things, each becomes an option with its own result.
  */
 
@@ -62,7 +62,7 @@ export interface PlanContext {
   angleUnit: AngleUnit;
   /** The block the person has selected, whatever is in it. */
   selected: { id: string; preview: string } | null;
-  /** The letter work is in, once "use the same variable" has been said. */
+  /** The letter work is in, once "use the same variable" has been asked for. */
   variable: string | null;
 }
 
@@ -80,7 +80,7 @@ function ranked(options: Option[]): Option[] {
   return [...seen.values()].sort((a, b) => b.weight - a.weight).slice(0, MOST_OPTIONS);
 }
 
-/** Tries each way of taking what was said. Those that come to nothing drop out, unless all do. */
+/** Tries each way of taking the words. Those that come to nothing drop out, unless all do. */
 async function attempt<T>(ways: T[], run: (way: T) => Promise<Option[]>): Promise<Option[]> {
   const options: Option[] = [];
   let issue: PlanIssue | null = null;
@@ -153,7 +153,7 @@ export async function planExpression(readings: Reading[], { math, scene }: PlanC
 
 // ------------------------------------------------------------- instructions
 
-/** An expression to act on, from the page or from what was just said. */
+/** An expression to act on, from the page or from the words themselves. */
 interface Subject {
   latex: string;
   entry: Entry | null;
@@ -190,17 +190,17 @@ export async function planAction(action: Action, context: PlanContext): Promise<
       };
 
     case "differentiate": {
-      const isSaid = action.target.ref === "math";
+      const isGiven = action.target.ref === "math";
       return {
         summary: action.order === 2 ? "Differentiate twice" : action.order > 2 ? `Differentiate ${action.order} times` : "Differentiate",
         options: await attempt(subjectsOf(action.target, scene), async (s) => {
           const [latex, order] = higherDerivative(s, action.order, scene);
           const at = action.at?.[0]?.latex ?? null;
           const value = await operate({ op: "differentiate", expression: latex, variable: action.variable ?? context.variable, order, at }, math);
-          const answer = answered(value, "differentiate", fromOf(s), s.weight * (isSaid ? 0.85 : 1), s.choices);
+          const answer = answered(value, "differentiate", fromOf(s), s.weight * (isGiven ? 0.85 : 1), s.choices);
           const asked = value.latex.split("=")[0]!;
-          // Someone dictating may only want the notation.
-          return isSaid && at === null && /^\\frac\{d/.test(asked)
+          // Someone writing may only want the notation.
+          return isGiven && at === null && /^\\frac\{d/.test(asked)
             ? [answer, { ...answer, latex: asked, label: "Without the answer", note: null, weight: s.weight * 0.15, step: { kind: "equation", latex: asked, origin: null, from: [] } }]
             : [answer];
         }),
@@ -455,7 +455,7 @@ async function planMove(terms: Reading[], target: Target, { math, scene }: PlanC
 
 // --------------------------------------------------------------- corrections
 
-const spoken = (edit: Edit): string => {
+const summaryOf = (edit: Edit): string => {
   switch (edit.kind) {
     case "replace": return `Change $${write(edit.from)}$ to $${write(edit.to)}$`;
     case "function": return `Change to ${edit.to === "Ln" ? "ln" : edit.to.toLowerCase()}`;
@@ -481,12 +481,12 @@ const missing = (edit: Edit, latex: string): string => {
 /** Changes only what was named, in what is being worked on. */
 export async function planCorrection(edits: Edit[], whole: Reading[] | null, { math, scene }: PlanContext): Promise<Plan> {
   const subjects = entryOf({ ref: "current" }, scene);
-  const summary = spoken(edits[0]!);
+  const summary = summaryOf(edits[0]!);
   const options = await attempt(subjects, async (s) => {
     const { id, latex: before } = s.entry!;
     const json = await rawOf(before, math);
     // The engine reads these as d and as decimals, so writing them again would change them.
-    if (/\\partial|\\%/.test(before)) fail("MathLab can’t change this one by voice without altering its notation. Edit it directly.");
+    if (/\\partial|\\%/.test(before)) fail("MathLab can’t change this one in words without altering its notation. Edit it directly.");
     const found: Option[] = [];
     for (const [k, edit] of edits.entries()) {
       const results = applyEdit(json, edit);
@@ -500,7 +500,7 @@ export async function planCorrection(edits: Edit[], whole: Reading[] | null, { m
       }
     }
     if (found.length > 0) return found;
-    // "I said x cubed" may be the whole of it over again.
+    // "I meant x cubed" may be the whole of it over again.
     if (whole) return whole.map((r) => ({ latex: r.latex, label: null, note: null, weight: s.weight * r.weight * 0.7, choices: r.choices, step: { kind: "change", id, latex: r.latex } as const }));
     return fail(missing(edits[0]!, before));
   });

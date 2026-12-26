@@ -3,11 +3,11 @@
 import { Check, Pencil, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { markdownToRichText } from "@/lib/notebook/markdown";
-import { spoken, useSpoken } from "@/lib/spoken";
-import { isBelow } from "@/lib/spoken/context";
-import type { Option } from "@/lib/spoken/plan";
-import type { Proposal } from "@/lib/spoken/session";
 import { useWorkspace } from "@/lib/store";
+import { useWords, words } from "@/lib/words";
+import { isBelow } from "@/lib/words/context";
+import type { Option } from "@/lib/words/plan";
+import type { Proposal } from "@/lib/words/session";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { InlineText, RichTextView } from "@/components/text/rich-text-view";
@@ -17,7 +17,7 @@ const NO_BLOCKS: string[] = [];
 
 /** What is waiting to go below a block, or at the top of the page. */
 export function ProposalsBelow({ pageId, blockId }: { pageId: string; blockId: string | null }) {
-  const all = useSpoken((s) => s.proposals);
+  const all = useWords((s) => s.proposals);
   const blockIds = useWorkspace((s) => s.pages[pageId]?.blockIds ?? NO_BLOCKS);
   const here = useMemo(() => all.filter((p) => p.pageId === pageId && isBelow(p, blockIds, blockId)), [all, pageId, blockIds, blockId]);
   return here.map((proposal) => <Waiting key={proposal.id} proposal={proposal} />);
@@ -28,7 +28,7 @@ const QUIET = `${ACTION} text-muted hover:text-ink`;
 
 /** An entry as it will look, not yet part of the notebook. */
 function Waiting({ proposal }: { proposal: Proposal }) {
-  const { id, options, chosen, reason, summary, transcript, name } = proposal;
+  const { id, options, chosen, reason, summary, text, name } = proposal;
   const [draft, setDraft] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
   const option = chosen === null ? null : (options[chosen] ?? null);
@@ -41,14 +41,14 @@ function Waiting({ proposal }: { proposal: Proposal }) {
     void card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, []);
 
-  const accept = () => void spoken.accept(id, draft ?? undefined);
+  const accept = () => void words.accept(id, draft ?? undefined);
   const heading = reason === "choose" ? "Which did you mean?" : reason === "remove" ? "Remove this?" : reason === "check" ? `${summary}? Check that this is right.` : summary;
 
   return (
     <section ref={card} aria-label="Waiting to be added" data-testid="proposal" className="my-1.5 rounded border border-dashed border-line-strong bg-panel/60 px-4 py-2.5">
       <p className="flex items-baseline gap-2 text-[13px]">
         <span className="shrink-0 font-medium"><InlineText text={heading} /></span>
-        <span className="min-w-0 truncate text-faint" title={transcript}>“{transcript}”</span>
+        <span className="min-w-0 truncate text-faint" title={text}>“{text}”</span>
       </p>
 
       {chosen === null ? (
@@ -58,8 +58,8 @@ function Waiting({ proposal }: { proposal: Proposal }) {
               key={i}
               type="button"
               onClick={() => {
-                spoken.choose(id, i);
-                void spoken.accept(id);
+                words.choose(id, i);
+                void words.accept(id);
               }}
               className="min-h-11 rounded-md border border-line-strong bg-canvas px-4 py-2 text-left hover:border-accent hover:bg-accent-soft"
             >
@@ -70,7 +70,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
       ) : draft !== null ? (
         <div className="writing-surface mt-1.5 rounded border border-line-strong bg-canvas px-3 py-1.5" onKeyDown={(e) => e.key === "Escape" && setDraft(null)}>
           {markdown === null ? (
-            <MathField label="Edit before adding" className="text-[21px]" value={draft} onChange={setDraft} onEnter={(latex) => void spoken.accept(id, latex)} onEscape={() => setDraft(null)} onReady={(handle) => handle.focus("end")} />
+            <MathField label="Edit before adding" className="text-[21px]" value={draft} onChange={setDraft} onEnter={(latex) => void words.accept(id, latex)} onEscape={() => setDraft(null)} onReady={(handle) => handle.focus("end")} />
           ) : (
             <AutoTextarea autoFocus aria-label="Edit before adding" value={draft} onChange={(e) => setDraft(e.target.value)} className="leading-6" />
           )}
@@ -87,7 +87,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
         <p className="mt-0.5 flex flex-wrap items-center gap-1 text-[13px] text-faint">
           Or
           {others.map(({ o, i }) => (
-            <button key={i} type="button" onClick={() => spoken.choose(id, i)} className="rounded px-1.5 py-0.5 text-muted hover:bg-panel-strong hover:text-ink">
+            <button key={i} type="button" onClick={() => words.choose(id, i)} className="rounded px-1.5 py-0.5 text-muted hover:bg-panel-strong hover:text-ink">
               <Shown option={o} className="text-[14px]" />
             </button>
           ))}
@@ -105,7 +105,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
             <Pencil size={13} aria-hidden /> Edit
           </button>
         )}
-        <button type="button" onClick={() => (draft === null ? spoken.reject(id) : setDraft(null))} className={QUIET}>
+        <button type="button" onClick={() => (draft === null ? words.reject(id) : setDraft(null))} className={QUIET}>
           <X size={14} aria-hidden /> {draft !== null ? "Cancel" : reason === "remove" ? "Keep" : "Reject"}
         </button>
       </div>

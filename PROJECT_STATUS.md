@@ -2,8 +2,7 @@
 
 Last updated 26 December 2026, at the end of Phase 4 (mathematics in words).
 
-**Mathematics can be typed or spoken in words. It has been tested with synthetic voices, not yet with a person at a real
-microphone.** Commands have still not run with the real Claude, because this computer has no Claude
+**Mathematics can be written in words.** Commands have still not run with the real Claude, because this computer has no Claude
 credentials. The new visualisation tools are tested against a scripted stand-in, so how well Claude chooses them is
 unproven. Once access is set up, `npm run test:live` checks it.
 
@@ -12,8 +11,7 @@ unproven. Once access is set up, `npm run test:live` checks it.
 | Area | State |
 | --- | --- |
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave, calculations, 2D graphs and commands still work. Old notebooks open unchanged. |
-| Mathematics in words | Typed or spoken. Expressions, instructions, references ("this", "equation one"), corrections and derivations, read and worked out in the browser. Anything ambiguous is asked about. |
-| Voice | Off, push to speak, or continuous. Recognised on the device (Whisper) or by the browser. What is heard waits to be accepted unless set otherwise. |
+| Mathematics in words | Expressions, instructions, references ("this", "equation one"), corrections and derivations, read and worked out in the browser. Anything ambiguous is asked about. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
@@ -49,12 +47,9 @@ areas, volumes of revolution, measurements of standard solids.
 
 ## Known issues
 
-- Speech has been tried only with clear synthetic voices and no background noise. Accents, noise, fast speech and other people
-  talking nearby are untested, and will do worse. Short instructions are the weakest: "factorise" is heard as "facto Reiss".
-- The recogniser on the device takes a few seconds a sentence, longer on a slow computer, and needs about 80 MB once.
 - Words are understood in English only, from a written grammar. A phrase it doesn't know is refused, not guessed.
 - Reloading the page discards entries still waiting to be accepted. Equation names are shown, but can only be given in words.
-- Not tried with the real Claude, a real microphone, or any browser but Chromium. 3D was checked with software rendering, not a graphics card.
+- Not tried with the real Claude, or any browser but Chromium. 3D was checked with software rendering, not a graphics card.
 - Mathematics in a PDF is drawn as outlines. It prints sharply but can't be selected, searched or read by a screen reader.
 - PDF text covers Latin, Greek and Cyrillic. Other scripts are left out, with a warning before the export.
 - A figure that doesn't fit moves to the next page, which can leave white space above it.
@@ -64,17 +59,14 @@ areas, volumes of revolution, measurements of standard solids.
 - The rate limit is per server process.
 - Results of commands (`res_…`) and command history last until the page is reloaded. Blocks on the page are permanent.
 - Explanations are Claude's own wording. They are told to quote engine results only, but the text itself is not checked.
-- Firefox has no recogniser of its own, so only recognition on the device is offered there. That hasn't been tried in Firefox.
 
 ## Checks
 
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | 666 pass |
-| Browser, production build, stand-ins for Claude and the browser's recogniser | 60 pass. In the last full run one failed on wording that had changed. It passed once the test was corrected |
-| Browser, recorded synthetic speech through the real speech model | 3 pass |
-| Download of the speech model from huggingface.co inside the app | Worked once, by hand: 32 seconds, then 2 seconds from the stored copy |
+| Unit and integration | 627 pass |
+| Browser, production build, a stand-in for Claude | 54 pass |
 | Live, real Claude | **Not run: no credentials** |
 
 Before Phase 3 changed anything, 31 of the 39 browser tests passed on this computer. The rest timed out while the maths engine
@@ -82,8 +74,7 @@ loaded. The engine now starts loading when the app opens, and the tests wait up 
 
 ## Next
 
-1. Try voice with several people, accents and rooms, and add what is misheard to `tests/audio` and the repairs in `tokens.ts`.
-2. Run the live suite, and adjust `src/server/ai/prompt.ts` and the tool descriptions to what it shows.
-3. Try 3D and PDF export in Firefox and Safari, and on a computer with a graphics card.
-4. Decide whether derived blocks and figures should follow their source. The links needed for it are already stored.
-5. Make mathematics in PDFs selectable and accessible.
+1. Run the live suite, and adjust `src/server/ai/prompt.ts` and the tool descriptions to what it shows.
+2. Try 3D and PDF export in Firefox and Safari, and on a computer with a graphics card.
+3. Decide whether derived blocks and figures should follow their source. The links needed for it are already stored.
+4. Make mathematics in PDFs selectable and accessible.

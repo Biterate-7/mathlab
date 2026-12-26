@@ -165,7 +165,7 @@ test("Enter pressed straight after typing never discards an equation", async ({ 
 test("the line for writing in words can be hidden", async ({ page }) => {
   await start(page);
   const bar = page.getByRole("form", { name: "Write in words" });
-  await expect(bar.getByPlaceholder("Write mathematics in words, or say what to do with it")).toBeEnabled();
+  await expect(bar.getByPlaceholder("Write mathematics in words, or give an instruction")).toBeEnabled();
   await expect(bar.getByRole("button", { name: "Add to the page" })).toBeDisabled();
   await page.getByRole("button", { name: "Settings" }).click();
   await page.getByLabel("Show the line for writing in words").uncheck();
