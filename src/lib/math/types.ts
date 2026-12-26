@@ -44,7 +44,11 @@ export type ParseResult =
 export interface MathRequests {
   evaluate: { input: { latex: string; angleUnit: AngleUnit }; output: CalculationResult };
   parse: { input: { latex: string }; output: ParseResult };
+  /** The structure exactly as written. `parse` works out derivatives and integrals for graphing. */
+  read: { input: { latex: string }; output: ParseResult };
   operate: { input: Operation; output: OperationResult };
+  /** Which candidates say the same as `latex`, as far as sample points can tell. */
+  equivalent: { input: { latex: string; candidates: string[] }; output: boolean[] };
   series: { input: SeriesInput; output: SeriesResult };
   area: { input: RegionInput; output: AreaResult };
   revolution: { input: RevolutionInput; output: RevolutionResult };

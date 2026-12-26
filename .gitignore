@@ -6,3 +6,5 @@ test-results/
 playwright-report/
 .env*
 !.env.example
+tests/audio/clips/
+tests/audio/model/

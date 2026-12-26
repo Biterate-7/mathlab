@@ -1,6 +1,7 @@
 import { getBlockPlainText } from "@/lib/notebook/block-definitions";
 import type { NewBlock } from "@/lib/notebook/factory";
 import type { Block, BlockContent, BlockLink, BlockOf, BlockType } from "@/lib/notebook/model";
+import { nameMetadata, nameOf } from "@/lib/notebook/names";
 import { originMetadata, type Origin } from "@/lib/notebook/origin";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
 import { CommandIssue } from "./refs";
@@ -9,6 +10,7 @@ type Change =
   | { kind: "added"; blockId: string }
   | { kind: "updated"; blockId: string; before: Exclude<Block, { type: "unreadable" }> }
   | { kind: "linked"; blockId: string; before: BlockLink[] }
+  | { kind: "named"; blockId: string; before: string | null }
   | { kind: "deleted"; undo: NonNullable<ReturnType<WorkspaceApi["deleteBlock"]>> }
   | { kind: "moved"; blockId: string; from: number };
 
@@ -16,7 +18,8 @@ export interface Addition<T extends BlockType = BlockType> {
   type: T;
   content: BlockContent<T>;
   links: BlockLink[];
-  origin: Omit<Origin, "fingerprint">;
+  /** Null for something the person said or wrote themselves. */
+  origin: Omit<Origin, "fingerprint"> | null;
 }
 
 /**
@@ -51,7 +54,7 @@ export class NotebookActions {
   /** `after` is a block named by Claude; `near` are blocks the new one derives from. */
   async add<T extends BlockType>(addition: Addition<T>, after: string | null, near: string[]): Promise<string> {
     const { type, content, links, origin } = addition;
-    const spec = { type, content, links: uniqueLinks(links), metadata: originMetadata(type, content, origin) } as unknown as NewBlock;
+    const spec = { type, content, links: uniqueLinks(links), metadata: origin ? originMetadata(type, content, origin) : {} } as unknown as NewBlock;
     const afterBlockId = await this.placeFor(after, near);
     this.requireRunning();
     const id = await this.api.addBlock(this.pageId, spec, afterBlockId ? { afterBlockId } : undefined);
@@ -98,6 +101,13 @@ export class NotebookActions {
     this.touch(block.id);
   }
 
+  name(block: Block, name: string | null): void {
+    this.requireRunning();
+    this.api.setMetadata(block.id, nameMetadata(name));
+    this.changes.push({ kind: "named", blockId: block.id, before: nameOf(block) });
+    this.touch(block.id);
+  }
+
   private touch(blockId: string): void {
     const block = this.api.getBlock(blockId);
     if (block) this.touched.set(blockId, block.updatedAt);
@@ -137,6 +147,9 @@ export class NotebookActions {
         kept += 1;
       } else if (change.kind === "linked") {
         this.api.setLinks(change.blockId, change.before);
+        this.touch(block.id);
+      } else if (change.kind === "named") {
+        this.api.setMetadata(change.blockId, nameMetadata(change.before));
         this.touch(block.id);
       } else if (change.kind === "added") {
         this.api.deleteBlock(change.blockId);

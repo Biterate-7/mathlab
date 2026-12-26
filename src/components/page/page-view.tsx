@@ -11,12 +11,13 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { useId, useRef, type FocusEvent, type KeyboardEvent } from "react";
+import { Fragment, useId, useRef, type FocusEvent, type KeyboardEvent } from "react";
 import { useWorkspace, workspace } from "@/lib/store";
 import { focusBlock, setTool, useUi } from "@/lib/store/ui";
 import { BlockFrame } from "@/components/blocks/block-frame";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
-import { CommandBar } from "@/components/commands/command-bar";
+import { InputLine } from "@/components/input/input-line";
+import { ProposalsBelow } from "@/components/input/proposals";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { InsertBar, InsertMenu } from "./insert-menu";
@@ -31,7 +32,7 @@ function onCanvasFocus(event: FocusEvent<HTMLElement>) {
 
 export function PageView({ notebookId, pageId, ready }: { notebookId: string; pageId: string; ready: boolean }) {
   const blockIds = useWorkspace((s) => s.pages[pageId]?.blockIds ?? NO_BLOCKS);
-  const showCommandBar = useWorkspace((s) => s.settings.showCommandBar);
+  const showInputLine = useWorkspace((s) => s.settings.showCommandBar);
 
   return (
     <>
@@ -40,11 +41,12 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
           <PageHeader notebookId={notebookId} pageId={pageId} firstBlockId={blockIds[0]} />
           {ready && (
             <div className="mt-6">
+              <ProposalsBelow pageId={pageId} blockId={null} />
               <BlockList pageId={pageId} blockIds={blockIds} />
               {blockIds.length === 0 ? (
                 <div className="mt-10">
-                  <h2 className="font-serif text-xl font-semibold">Start exploring.</h2>
-                  <p className="mt-1 mb-3 text-[15px] text-muted">Add an equation, write a note, or create a graph.</p>
+                  <h2 className="font-serif text-xl font-semibold">This page is empty.</h2>
+                  <p className="mt-1 mb-3 text-[15px] text-muted">Add an equation, write a note or create a graph. You can also write or say mathematics in words below.</p>
                   <InsertBar pageId={pageId} index={0} />
                 </div>
               ) : (
@@ -58,16 +60,16 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
         </article>
         <InsertMenu />
       </div>
-      {showCommandBar && (
+      {showInputLine && (
         <div className="mx-auto w-full max-w-[920px] shrink-0 px-5 pt-2 pb-4 md:px-16">
           <ErrorBoundary
             fallback={(retry) => (
               <p className="flex items-center gap-3 text-muted">
-                The command bar stopped working. Your page is safe. <Button onClick={retry}>Try again</Button>
+                This line stopped working. Your page is safe. <Button onClick={retry}>Try again</Button>
               </p>
             )}
           >
-            <CommandBar key={notebookId} notebookId={notebookId} pageId={pageId} ready={ready} />
+            <InputLine key={notebookId} notebookId={notebookId} pageId={pageId} ready={ready} />
           </ErrorBoundary>
         </div>
       )}
@@ -177,7 +179,10 @@ function BlockList({ pageId, blockIds }: { pageId: string; blockIds: string[] })
     >
       <SortableContext items={blockIds} strategy={verticalListSortingStrategy}>
         {blockIds.map((blockId, index) => (
-          <BlockFrame key={blockId} id={blockId} pageId={pageId} index={index} isLast={index === blockIds.length - 1} />
+          <Fragment key={blockId}>
+            <BlockFrame id={blockId} pageId={pageId} index={index} isLast={index === blockIds.length - 1} />
+            <ProposalsBelow pageId={pageId} blockId={blockId} />
+          </Fragment>
         ))}
       </SortableContext>
     </DndContext>

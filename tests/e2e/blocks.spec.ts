@@ -162,13 +162,13 @@ test("Enter pressed straight after typing never discards an equation", async ({ 
   await expect.poll(() => latexIn(page)).toEqual(["a^2+b^2", ""]);
 });
 
-test("the command bar can be hidden", async ({ page }) => {
+test("the line for writing in words can be hidden", async ({ page }) => {
   await start(page);
-  const bar = page.getByRole("form", { name: "Command bar" });
-  await expect(bar.getByPlaceholder("Ask or explore mathematics...")).toBeEnabled();
-  await expect(bar.getByRole("button", { name: "Run command" })).toBeDisabled();
+  const bar = page.getByRole("form", { name: "Write in words" });
+  await expect(bar.getByPlaceholder("Write mathematics in words, or say what to do with it")).toBeEnabled();
+  await expect(bar.getByRole("button", { name: "Add to the page" })).toBeDisabled();
   await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByLabel("Show the command bar").uncheck();
+  await page.getByLabel("Show the line for writing in words").uncheck();
   await page.getByRole("button", { name: "Done" }).click();
   await expect(bar).toHaveCount(0);
   await reload(page);

@@ -41,6 +41,16 @@ const equation = (latex: string): NewBlock => ({ type: "equation", content: { la
 
 beforeAll(() => fonts.load("a"), 20_000);
 
+describe("named equations", () => {
+  it("have their name beside them", async () => {
+    const plain = notebook(["Page", [equation("x=1")]]);
+    const numbered = structuredClone(plain);
+    numbered.pages[0]!.blocks[0]!.metadata.name = "7";
+    const glyphs = async (contents: Contents) => flat((await make(contents)).pages.flatMap((p) => p)).filter((op) => op.op === "glyph").length;
+    expect(await glyphs(numbered)).toBe((await glyphs(plain)) + 3);
+  });
+});
+
 describe("formulas", () => {
   it("are set from the maths font with sensible sizes", () => {
     const half = typeset("\\frac{1}{2}", true)!;

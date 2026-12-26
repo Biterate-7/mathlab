@@ -33,6 +33,8 @@ export interface WorkspaceApi {
   addBlock(pageId: string, block: NewBlock, options?: { afterBlockId?: string }): Promise<string>;
   updateBlock<T extends BlockType>(blockId: string, type: T, patch: Partial<BlockContent<T>>): void;
   setLinks(blockId: string, links: BlockLink[]): void;
+  /** Adds to a block's metadata. Undefined removes a key. */
+  setMetadata(blockId: string, patch: Record<string, unknown>): void;
   /** Returns what `restoreBlock` needs, or null if there was nothing to delete. */
   deleteBlock(blockId: string): DeletedBlock | null;
   /** Returns false if the page has since been deleted. */
@@ -70,6 +72,7 @@ export function createWorkspaceApi(workspace: Workspace): WorkspaceApi {
     },
     getPage: ready,
     setLinks: (blockId, links) => workspace.setBlockLinks(blockId, links),
+    setMetadata: (blockId, patch) => workspace.setBlockMetadata(blockId, patch),
     getBlock: (blockId) => workspace.state.blocks[blockId] ?? null,
     getExpressions: async (pageId) => (await ready(pageId))?.blocks.flatMap(getBlockExpressions) ?? [],
     getPlainText: async (pageId) =>

@@ -1,6 +1,7 @@
 import { figureLabel, describeFigure, isFigureEmpty } from "@/lib/notebook/figure-definitions";
 import { blockDefinitions } from "@/lib/notebook/block-definitions";
 import { UNTITLED_NOTEBOOK, UNTITLED_PAGE, type Block, type BlockOf, type NoteKind, type RichText } from "@/lib/notebook/model";
+import { named, nameOf } from "@/lib/notebook/names";
 import { originOf } from "@/lib/notebook/origin";
 import { workOutGraph } from "@/lib/visualisation/graph-scene";
 import type { Scene } from "@/lib/visualisation/scene";
@@ -219,7 +220,7 @@ class Writer {
         const { latex } = block.content;
         const origin = originOf(block);
         if (origin?.author === "engine") this.findings.push({ page: this.page, label: "", latex });
-        return this.withProvenance(this.setter.display(latex, this.room, { size: MATHS, gap: 8, indent: 14 }), block);
+        return this.withProvenance(this.setter.display(named(latex, nameOf(block)), this.room, { size: MATHS, gap: 8, indent: 14 }), block);
       }
       case "calculation": return this.calculation(block);
       case "table": return this.withProvenance(this.table(block.content), block);

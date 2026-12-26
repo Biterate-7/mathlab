@@ -55,6 +55,8 @@ export function duplicateBlock(source: Exclude<Block, { type: "unreadable" }>): 
   copy.id = createId("blk");
   copy.createdAt = now;
   copy.updatedAt = now;
+  // Two equations can't both be equation one.
+  delete copy.metadata.name;
   if (copy.type === "graph") {
     copy.content.expressions = copy.content.expressions.map((e) => ({ ...e, id: createId("expr") }));
   }

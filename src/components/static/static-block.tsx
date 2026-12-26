@@ -5,6 +5,7 @@ import { createId } from "@/lib/id";
 import { mathClient } from "@/lib/math/client";
 import { figureLabel } from "@/lib/notebook/figure-definitions";
 import type { Block, BlockOf } from "@/lib/notebook/model";
+import { named, nameOf } from "@/lib/notebook/names";
 import { workOutGraph, type WorkedGraph } from "@/lib/visualisation/graph-scene";
 import { workOut, type Calculate, type WorkedFigure } from "@/lib/visualisation/worked";
 import { Result } from "@/components/blocks/calculation-block";
@@ -33,7 +34,7 @@ export function StaticBlock({ block }: { block: Block }) {
         </div>
       );
     case "equation":
-      return block.content.latex.trim() ? <MathStatic latex={block.content.latex} display className="block overflow-x-auto text-[21px]" /> : <Empty />;
+      return block.content.latex.trim() ? <MathStatic latex={named(block.content.latex, nameOf(block))} display className="block overflow-x-auto text-[21px]" /> : <Empty />;
     case "calculation":
       return <Calculation block={block} />;
     case "table":

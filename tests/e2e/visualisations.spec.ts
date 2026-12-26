@@ -13,7 +13,7 @@ async function visualise(page: Page, name: string): Promise<Locator> {
 }
 const results = (block: Locator) => block.getByLabel("Results");
 const run = async (page: Page, text: string, expected: string) => {
-  const field = page.getByRole("textbox", { name: "Command", exact: true });
+  const field = page.getByRole("textbox", { name: "Mathematics in words" });
   await field.fill(text);
   await field.press("Enter");
   await expect(page.getByRole("region", { name: "Command result" })).toContainText(expected);

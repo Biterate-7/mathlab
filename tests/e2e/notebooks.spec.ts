@@ -6,8 +6,8 @@ test("first visit welcomes, and a new notebook opens on a ready page", async ({ 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Start a notebook" })).toBeVisible();
   await page.getByRole("main").getByRole("button", { name: "New notebook" }).click();
-  await expect(page.getByRole("heading", { name: "Start exploring." })).toBeVisible();
-  await expect(page.getByText("Add an equation, write a note, or create a graph.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "This page is empty." })).toBeVisible();
+  await expect(page.getByText(/^Add an equation, write a note or create a graph\./)).toBeVisible();
   expect(errors).toEqual([]);
 });
 

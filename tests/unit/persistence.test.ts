@@ -103,7 +103,11 @@ describe("saving and restoring", () => {
     const { ws } = await open(dbName());
     const { pageId } = ws.createNotebook();
     const id = ws.insertBlock(pageId, { type: "graph" })!;
+    ws.setBlockMetadata(id, { name: "1" });
     const copy = ws.duplicateBlock(id)!;
+    expect(ws.state.blocks[id]!.metadata.name).toBe("1");
+    // Two equations can't both be equation one.
+    expect(ws.state.blocks[copy]!.metadata.name).toBeUndefined();
     const [a, b] = [ws.state.blocks[id], ws.state.blocks[copy]] as BlockOf<"graph">[];
     expect(copy).not.toBe(id);
     expect(b!.content.expressions[0]!.id).not.toBe(a!.content.expressions[0]!.id);

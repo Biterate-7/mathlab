@@ -334,6 +334,14 @@ export class Workspace {
     this.commit((s) => ({ blocks: patched(s.blocks, id, { links }) }), { blocks: [id] });
   }
 
+  /** Adds to what is kept about a block besides its content. Undefined removes a key. */
+  setBlockMetadata(id: string, patch: Record<string, unknown>): void {
+    const block = this.state.blocks[id];
+    if (!block) return;
+    const metadata = Object.fromEntries(Object.entries({ ...block.metadata, ...patch }).filter(([, value]) => value !== undefined));
+    this.commit((s) => ({ blocks: patched(s.blocks, id, { metadata }) }), { blocks: [id] });
+  }
+
   /** Swaps an empty block for one of another type, in place. Returns the new id. */
   replaceBlock(id: string, spec: NewBlock): string | null {
     const removed = this.deleteBlock(id);

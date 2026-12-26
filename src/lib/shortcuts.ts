@@ -21,5 +21,5 @@ export const shortcuts = [
   { keys: keys.duplicate, does: "Duplicate the block" },
   { keys: keys.remove, does: "Delete the block" },
   { keys: `${keys.inlineMath} or $…$`, does: "Maths within text" },
-  { keys: keys.command, does: "Go to the command bar" },
+  { keys: keys.command, does: "Go to the line for writing in words" },
 ];
