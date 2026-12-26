@@ -129,6 +129,7 @@ test("the plot follows the width of the notebook", async ({ page }) => {
         return Math.abs(svg!.width - plot!.width) + Math.abs(svg!.height - plot!.height);
       })
       .toBeLessThan(2);
+    expect((await surface.boundingBox())!.height).toBeGreaterThan(200);
     // Nothing spills out sideways.
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }

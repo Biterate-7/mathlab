@@ -5,12 +5,17 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/graph/types";
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
+import { useActiveTarget } from "@/lib/hands";
+import { HandButton } from "@/components/hands/hand-button";
+import { PlaneHands } from "@/components/hands/plane-hands";
 import { Button, IconButton } from "@/components/ui/button";
 
 const ZOOM_STEP = 1.4;
 const SAVE_PAUSE_MS = 200;
 
 interface GraphPlotProps {
+  /** The same for as long as the graph is on the page, even while it can't be drawn. */
+  id: string;
   label: string;
   curves: Curve[];
   regions?: Region[];
@@ -37,7 +42,7 @@ function assign(ref: Ref<GraphView>, view: GraphView | null) {
 }
 
 /** Hosts the graphing engine. The instance lives as long as the block is on screen. */
-export function GraphPlot({ label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
+export function GraphPlot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<GraphView | null>(null);
@@ -52,9 +57,10 @@ export function GraphPlot({ label, curves, regions = NO_REGIONS, viewport, displ
   useEffect(() => {
     report.current = onViewportChange;
   });
+  const isInHands = useActiveTarget() === id;
   const hasOverlay = useRef(false);
   useEffect(() => {
-    hasOverlay.current = overlay !== undefined;
+    hasOverlay.current = overlay !== undefined || isInHands;
   });
   /** The viewport last sent to or received from the notebook. */
   const known = useRef(viewport);
@@ -212,6 +218,7 @@ export function GraphPlot({ label, curves, regions = NO_REGIONS, viewport, displ
     >
       <div ref={surface} className="graph-surface" />
       {view && overlay?.(shown)}
+      {view && <PlaneHands id={id} label={label} frame={frame} view={view} curves={curves} onReset={onReset} />}
       {trace && (
         <div className="pointer-events-none absolute" style={{ left: trace.left, top: trace.top }} data-testid="trace">
           <span
@@ -239,6 +246,7 @@ export function GraphPlot({ label, curves, regions = NO_REGIONS, viewport, displ
           <RotateCcw size={13} />
         </IconButton>
       </div>
+      <HandButton id={id} kind="plane" />
     </div>
   );
 }

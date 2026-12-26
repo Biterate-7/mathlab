@@ -7,22 +7,29 @@ import { VIEWS, approach, homeCamera, orbit, projector, slide, type Bounds, type
 import { flatten } from "@/lib/space/flatten";
 import type { SpaceScene } from "@/lib/space/space-scene";
 import type { SpaceView } from "@/lib/space/three-view";
+import { HandButton } from "@/components/hands/hand-button";
+import { SpaceHands } from "@/components/hands/space-hands";
 import { IconButton } from "@/components/ui/button";
 import { SceneSvg } from "./scene-svg";
 
 const SAVE_PAUSE_MS = 400;
 const ZOOM_STEP = 1.25;
+/** Degrees turned for each pixel dragged. */
+const TURN = 0.45;
 
 /**
  * A three-dimensional scene that can be turned, moved and zoomed. The camera
  * lives here while it moves and is handed back once it rests.
  */
 export function SpaceViewport({
+  id,
   scene,
   camera: saved,
   label,
   onCameraChange,
 }: {
+  /** The same for as long as the figure is on the page, even while it can't be drawn. */
+  id: string;
   scene: SpaceScene;
   /** Null for the usual view. */
   camera: Camera | null;
@@ -149,7 +156,7 @@ export function SpaceViewport({
       const gap = (p: { x: number; y: number }) => Math.hypot(p.x - other.x, p.y - other.y) || 1;
       move((c) => slide(approach(c, gap(from) / gap(to), bounds), dx / 2, dy / 2, size.height));
     } else if (event.shiftKey || event.buttons === 2 || event.buttons === 4) move((c) => slide(c, dx, dy, size.height));
-    else move((c) => orbit(c, dx * 0.45, dy * 0.45));
+    else move((c) => orbit(c, dx * TURN, dy * TURN));
     pointers.current.set(event.pointerId, to);
   };
   const release = (event: PointerEvent) => void pointers.current.delete(event.pointerId);
@@ -226,6 +233,16 @@ export function SpaceViewport({
           <RotateCcw size={13} />
         </IconButton>
       </div>
+      <HandButton id={id} kind="space" />
+      <SpaceHands
+        id={id}
+        label={label}
+        frame={box}
+        pan={(dx, dy) => move((c) => slide(c, dx, dy, size.height))}
+        zoom={(factor) => move((c) => approach(c, 1 / factor, bounds))}
+        rotate={(dx, dy) => move((c) => orbit(c, dx * TURN, dy * TURN))}
+        reset={() => reset()}
+      />
       <select
         aria-label="Viewing angle"
         value=""

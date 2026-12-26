@@ -13,6 +13,12 @@ export default defineConfig({
   expect: { timeout: 15_000 },
   reporter: [["list"]],
   use: { baseURL: `http://localhost:${port}`, trace: "retain-on-failure", ...devices["Desktop Chrome"] },
+  projects: [
+    { name: "app", testIgnore: "**/hands.spec.ts" },
+    // Finds hands in software, which takes most of a computer, so it has to wait until nothing else runs.
+    // By itself: npx playwright test --project=hands --no-deps
+    { name: "hands", testMatch: "**/hands.spec.ts", dependencies: ["app"] },
+  ],
   // A leftover server would serve a build that no longer exists on disk.
   webServer: [
     { command: `node tests/e2e/fake-claude.mts ${claudePort}`, url: `http://127.0.0.1:${claudePort}`, reuseExistingServer: false },

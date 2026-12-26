@@ -76,7 +76,7 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
         </span>
       </div>
       <div className="border-t border-line" style={{ height: block.content.height }}>
-        <SpaceViewport scene={scene} camera={figure.camera} label={`${SHAPE_NAMES[shape]} in three dimensions`} onCameraChange={(camera) => update({ camera })} />
+        <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`${SHAPE_NAMES[shape]} in three dimensions`} onCameraChange={(camera) => update({ camera })} />
       </div>
       {shape !== "plane" && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-1.5">

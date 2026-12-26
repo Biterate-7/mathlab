@@ -115,7 +115,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
     <div className="@container my-1">
       <div className="overflow-hidden rounded-md border border-line focus-within:border-line-strong">
         <div className="flex flex-col @2xl:h-(--graph-height) @2xl:flex-row" style={{ "--graph-height": `${height}px` } as object}>
-          <div className="flex min-h-0 flex-col border-line max-@2xl:max-h-60 max-@2xl:border-b @2xl:w-64 @2xl:shrink-0 @2xl:border-r">
+          <div className="flex min-h-0 flex-col border-line @max-2xl:max-h-60 @max-2xl:border-b @2xl:w-64 @2xl:shrink-0 @2xl:border-r">
             <ul aria-label="Expressions" className="min-h-0 overflow-y-auto">
               {expressions.map((expression) => (
                 <ExpressionRow
@@ -152,8 +152,9 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
               </button>
             </div>
           </div>
-          <div className="min-w-0 flex-1 max-@2xl:h-(--graph-height) max-@2xl:flex-none">
+          <div className="min-w-0 flex-1 @max-2xl:h-(--graph-height) @max-2xl:flex-none">
             <GraphPlot
+              id={id}
               label={`Graph of ${curves.length === 1 ? "1 curve" : `${curves.length} curves`}`}
               curves={curves}
               viewport={viewport}

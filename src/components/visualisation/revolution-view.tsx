@@ -59,7 +59,7 @@ export function RevolutionView({ block, figure, live, playing, update, play, pau
         {value && <Region figure={live} value={value} height={block.content.height} />}
         <div className="min-w-0 @2xl:flex-1" style={{ height: block.content.height }}>
           {scene ? (
-            <SpaceViewport scene={scene} camera={figure.camera} label={`Solid made by turning the region about the ${axis}-axis`} onCameraChange={(camera) => update({ camera })} />
+            <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`Solid made by turning the region about the ${axis}-axis`} onCameraChange={(camera) => update({ camera })} />
           ) : (
             <p className="p-4 text-muted">{pending ? "Working…" : ""}</p>
           )}
@@ -92,7 +92,7 @@ function Region({ figure, value, height }: { figure: Revolution; value: Revoluti
   const [measure, width] = useWidth();
   const scene = useMemo(() => width > 0 && regionScene(value, sliceAt(figure, value.low, value.high), width, Math.min(height, Math.round(width * 0.95))), [value, figure, width, height]);
   return (
-    <div ref={measure} className="flex shrink-0 items-center border-line max-@2xl:border-b @2xl:w-2/5 @2xl:border-r">
+    <div ref={measure} className="flex shrink-0 items-center border-line @max-2xl:border-b @2xl:w-2/5 @2xl:border-r">
       {scene && <SceneSvg scene={scene} />}
     </div>
   );

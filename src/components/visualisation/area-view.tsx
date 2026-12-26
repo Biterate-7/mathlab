@@ -77,6 +77,7 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
       {result?.status === "issue" && <Problem issue={result.issue} />}
       <div data-pending={pending} className="border-t border-line" style={{ height: block.content.height }}>
         <GraphPlot
+          id={block.id}
           label={value ? `Region between the curve and the axis from ${short(value.low)} to ${short(value.high)}${sum ? `, with ${strips} strips` : ""}` : "Graph of the function"}
           curves={curves}
           regions={regions}
