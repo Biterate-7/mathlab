@@ -43,8 +43,8 @@ export interface SpaceScene {
   placement?: Placement | null;
 }
 /** The scene with everything where it is seen, for what can’t place things itself. */
-export function settled(scene: SpaceScene, placement: (Placement & { scale?: number }) | null | undefined = scene.placement): SpaceScene {
-  if (!placement || (isInPlace(placement) && (placement.scale ?? 1) === 1)) return scene;
+export function settled(scene: SpaceScene, placement: Placement | null | undefined = scene.placement): SpaceScene {
+  if (!placement || isInPlace(placement)) return scene;
   const move = placer(placement);
   return {
     bodies: scene.bodies.map((body) => ({ ...body, mesh: mapped(body.mesh, move) })),
@@ -54,7 +54,7 @@ export function settled(scene: SpaceScene, placement: (Placement & { scale?: num
     whole: scene.whole,
   };
 }
-export const settledLabels = ({ labels, placement: own }: Pick<SpaceScene, "labels" | "placement">, placement: (Placement & { scale?: number }) | null | undefined = own): SpaceLabel[] =>
+export const settledLabels = ({ labels, placement: own }: Pick<SpaceScene, "labels" | "placement">, placement: Placement | null | undefined = own): SpaceLabel[] =>
   placement ? labels.map((label) => (label.isGround ? label : { ...label, at: placer(placement)(label.at) })) : labels;
 
 type Extent = [Vector, Vector];
@@ -272,7 +272,7 @@ export interface SurfaceFacts {
   stretch: number;
 }
 
-/** `held` keeps heights at the multiple they were drawn at, while a hand is on one of them. */
+/** `held` keeps heights at the multiple they were drawn at, while one of them is held. */
 export function surfaceScene(figure: Surface, f: (x: number, y: number) => number, held?: number): { scene: SpaceScene; facts: SurfaceFacts } | null {
   const mesh = surfaceMesh(f, figure.xRange, figure.yRange);
   if (!mesh) return null;

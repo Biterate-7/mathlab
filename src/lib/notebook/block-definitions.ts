@@ -135,7 +135,7 @@ export const blockDefinitions: { [T in BlockType]: BlockDefinition<T> } = {
   },
   table: {
     label: "Table",
-    hint: "Values worked out by a command",
+    hint: "Values worked out by MathLab",
     keywords: ["values"],
     createContent: () => ({ columns: ["x"], rows: [] }),
     isEmpty: (c) => c.rows.length === 0,

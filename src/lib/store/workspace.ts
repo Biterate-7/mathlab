@@ -4,7 +4,6 @@ import {
   DEFAULT_SETTINGS,
   type Block,
   type BlockContent,
-  type BlockLink,
   type BlockType,
   type Notebook,
   type Page,
@@ -327,11 +326,6 @@ export class Workspace {
         pages: patched(s.pages, block.pageId, {}),
       };
     }, { blocks: [id], pages: [block.pageId] });
-  }
-
-  setBlockLinks(id: string, links: BlockLink[]): void {
-    if (!this.state.blocks[id]) return;
-    this.commit((s) => ({ blocks: patched(s.blocks, id, { links }) }), { blocks: [id] });
   }
 
   /** Adds to what is kept about a block besides its content. Undefined removes a key. */

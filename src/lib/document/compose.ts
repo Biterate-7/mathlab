@@ -233,7 +233,7 @@ class Writer {
   private provenance(block: Block): Row[] {
     const origin = this.mode === "clean" ? null : originOf(block);
     if (!origin || (origin.author === "engine" && !origin.check)) return [];
-    const text = origin.author === "claude" ? "Written by Claude." : `Worked out by MathLab. ${origin.check!.how}`;
+    const text = origin.author === "unchecked" ? "Not checked by the maths engine." : `Worked out by MathLab. ${origin.check!.how}`;
     return this.setter.paragraph(mixed(text), this.room, SMALL, { gap: 2, indent: 14 });
   }
   private withProvenance(rows: Row[], block: Block): Row[] {

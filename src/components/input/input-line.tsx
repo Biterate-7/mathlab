@@ -1,36 +1,27 @@
 "use client";
 
-import { ArrowUp, Square, X } from "lucide-react";
+import { ArrowUp, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { commands, useCommands } from "@/lib/commands";
-import { isLive } from "@/lib/commands/center";
-import { LIMITS } from "@/lib/commands/protocol";
-import { expressionsOf } from "@/lib/commands/refs";
 import { blockDefinitions, getBlockPlainText } from "@/lib/notebook/block-definitions";
 import { useWorkspace } from "@/lib/store";
 import { useUi } from "@/lib/store/ui";
 import { useWords, words } from "@/lib/words";
-import { CommandResponse } from "@/components/commands/command-response";
+import { expressionsOf } from "@/lib/words/context";
 import { MathStatic } from "@/components/math/math-static";
 import { InlineText } from "@/components/text/rich-text-view";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
 
 /** What has been typed in each notebook since the app was opened, for going back to with the arrow keys. */
 const typed = new Map<string, string[]>();
+const LONGEST = 2000;
 
-/**
- * Where mathematics is written in words. MathLab reads it here and works it out
- * itself. Only what it can't do is passed to Claude.
- */
+/** Where mathematics is written in words. MathLab reads it and works it out in the browser. */
 export function InputLine({ notebookId, pageId, ready }: { notebookId: string; pageId: string; ready: boolean }) {
   const [text, setText] = useState("");
   const [isFocused, setFocused] = useState(false);
   const [recalled, setRecalled] = useState<number | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const hintId = useId();
-  const latest = useCommands((s) => s.entries.at(-1));
-  const live = isLive(latest);
-  const isAsking = latest?.status === "asking" && latest.notebookId === notebookId;
   const selectedId = useUi((s) => s.activeBlockId);
   const isOnPage = useWorkspace((s) => s.pages[pageId]?.blockIds.includes(selectedId ?? "") ?? false);
   const isWorking = useWords((s) => s.working > 0);
@@ -51,24 +42,15 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     return () => window.removeEventListener("keydown", onKey, true);
   }, []);
 
-  const canSend = text.trim() !== "" && ready && (!live || isAsking);
-
-  /** What was written comes back if it led nowhere, unless something new has been typed. */
-  const ask = (instruction: string) =>
-    void commands.submit(instruction, { notebookId, pageId, selectedId: isOnPage ? selectedId : null }).then((succeeded) => {
-      if (!succeeded) setText((now) => now || instruction);
-    });
+  const canSend = text.trim() !== "" && ready;
 
   const send = () => {
     if (text.trim() === "" && waiting > 0) return void words.submit("accept");
     if (!canSend) return;
     setRecalled(null);
     setText("");
-    if (isAsking) return commands.answer(text);
-    const sent = text;
-    typed.set(notebookId, [...(typed.get(notebookId) ?? []), sent].slice(-50));
-    commands.dismiss();
-    void words.submit(sent).then((outcome) => outcome === "not-understood" && ask(sent));
+    typed.set(notebookId, [...(typed.get(notebookId) ?? []), text].slice(-50));
+    void words.submit(text);
   };
 
   const edit = (entry: string) => {
@@ -102,7 +84,6 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
       }}
     >
       <WordsNotice onEdit={edit} />
-      <CommandResponse notebookId={notebookId} pageId={pageId} onRetry={() => field.current?.focus()} />
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
@@ -116,9 +97,9 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             ref={field}
             aria-label="Mathematics in words"
             aria-describedby={hintId}
-            placeholder={isAsking ? "Choose above, or type your answer" : "Write mathematics in words, or give an instruction"}
+            placeholder="Write mathematics in words, or give an instruction"
             value={text}
-            maxLength={LIMITS.instruction}
+            maxLength={LONGEST}
             onChange={(e) => {
               setText(e.target.value);
               setRecalled(null);
@@ -126,22 +107,14 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             onKeyDown={onKeyDown}
             className="max-h-40 min-w-0 flex-1 overflow-y-auto py-1.5 leading-5"
           />
-          {live && !isAsking ? (
-            // The keys keep one button from turning into the other in the middle of a click.
-            <button key="stop" type="button" onClick={() => commands.stop()} aria-label="Stop Claude" title="Stop" className="flex size-8 items-center justify-center rounded bg-panel-strong text-ink hover:bg-line">
-              <Square size={12} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              key="send"
-              type="submit"
-              disabled={!canSend}
-              aria-label={isAsking ? "Send answer" : "Add to the page"}
-              className="flex size-8 items-center justify-center rounded bg-accent text-white disabled:cursor-not-allowed disabled:bg-panel-strong disabled:text-faint"
-            >
-              <ArrowUp size={16} />
-            </button>
-          )}
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="Add to the page"
+            className="flex size-8 items-center justify-center rounded bg-accent text-white disabled:cursor-not-allowed disabled:bg-panel-strong disabled:text-faint"
+          >
+            <ArrowUp size={16} />
+          </button>
         </div>
       </form>
       <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[12px] leading-4 text-faint">
@@ -151,7 +124,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
         <UndoLast />
         {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
         <p id={hintId} className={isFocused ? "" : "opacity-0"}>
-          MathLab reads this here. A request it can’t carry out itself is sent to Claude, by Anthropic, with this page.
+          MathLab reads this and works it out in this browser.
         </p>
       </div>
     </div>
@@ -218,7 +191,7 @@ function Selection({ blockId }: { blockId: string }) {
   const isMaths = block.type === "equation" || block.type === "calculation" || block.type === "graph";
   const text = getBlockPlainText(block).replace(/\s+/g, " ").slice(0, 60);
   return (
-    <div className="flex h-4 min-w-0 items-center gap-1.5 text-muted" data-testid="command-selection">
+    <div className="flex h-4 min-w-0 items-center gap-1.5 text-muted" data-testid="words-selection">
       <span className="shrink-0">Working on {label.toLowerCase()}</span>
       <span className="max-w-64 min-w-0 overflow-hidden whitespace-nowrap text-ink">
         {isMaths && expression ? <MathStatic latex={expression.slice(0, 300)} /> : text}

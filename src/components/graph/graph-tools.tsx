@@ -3,21 +3,21 @@
 import { Expand, Maximize, Minus, Plus, RotateCcw } from "lucide-react";
 import type { ReactNode } from "react";
 import { enterFullScreen, fillWindow, modeOf, useStage } from "@/lib/graph/stage";
-import { hands, targets, useActiveTarget } from "@/lib/hands";
-import type { GraphTarget } from "@/lib/hands/targets";
-import { HandButton } from "@/components/hands/hand-button";
+import { openEditing, useEditing } from "@/lib/editing";
+import { EditButton } from "@/components/editing/edit-button";
 import { IconButton } from "@/components/ui/button";
 
-/** Hands that are controlling another graph come along, so they never move one that can't be seen. */
-export function showFullScreen(id: string, kind: GraphTarget["kind"]): void {
-  if (hands.state.isOpen && targets.store.getState().activeId !== id) hands.open(id, kind);
+/** Tools that are open for another graph come along, so they never belong to one that can't be seen. */
+export function showFullScreen(id: string): void {
+  const { activeId } = useEditing.getState();
+  if (activeId !== null && activeId !== id) openEditing(id);
   enterFullScreen(id);
 }
 
 /** The buttons on a graph. They move to the lower corner once it is enlarged, clear of what floats in the upper one. */
-export function GraphTools({ id, kind, onZoomIn, onZoomOut, onReset }: { id: string; kind: GraphTarget["kind"]; onZoomIn(): void; onZoomOut(): void; onReset(): void }) {
+export function GraphTools({ id, onZoomIn, onZoomOut, onReset }: { id: string; onZoomIn(): void; onZoomOut(): void; onReset(): void }) {
   const mode = useStage((s) => modeOf(s, id));
-  const isInHands = useActiveTarget() === id;
+  const isEdited = useEditing((s) => s.activeId === id);
   return (
     <div className="absolute top-2 right-2 flex flex-col gap-2 group-data-[stage]/stage:top-auto group-data-[stage]/stage:right-3 group-data-[stage]/stage:bottom-3">
       <Tools>
@@ -32,14 +32,14 @@ export function GraphTools({ id, kind, onZoomIn, onZoomOut, onReset }: { id: str
         </IconButton>
       </Tools>
       <Tools>
-        <HandButton id={id} kind={kind} />
-        {mode === "page" && isInHands && (
+        <EditButton id={id} />
+        {mode === "page" && isEdited && (
           <IconButton label="Fill the window" onClick={() => fillWindow(id)}>
             <Expand size={14} />
           </IconButton>
         )}
         {mode === "page" && (
-          <IconButton label="Full screen" onClick={() => showFullScreen(id, kind)}>
+          <IconButton label="Full screen" onClick={() => showFullScreen(id)}>
             <Maximize size={14} />
           </IconButton>
         )}

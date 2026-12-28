@@ -1,15 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { CurveEditor, type EditableCurve } from "@/lib/graph/curve-editor";
 import { crossings, distanceToPlot } from "@/lib/graph/near";
-import type { Handle } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
+import type { Handle, Spot } from "@/lib/editing/handles";
 import { parseExpression } from "@/lib/math/evaluate";
 import { createPlot, type Plot } from "@/lib/math/plot";
 import { shapeLatex } from "@/lib/shape";
 import { Pad } from "@/lib/sketch/pad";
 import { readDrawing, sameCurve } from "@/lib/sketch/propose";
 import type { Candidate } from "@/lib/sketch/reconstruct";
-import { drawn, graphOf } from "../hands/drawing";
+import { drawn, graphOf } from "./drawing";
 
 const VIEW = { xMin: -8, xMax: 8, yMin: -5, yMax: 5 };
 const SIZE = { width: 640, height: 400 };
@@ -108,16 +107,6 @@ describe("editing curves on a graph", () => {
     expect(p.handle("Point on the curve").value).toMatch(/^\(1, 1\), slope 2$/);
     expect(p.commit).not.toHaveBeenCalled();
   });
-  it("makes a circle larger with both hands", () => {
-    const p = page("x^2+y^2=4", "y=x");
-    p.editor.select("e0");
-    const grip = p.editor.gather(VIEW, SIZE)!;
-    grip.stretch!({ factor: 1.5, dx: 0, dy: 0, twist: 0 });
-    grip.drop();
-    expect(p.latex()[0]).toBe("x^{2}+y^{2}=9");
-    p.editor.select("e1");
-    expect(p.editor.gather(VIEW, SIZE)).toBeNull();
-  });
   it("lets go of a curve that has gone, and of one that was changed meanwhile", () => {
     const p = page("y=x^2");
     const grip = p.drag("Vertex", place(2, -1));
@@ -156,7 +145,7 @@ describe("the drawing pad", () => {
       for (const [x, y] of drawn(graphOf(f), from, to)) pad.ink(place(x!, y!), (time += 33));
       pad.lift();
     };
-    return { pad, keep, stroke, now: () => time };
+    return { pad, keep, stroke };
   };
   it("reads a drawing, waits for a yes and hands it on", async () => {
     const { pad, keep, stroke } = setUp();
@@ -173,13 +162,6 @@ describe("the drawing pad", () => {
     expect(keep).toHaveBeenCalledExactlyOnceWith([cut]);
     expect(cut!.latex).toContain("\\begin{cases}");
     expect(pad.state).toBe("none");
-  });
-  it("leaves off what was drawn as the hand folded away", () => {
-    const { pad, now } = setUp();
-    for (let i = 0; i < 10; i += 1) pad.ink({ left: i * 10, top: 0 }, i * 33);
-    pad.lift(200);
-    expect(pad.strokes[0]).toHaveLength(7);
-    expect(now()).toBe(0);
   });
   it("throws away an answer that comes after the drawing was cleared", async () => {
     const { pad, keep, stroke } = setUp();

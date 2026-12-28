@@ -1,14 +1,11 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Grip, Pull, Wrist } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
+import type { Grip, Spot } from "@/lib/editing/handles";
 
 /**
- * Starts a change to a figure. `next` says what it becomes once the hand has got
- * to a spot, or null if it can’t go there, in which case it waits where it was.
- * `stretch` says the same for both hands together.
+ * Starts a change to a figure. `next` says what it becomes once the pointer has
+ * got to a spot, or null if it can’t go there, in which case it waits where it was.
  */
-export type Hold<T> = (label: string, next: (to: Spot, wrist: Wrist) => T | null, stretch?: (pull: Pull) => T | null) => Grip;
-const AT_REST: Wrist = { nearer: 0, twist: 0 };
+export type Hold<T> = (label: string, next: (to: Spot) => T | null) => Grip;
 
 interface ChangeState<T> {
   now: T | null;
@@ -29,17 +26,16 @@ export class Change<T> {
     private readonly begin: () => void = () => {},
   ) {}
 
-  readonly hold: Hold<T> = (label, next, stretch) => {
+  readonly hold: Hold<T> = (label, next) => {
     let last: T | null = null;
-    const become = (change: T | null) => {
-      if (change === null) return;
-      if (last === null) this.begin();
-      last = change;
-      this.store.setState({ now: change, isHeld: true });
-    };
     return {
-      move: (to, wrist = AT_REST) => become(next(to, wrist)),
-      ...(stretch ? { stretch: (pull: Pull) => become(stretch(pull)) } : {}),
+      move: (to) => {
+        const change = next(to);
+        if (change === null) return;
+        if (last === null) this.begin();
+        last = change;
+        this.store.setState({ now: change, isHeld: true });
+      },
       drop: () => {
         if (last === null) return;
         const change = last;
@@ -50,7 +46,7 @@ export class Change<T> {
     };
   };
 
-  /** Changes it at once, without a hand on it. */
+  /** Changes it at once, without taking hold of it. */
   make(label: string, change: T): void {
     this.store.setState({ now: change, isHeld: false });
     this.commit(label, change);

@@ -2,12 +2,12 @@ import { z } from "zod";
 import type { Block, BlockContent, BlockType } from "./model";
 
 /**
- * Where a block made by a command came from, kept in its metadata. It describes
+ * Where a block that wasn't typed in came from, kept in its metadata. It describes
  * the content as it was made, so it no longer counts once the block is edited.
  */
 const originSchema = z.object({
-  /** "engine" for something MathLab worked out, "claude" for something Claude wrote. */
-  author: z.enum(["engine", "claude"]),
+  /** "engine" for something MathLab worked out. Older notebooks also hold writing that it didn't, whatever they call its author. */
+  author: z.enum(["engine", "unchecked"]).catch("unchecked"),
   operation: z.string().nullable().catch(null),
   check: z.object({ status: z.enum(["verified", "computed"]), how: z.string() }).nullable().catch(null),
   /** What the block stands for when it is graphed or operated on. */

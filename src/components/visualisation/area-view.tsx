@@ -1,13 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } from "react";
-import { FigurePanel, measured } from "@/components/hands/figure-panel";
-import type { PlaneEditing } from "@/components/hands/plane-hands";
-import { areaHandles, gatherArea, regionNow, type AreaChange } from "@/lib/visualisation/area-handles";
+import { FigurePanel, measured } from "@/components/editing/figure-panel";
+import type { PlaneEditing } from "@/components/editing/plane-editing";
+import { areaHandles, regionNow, type AreaChange } from "@/lib/visualisation/area-handles";
 import { regionWithoutArea } from "@/lib/visualisation/profile";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
 import type { GraphView, Region } from "@/lib/graph/types";
-import { useActivity } from "@/lib/hands";
+import { useActivity } from "@/lib/editing";
 import type { AreaValue } from "@/lib/math/area";
 import { SUM_METHODS, approximate, type SumMethod } from "@/lib/math/riemann";
 import { formulaOf, readIntegral } from "@/lib/notebook/figure-definitions";
@@ -45,7 +45,7 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
   const value = result?.status === "done" ? result.value : null;
   const curve = result?.status === "done" ? result.value : (result?.curve ?? null);
   const { change, now, isHeld } = useChange<AreaChange, "area">(block.id, patchOf, pending);
-  // The region as it is drawn: the engine’s, or what the hand has made of it so far.
+  // The region as it is drawn: the engine’s, or what has been made of it so far.
   const rough = useMemo(() => regionWithoutArea(result, from, to), [result, from, to]);
   const held = useMemo(() => { const region = now?.region ?? rough; return region && regionNow(region); }, [now, rough]);
   const drawn = held ?? curve;
@@ -75,7 +75,6 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
         ? {
             activities: ACTIVITIES,
             handles: (viewport, size) => areaHandles(shown.expression, region, viewport, size, change.hold),
-            gather: () => gatherArea(shown.expression, region, change.hold),
             panel: (activity) =>
               activity === "manipulate" && (
                 <FigurePanel

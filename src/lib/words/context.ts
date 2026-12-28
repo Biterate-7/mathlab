@@ -1,4 +1,4 @@
-import { expressionsOf } from "@/lib/commands/refs";
+import { getBlockExpressions } from "@/lib/notebook/block-definitions";
 import type { Block } from "@/lib/notebook/model";
 import { nameOf } from "@/lib/notebook/names";
 import { originOf, type Origin } from "@/lib/notebook/origin";
@@ -16,6 +16,13 @@ export interface Entry {
   origin: Origin | null;
   /** Ids it was derived from. */
   from: string[];
+}
+
+/** The expressions "this" can mean in a block. A result stands for its answer, and a calculation for what is worked out in it. */
+export function expressionsOf(block: Block): string[] {
+  const operand = originOf(block)?.operand;
+  if (operand && block.type === "equation") return [operand];
+  return getBlockExpressions(block).map((e) => (block.type === "calculation" ? e.latex.replace(/=\s*$/, "") : e.latex));
 }
 
 export interface Scene {

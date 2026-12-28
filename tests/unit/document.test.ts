@@ -13,7 +13,7 @@ import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import type { FigureOf } from "@/lib/notebook/figures";
 import { markdownToRichText } from "@/lib/notebook/markdown";
 import { DEFAULT_SETTINGS, type Block } from "@/lib/notebook/model";
-import { originMetadata } from "@/lib/notebook/origin";
+import { originMetadata, originOf } from "@/lib/notebook/origin";
 import type { Calculate } from "@/lib/visualisation/worked";
 import type { Contents } from "@/lib/versions/model";
 
@@ -151,6 +151,15 @@ describe("the three editions", () => {
     block.metadata = originMetadata("equation", block.content, { author: "engine", operation: "differentiate", operand: null, check: { status: "verified", how: "Compared at 12 points." } });
     expect(words(await make(contents))).toContain("Compared at 12 points.".split(" ")[0]);
     expect(words(await make(contents, { mode: "clean" }))).not.toContain("Compared");
+  });
+  it("say when writing in an older notebook wasn’t checked, whoever it names as its author", async () => {
+    const contents = notebook(["P", [equation("2x")]]);
+    const block = contents.pages[0]!.blocks[0]! as Extract<Block, { type: "equation" }>;
+    const { origin } = originMetadata("equation", block.content, { author: "unchecked", operation: null, operand: null, check: null });
+    block.metadata = { origin: { ...origin, author: "someone else" } };
+    expect(originOf(block)).toEqual(origin);
+    expect(words(await make(contents))).toContain("Not checked by the maths engine.");
+    expect(words(await make(contents, { mode: "clean" }))).not.toContain("Not checked");
   });
   it("can hold one page only, and say so when there is nothing", async () => {
     const contents = sample();

@@ -1,39 +1,23 @@
 import type { FormPath } from "@/lib/form/read";
-import { DIMENSIONS } from "@/lib/math/solids";
-import type { Form, Placement, Revolution, Solid, Surface, Vector } from "@/lib/notebook/figures";
+import type { Placement, Vector } from "@/lib/notebook/figures";
 import { asDrawn } from "@/lib/space/geometry";
-import { IN_PLACE, axisOf, isInPlace, toAngles, type Lying } from "@/lib/space/placement";
+import { IN_PLACE, axisOf, isInPlace, toAngles } from "@/lib/space/placement";
 import type { FormChange } from "./form-handles";
 import type { RevolutionChange, Turned } from "./revolution-handles";
 import { label as short } from "./scene";
-import { resized, type SolidChange } from "./solid-handles";
-import { grownForm, legal, stretchedRevolution, stretchedSurface } from "./stretch";
+import type { SolidChange } from "./solid-handles";
 import type { SurfaceChange } from "./surface-handles";
 
 /**
- * What becomes of a figure when the whole of it has been moved, turned, or made
- * larger by two hands. Where it lies is kept beside its equation, which goes on
- * being about its own axes. Its size is always written into the equation itself.
+ * What becomes of a figure when the whole of it has been moved or turned. Where it
+ * lies is kept beside its equation, which goes on being about its own axes.
  */
-const kept = ({ position, turn }: Lying): Placement | null => (isInPlace({ position, turn }) ? null : { position, turn });
+const kept = (lying: Placement): Placement | null => (isInPlace(lying) ? null : lying);
 
-export const wholeSolid = (solid: Solid, lying: Lying): SolidChange => ({
-  position: lying.position,
-  rotation: toAngles(lying.turn),
-  ...(lying.scale === 1 ? {} : resized(solid, Object.fromEntries(DIMENSIONS[solid.shape].map(({ key }) => [key, legal(solid[key] * lying.scale)])))),
-});
-export function wholeRevolution(figure: Revolution, region: Turned, lying: Lying): RevolutionChange {
-  const change: RevolutionChange = lying.scale === 1 ? { patch: {}, region } : stretchedRevolution(figure, region, lying.scale, lying.scale);
-  return { ...change, patch: { ...change.patch, placement: kept(lying) } };
-}
-export function wholeSurface(figure: Surface, now: Pick<SurfaceChange, "json" | "stretch">, lying: Lying): SurfaceChange {
-  const change: SurfaceChange = lying.scale === 1 ? { patch: {}, ...now } : stretchedSurface(figure, now, [lying.scale, lying.scale], lying.scale);
-  return { ...change, patch: { ...change.patch, placement: kept(lying) } };
-}
-export function wholeForm(figure: Form, paths: FormPath[], lying: Lying): FormChange {
-  const change: FormChange = lying.scale === 1 ? { patch: {}, paths } : grownForm(figure, paths, lying.scale);
-  return { ...change, patch: { ...change.patch, placement: kept(lying) } };
-}
+export const wholeSolid = ({ position, turn }: Placement): SolidChange => ({ position, rotation: toAngles(turn) });
+export const wholeRevolution = (region: Turned, lying: Placement): RevolutionChange => ({ patch: { placement: kept(lying) }, region });
+export const wholeSurface = (now: Pick<SurfaceChange, "json" | "stretch">, lying: Placement): SurfaceChange => ({ patch: { placement: kept(lying) }, ...now });
+export const wholeForm = (paths: FormPath[], lying: Placement): FormChange => ({ patch: { placement: kept(lying) }, paths });
 
 // ------------------------------------------------------------ saying where it is
 

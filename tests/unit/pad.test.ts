@@ -5,8 +5,7 @@ import { readDrawing, type DrawingResult } from "@/lib/sketch/propose";
 import type { Candidate, Drawing, Manner } from "@/lib/sketch/reconstruct";
 
 const L = String.raw;
-/** Two hundred pixels to four units, and how near the hand is for the third. */
-const inSpace: Paper = { place: (at, nearer) => [at.left / 50, at.top / 50, nearer], unit: () => [0.02, 0.02, 0.02] };
+/** Two hundred pixels to four units. */
 const flat: Paper = { place: (at) => [at.left / 50, at.top / 50], unit: () => [0.02, 0.02] };
 
 function padOn(paper: Paper, onKeep: (curves: Candidate[]) => boolean | void = () => {}) {
@@ -16,31 +15,6 @@ function padOn(paper: Paper, onKeep: (curves: Candidate[]) => boolean | void = (
 }
 const line = (pad: Pad, to = 200) => { for (let left = 0; left <= to; left += 5) pad.ink({ left, top: left / 2 }, left); };
 const waiting = (pad: Pad) => vi.waitFor(() => expect(pad.store.getState().phase).toBe("waiting"));
-
-describe("how near a drawing hand is", () => {
-  const depths = (reach: (i: number) => number) => {
-    const pad = padOn(inSpace);
-    for (let i = 0; i < 90; i += 1) pad.ink({ left: i, top: 0 }, i * 33, reach(i));
-    return pad.strokes[0]!.map((dot) => dot[2]!);
-  };
-  it("counts for nothing while the hand only trembles", () => {
-    expect(depths((i) => 100 * (1 + 0.04 * Math.sin(i * 1.7))).every((z) => z === 0)).toBe(true);
-  });
-  it("follows a hand that comes nearer, without a jump", () => {
-    const z = depths((i) => 100 * Math.exp((0.5 * i) / 89));
-    expect(z.at(-1)).toBeGreaterThan(0.3);
-    expect(z.at(-1)).toBeLessThan(0.5);
-    expect(Math.max(...z.slice(1).map((v, i) => Math.abs(v - z[i]!)))).toBeLessThan(0.02);
-  });
-  it("is always nothing for a mouse", () => expect(depths(() => 0).every((z) => z === 0)).toBe(true));
-  it("starts afresh with each line", () => {
-    const pad = padOn(inSpace);
-    for (let i = 0; i < 60; i += 1) pad.ink({ left: i, top: 0 }, i, 100 + i);
-    pad.lift();
-    pad.ink({ left: 0, top: 9 }, 100, 180);
-    expect(pad.strokes[1]![0]![2]).toBe(0);
-  });
-});
 
 describe("a drawing until it is decided on", () => {
   it("goes nowhere before it is kept, and is gone once it is", async () => {

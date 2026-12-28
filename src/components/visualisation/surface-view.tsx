@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import type { Activity } from "@/lib/hands/engine";
-import { FigurePanel } from "@/components/hands/figure-panel";
-import { HandPress } from "@/components/hands/hand-press";
-import type { SpaceEditing } from "@/components/hands/space-hands";
-import { useCreation } from "@/components/hands/use-creation";
-import { WholePanel } from "@/components/hands/whole-panel";
+import type { Activity } from "@/lib/editing";
+import { FigurePanel } from "@/components/editing/figure-panel";
+import type { SpaceEditing } from "@/components/editing/space-editing";
+import { useCreation } from "@/components/editing/use-creation";
+import { WholePanel } from "@/components/editing/whole-panel";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
 import { registerFocus } from "@/lib/store/ui";
 import { label as short } from "@/lib/visualisation/scene";
@@ -17,7 +16,7 @@ import { formulaOf } from "@/lib/notebook/figure-definitions";
 import type { Surface } from "@/lib/notebook/figures";
 import { substituted } from "@/lib/shape/read";
 import { readSurface } from "@/lib/visualisation/figure-scenes";
-import { gatherSurface, surfaceHandles, type SurfaceChange } from "@/lib/visualisation/surface-handles";
+import { surfaceHandles, type SurfaceChange } from "@/lib/visualisation/surface-handles";
 import { IN_PLACE } from "@/lib/space/placement";
 import type { Thing } from "@/lib/space/placing";
 import { surfaceScene } from "@/lib/space/space-scene";
@@ -63,7 +62,7 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
   const thing = useMemo<Thing | null>(() => {
     if (!drawn || json === null) return null;
     const { stretch } = drawn.facts;
-    return { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, grows: canWrite(json), settle: (lying, label) => change.make(label, wholeSurface(shown, { json, stretch }, lying)) };
+    return { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, settle: (lying, label) => change.make(label, wholeSurface({ json, stretch }, lying)) };
   }, [change, drawn, shown, json]);
   const editing = useMemo<SpaceEditing | undefined>(() => {
     if (!drawn || !thing || json === null) return undefined;
@@ -72,10 +71,7 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
       <WholePanel
         placing={placing}
         thing={thing}
-        rows={(lying) => {
-          const { patch } = wholeSurface(shown, now, lying);
-          return [...madeOf({ ...shown, ...patch }), ...placementRows(lying, { stretch: now.stretch })];
-        }}
+        rows={(lying) => [...madeOf(shown), ...placementRows(lying, { stretch: now.stretch })]}
         onReturn={() => change.make("Surface put back", { patch: { placement: null }, ...now })}
       />
     );
@@ -87,7 +83,6 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
       activities: ACTIVITIES,
       whole: { placing, thing },
       handles: (sight) => surfaceHandles(shown, surface, sight.within(shown.placement), change.hold),
-      gather: (sight, hands) => gatherSurface(shown, surface, sight.within(shown.placement), hands, change.hold),
       paper: creation.paper,
       panel: (activity) =>
         activity !== "manipulate" ? others(activity) : (
@@ -183,9 +178,9 @@ function SlicePresses({ axis, onChange }: { axis: (typeof SLICES)[number]["value
   return (
     <div className="pointer-events-auto flex gap-1 rounded-md border border-line p-0.5" role="group" aria-label="Slice">
       {SLICES.map(({ value, label }) => (
-        <HandPress key={value} name={`slice-${value}`} aria-pressed={axis === value} className="h-6 flex-1 rounded px-2 whitespace-nowrap text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => onChange(value)}>
+        <button key={value} type="button" aria-pressed={axis === value} className="h-6 flex-1 rounded px-2 whitespace-nowrap text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => onChange(value)}>
           {value === "none" ? "No slice" : label}
-        </HandPress>
+        </button>
       ))}
     </div>
   );

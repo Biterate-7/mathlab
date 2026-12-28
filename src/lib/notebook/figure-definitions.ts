@@ -14,7 +14,7 @@ interface FigureDefinition<K extends FigureKind> {
   create(): FigureOf<K>;
   /** The mathematics in it, as LaTeX, most basic first: a function, then its integral. */
   expressions(figure: FigureOf<K>): string[];
-  /** One line on how it is set up, for commands, comparisons and exports. */
+  /** One line on how it is set up, for comparisons and exports. */
   describe(figure: FigureOf<K>): string;
 }
 

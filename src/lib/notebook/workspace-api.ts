@@ -4,7 +4,7 @@ import type { NewBlock } from "./factory";
 import {
   blockContentSchemas,
   type Block,
-  type BlockContent, type BlockLink,
+  type BlockContent,
   type BlockType,
   type Notebook,
   type Page,
@@ -12,8 +12,8 @@ import {
 
 /**
  * Structured access to notebook contents for code outside the interface.
- * Commands go through here: they read and edit the model by id and never touch
- * the DOM. Edits appear in open editors and are autosaved
+ * Mathematics written in words goes through here: it reads and edits the model by
+ * id and never touches the DOM. Edits appear in open editors and are autosaved
  * like any other change.
  */
 export interface PageSnapshot {
@@ -32,7 +32,6 @@ export interface WorkspaceApi {
   getRelatedBlocks(blockId: string): { references: Block[]; referencedBy: Block[] };
   addBlock(pageId: string, block: NewBlock, options?: { afterBlockId?: string }): Promise<string>;
   updateBlock<T extends BlockType>(blockId: string, type: T, patch: Partial<BlockContent<T>>): void;
-  setLinks(blockId: string, links: BlockLink[]): void;
   /** Adds to a block's metadata. Undefined removes a key. */
   setMetadata(blockId: string, patch: Record<string, unknown>): void;
   /** Returns what `restoreBlock` needs, or null if there was nothing to delete. */
@@ -71,7 +70,6 @@ export function createWorkspaceApi(workspace: Workspace): WorkspaceApi {
       return { notebook, pages: notebook.pageIds.flatMap((id) => (pages[id] ? [pages[id]] : [])) };
     },
     getPage: ready,
-    setLinks: (blockId, links) => workspace.setBlockLinks(blockId, links),
     setMetadata: (blockId, patch) => workspace.setBlockMetadata(blockId, patch),
     getBlock: (blockId) => workspace.state.blocks[blockId] ?? null,
     getExpressions: async (pageId) => (await ready(pageId))?.blocks.flatMap(getBlockExpressions) ?? [],

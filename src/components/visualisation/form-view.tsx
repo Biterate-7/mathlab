@@ -2,10 +2,10 @@
 
 import { Plus, X } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
-import { FigurePanel } from "@/components/hands/figure-panel";
-import type { SpaceEditing } from "@/components/hands/space-hands";
-import { useCreation } from "@/components/hands/use-creation";
-import { WholePanel } from "@/components/hands/whole-panel";
+import { FigurePanel } from "@/components/editing/figure-panel";
+import type { SpaceEditing } from "@/components/editing/space-editing";
+import { useCreation } from "@/components/editing/use-creation";
+import { WholePanel } from "@/components/editing/whole-panel";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
@@ -17,14 +17,13 @@ import { pathLatex } from "@/lib/form/from-drawing";
 import { unsuitedTo } from "@/lib/form/read";
 import { heldPath } from "@/lib/form/shape";
 import { MOST_PATHS, SIZE, type Form } from "@/lib/notebook/figures";
-import { canWrite } from "@/lib/math/formula";
 import { formScene } from "@/lib/space/form-scene";
 import { IN_PLACE } from "@/lib/space/placement";
 import type { Thing } from "@/lib/space/placing";
 import type { FormPath } from "@/lib/form/read";
 import { placementNote, placementRows, wholeForm } from "@/lib/visualisation/whole";
 import { registerFocus } from "@/lib/store/ui";
-import { formHandles, gatherForm, type FormChange } from "@/lib/visualisation/form-handles";
+import { formHandles, type FormChange } from "@/lib/visualisation/form-handles";
 import { label as short } from "@/lib/visualisation/scene";
 import { Choice, Fact, NumberBox, Options, Problem, Slider, Toggle, Transport } from "./controls";
 import { SpaceViewport } from "./space-viewport";
@@ -59,7 +58,7 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
   const thing = useMemo<Thing | null>(
     () =>
       drawn && read
-        ? { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, grows: read.every((path) => path.parts.every(canWrite)), settle: (lying, label) => change.make(label, wholeForm(shown, read, lying)) }
+        ? { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, settle: (lying, label) => change.make(label, wholeForm(read, lying)) }
         : null,
     [change, drawn, shown, read],
   );
@@ -70,7 +69,6 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
             activities: ACTIVITIES,
             whole: { placing, thing },
             handles: (sight) => (shown.paths.length === read.length ? formHandles(shown, read, drawn.built.mesh, sight.within(shown.placement), change.hold) : []),
-            gather: (sight, hands) => gatherForm(shown, read, sight.within(shown.placement), hands, change.hold),
             paper: creation.paper,
             panel: (activity) =>
               activity === "manipulate" ? (
@@ -85,10 +83,7 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
                 <WholePanel
                   placing={placing}
                   thing={thing}
-                  rows={(lying) => {
-                    const { patch, paths } = wholeForm(shown, read, lying);
-                    return [...madeOf({ ...shown, ...patch }, paths), ...placementRows(lying, { isTurnedUp: made === "revolve" })];
-                  }}
+                  rows={(lying) => [...madeOf(shown, read), ...placementRows(lying, { isTurnedUp: made === "revolve" })]}
                   onReturn={() => change.make("Shape put back", { patch: { placement: null }, paths: read })}
                 />
               ) : (

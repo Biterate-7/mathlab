@@ -1,20 +1,19 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { FigurePanel, measured } from "@/components/hands/figure-panel";
-import { HandPress } from "@/components/hands/hand-press";
-import type { SpaceEditing } from "@/components/hands/space-hands";
-import { useCreation } from "@/components/hands/use-creation";
-import { WholePanel } from "@/components/hands/whole-panel";
+import { FigurePanel, measured } from "@/components/editing/figure-panel";
+import type { SpaceEditing } from "@/components/editing/space-editing";
+import { useCreation } from "@/components/editing/use-creation";
+import { WholePanel } from "@/components/editing/whole-panel";
 import { DIMENSIONS, equationOf, sectionArea, topOf } from "@/lib/math/solids";
-import { SHAPES, SIZE, type Shape, type Solid, type Vector } from "@/lib/notebook/figures";
+import { SHAPES, SIZE, type Placement, type Shape, type Solid, type Vector } from "@/lib/notebook/figures";
 import { registerFocus } from "@/lib/store/ui";
 import { label as short } from "@/lib/visualisation/scene";
-import { fromAngles, type Lying } from "@/lib/space/placement";
+import { fromAngles } from "@/lib/space/placement";
 import type { Thing } from "@/lib/space/placing";
 import { solidScene } from "@/lib/space/space-scene";
 import type { SolidValue } from "@/lib/math/solids";
-import { gatherSolid, quickSolid, solidHandles, type SolidChange } from "@/lib/visualisation/solid-handles";
+import { quickSolid, solidHandles, type SolidChange } from "@/lib/visualisation/solid-handles";
 import { placementRows, wholeSolid } from "@/lib/visualisation/whole";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
@@ -40,7 +39,7 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
   const scene = useMemo(() => solidScene(shown), [shown]);
   const placing = usePlacing(block.id, scene);
   const thing = useMemo<Thing>(
-    () => ({ placement: { position: shown.position, turn: fromAngles(shown.rotation) }, mesh: scene.whole, grows: true, settle: (lying, label) => change.make(label, wholeSolid(shown, lying)) }),
+    () => ({ placement: { position: shown.position, turn: fromAngles(shown.rotation) }, mesh: scene.whole, settle: (lying, label) => change.make(label, wholeSolid(lying)) }),
     [change, scene, shown],
   );
   const editing = useMemo<SpaceEditing>(
@@ -48,17 +47,16 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
       activities: ACTIVITIES,
       whole: { placing, thing },
       handles: (sight) => solidHandles(shown, sight, change.hold),
-      gather: (sight, hands) => gatherSolid(shown, sight, hands, change.hold),
       paper: creation.paper,
       panel: (activity) =>
         activity === "grab" || activity === "rotate" ? (
-          <WholePanel placing={placing} thing={thing} rows={(lying) => rowsOf({ ...shown, ...wholeSolid(shown, lying) }, lying)} onReturn={() => change.make("Solid put back", { position: [0, 0, 0], rotation: [0, 0, 0] })} />
+          <WholePanel placing={placing} thing={thing} rows={(lying) => rowsOf({ ...shown, ...wholeSolid(lying) }, lying)} onReturn={() => change.make("Solid put back", { position: [0, 0, 0], rotation: [0, 0, 0] })} />
         ) : activity !== "manipulate" ? creation.panel(activity) : (
           <Made solid={shown} value={isHeld || pending ? null : value}>
             {shown.shape !== "plane" && (
-              <HandPress name="cut-across" aria-pressed={shown.section !== null} className="pointer-events-auto h-6 rounded-md border border-line px-2 text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => update({ section: shown.section === null ? topOf(shown) / 2 : null })}>
+              <button type="button" aria-pressed={shown.section !== null} className="pointer-events-auto h-6 rounded-md border border-line px-2 text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => update({ section: shown.section === null ? topOf(shown) / 2 : null })}>
                 {shown.section === null ? "Cut across it" : "Take the cut away"}
-              </HandPress>
+              </button>
             )}
           </Made>
         ),
@@ -173,7 +171,7 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
 
 const sizesOf = (solid: Solid) => ({ name: SHAPE_NAMES[solid.shape], text: DIMENSIONS[solid.shape].map(({ key, symbol }) => `${symbol} = ${short(solid[key])}`).join(", ") });
 /** Its equation says where it is too, unless it is turned out of line with the axes. */
-function rowsOf(solid: Solid, lying: Lying) {
+function rowsOf(solid: Solid, lying: Placement) {
   const equation = equationOf(solid);
   const [, turned] = placementRows(lying);
   return [sizesOf(solid), ...(equation ? [{ name: "Equation", latex: equation }] : []), { name: "Centre", text: `(${lying.position.map((v) => short(v)).join(", ")})` }, turned!];

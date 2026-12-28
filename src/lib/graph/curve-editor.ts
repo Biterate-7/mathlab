@@ -1,13 +1,12 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { REACH, between, type Grip, type Handle, type Pull } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
+import { REACH, between, type Grip, type Handle, type Spot } from "@/lib/editing/handles";
 import { createPlot, type Plot } from "@/lib/math/plot";
 import type { MathJson } from "@/lib/math/types";
 import type { Viewport } from "@/lib/notebook/model";
 import { shapeLatex, shapeOf, type Shape, type Window } from "@/lib/shape";
 import { distanceToPlot } from "./near";
 import { nearestOnPath } from "./path";
-import { placeOf, pointAt } from "./pick";
+import { placeOf, pointAt } from "./places";
 import { formatCoordinate } from "./viewport";
 
 /** A curve as the page has it: its equation, and what the maths engine read it as. */
@@ -140,37 +139,6 @@ export class CurveEditor {
     return handles;
   }
 
-  /** Both hands change the size of a curve that has one, such as a circle or a path, and carry it along. */
-  gather(v: Viewport, size: Size): Grip | null {
-    const window = windowOf(v);
-    const { selected } = this;
-    const shape = selected && this.shape(selected, window);
-    const controls = shape?.controls(window) ?? [];
-    const [centre, edge] = [controls.find((c) => c.id === "centre"), controls.find((c) => c.id === "right" || c.id === "size")];
-    if (!selected || !shape || !edge || shape.name === "Ellipse") return null;
-    let by: Pull = { factor: 1, dx: 0, dy: 0, twist: 0 };
-    let grip: Grip | null = null;
-    const sized = (factor: number): Shape => {
-      if (centre) return shape.drag(edge.id, { x: centre.x + (edge.x - centre.x) * factor, y: edge.y }, window);
-      // The corner of a path’s box moves away from the middle of the box.
-      const middle = middleOf(shape, window);
-      return shape.drag(edge.id, { x: middle.x + (edge.x - middle.x) * factor, y: middle.y + (edge.y - middle.y) * factor }, window);
-    };
-    const [across, up] = [(v.xMax - v.xMin) / size.width, (v.yMax - v.yMin) / size.height];
-    const take = () => (grip ??= this.hold(selected, shape, "Size changed", () => {
-      const larger = sized(by.factor);
-      return by.dx === 0 && by.dy === 0 ? larger : larger.shift(by.dx * across, -by.dy * up, window);
-    }));
-    return {
-      move: () => undefined,
-      stretch: (pull) => {
-        by = pull;
-        take().move({ left: 0, top: 0 });
-      },
-      drop: () => grip?.drop(),
-    };
-  }
-
   /** Takes hold of a curve. Everything is worked out from the shape as it was then, so nothing builds up along the way. */
   private hold(curve: EditableCurve, start: Shape, label: string, next: (to: Spot) => Shape): Grip {
     let shape = start;
@@ -230,15 +198,6 @@ export class CurveEditor {
 
 const isOn = (at: Spot, size: Size) => at.left >= -MARGIN && at.top >= -MARGIN && at.left <= size.width + MARGIN && at.top <= size.height + MARGIN;
 const describe = (p: { x: number; y: number }, v: Viewport) => `(${formatCoordinate(p.x, v.xMax - v.xMin)}, ${formatCoordinate(p.y, v.yMax - v.yMin)})`;
-
-function middleOf(shape: Shape, window: Window) {
-  const plot = plotOf(shape.json);
-  if (plot?.kind !== "parametric") return { x: (window.left + window.right) / 2, y: (window.bottom + window.top) / 2 };
-  const { x, y, from, to } = plot;
-  const ts = Array.from({ length: 121 }, (_, i) => from + ((to - from) * i) / 120);
-  const half = (values: number[]) => (Math.min(...values) + Math.max(...values)) / 2;
-  return { x: half(ts.map(x)), y: half(ts.map(y)) };
-}
 
 type Line = Exclude<Plot, { kind: "point" | "implicit" }>;
 const runner = (plot: Line) => (along: number) =>

@@ -466,7 +466,7 @@ function proseIntent(text: string, options: InterpretOptions): Interpretation {
   const social = text.match(SOCIAL)?.length ?? 0;
   const connected = words.some((w) => CONNECTIVES.has(w)) ? 0.5 : 0;
   const density = (known + 1.5 * spans + connected - 1.5 * social) / Math.max(3, content.length + spans);
-  // Something to be answered or explained, which is for Claude rather than the page.
+  // Something to be answered or explained, which is beyond MathLab and doesn't belong on the page.
   if (known + spans > 0 && density >= 0.25 && ASKING.test(text)) return { intent: "unclear", word: null, isInstruction: true, confidence: 0.4 };
   if (known + spans === 0 || density < 0.25) return { intent: "conversation", confidence: Math.min(0.95, 0.7 + 0.1 * social) };
   return { intent: "explanation", markdown, confidence: Math.min(0.9, 0.5 + density * 0.5) };

@@ -5,7 +5,7 @@ import { create } from "zustand";
 /**
  * Where a graph is shown: in its page, over the whole window with a slim bar
  * above it, or over the whole screen with nothing around it. It is the same
- * graph throughout, so its view, its expressions and any tracking carry on.
+ * graph throughout, so its view, its expressions and its open tools carry on.
  */
 export type StageMode = "page" | "window" | "screen";
 

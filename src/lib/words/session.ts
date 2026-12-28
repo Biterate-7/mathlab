@@ -1,14 +1,14 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { previewOf } from "@/lib/commands/actions";
-import { Executor, type FigurePlayer, type MathRunner } from "@/lib/commands/executor";
-import { CommandIssue } from "@/lib/commands/refs";
-import { ResultStore } from "@/lib/commands/results";
 import { createId } from "@/lib/id";
 import { blockDefinitions, blockLabel } from "@/lib/notebook/block-definitions";
+import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { markdownToRichText } from "@/lib/notebook/markdown";
 import type { AngleUnit, Block } from "@/lib/notebook/model";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
-import { sceneOf, type PendingEntry, type Scene } from "./context";
+import type { Calculate } from "@/lib/visualisation/worked";
+import { NotebookActions, previewOf } from "./actions";
+import { expressionsOf, sceneOf, type PendingEntry, type Scene } from "./context";
+import { areaOf, graphOf, isSameArea } from "./drawings";
 import type { AmbiguityKind, Preferences } from "./grammar";
 import { CONFIDENCE, interpret, type Interpretation } from "./interpret";
 import { isClear, planAction, planCorrection, planExpression, PlanIssue, type Option, type Plan, type PlanContext, type Step } from "./plan";
@@ -52,13 +52,9 @@ export interface WordsState {
   redoable: boolean;
 }
 
-/** What became of an entry: done or waiting here, or not something MathLab can do by itself. */
-export type Outcome = "handled" | "not-understood";
-
 export interface WordsOptions {
   api: WorkspaceApi;
-  math: MathRunner;
-  player?: FigurePlayer;
+  math: Calculate;
   settings(): { angleUnit: AngleUnit };
   /** The block the person is working on. */
   selection: { get(): string | null; set(blockId: string | null): void };
@@ -73,6 +69,8 @@ interface Change {
 }
 
 const NEVER: never[] = [];
+/** For a picture, which is drawn from the page rather than worked out as an answer. */
+const DRAWN = { author: "engine", operation: null, check: null, operand: null } as const;
 
 export class WordsSession {
   readonly store: StoreApi<WordsState> = createStore(() => ({ proposals: [], notice: null, working: 0, undoable: null, redoable: false }));
@@ -111,16 +109,15 @@ export class WordsSession {
     return result;
   }
 
-  submit(entry: string): Promise<Outcome> {
+  submit(entry: string): Promise<void> {
     return this.inTurn(async () => {
       const text = entry.trim();
-      if (!text || !this.place) return "handled";
+      if (!text || !this.place) return;
       try {
-        return await this.take(text);
+        await this.take(text);
       } catch (error) {
-        if (!(error instanceof PlanIssue || error instanceof CommandIssue)) console.error("An entry could not be used", error);
-        this.tell("problem", error instanceof PlanIssue || error instanceof CommandIssue ? error.message : "Something went wrong. Your page is unchanged.", text);
-        return "handled";
+        if (!(error instanceof PlanIssue)) console.error("An entry could not be used", error);
+        this.tell("problem", error instanceof PlanIssue ? error.message : "Something went wrong. Your page is unchanged.", text);
       }
     });
   }
@@ -135,38 +132,37 @@ export class WordsSession {
 
   // --------------------------------------------------------- understanding
 
-  private async take(text: string): Promise<Outcome> {
+  private notUnderstood(text: string): void {
+    this.tell("problem", "MathLab didn’t understand that. Write mathematics, or an instruction such as “factorise this”.", text);
+  }
+
+  private async take(text: string): Promise<void> {
     // LaTeX means what it says.
     const meaning = /\\[a-zA-Z]/.test(text) ? latexMeaning(text) : interpret(text, { preferences: this.preferences as Preferences });
-    if (meaning.intent !== "noise" && meaning.intent !== "conversation") this.dismissNotice();
+    if (meaning.intent !== "noise") this.dismissNotice();
 
     switch (meaning.intent) {
-      case "noise": return "handled";
-      case "conversation": return "not-understood";
-      case "unfinished":
-        this.tell("info", "That stops part way. Edit it to finish it.", text);
-        return "handled";
+      case "noise": return;
+      case "conversation": return this.notUnderstood(text);
+      case "unfinished": return this.tell("info", "That stops part way. Edit it to finish it.", text);
       case "unclear":
         if (meaning.isInstruction) {
           const steps = inSteps(text);
-          if (steps.length < 2 || !steps.every((step) => isSimpleInstruction(interpret(step)))) return "not-understood";
+          if (steps.length < 2 || !steps.every((step) => isSimpleInstruction(interpret(step)))) return this.notUnderstood(text);
           for (const step of steps) await this.take(step);
-          return "handled";
+          return;
         }
-        this.tell("problem", meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.", text);
-        return "handled";
-      case "control": await this.control(meaning); return "handled";
+        return this.tell("problem", meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.", text);
+      case "control": return this.control(meaning);
       default: {
         if (meaning.intent === "instruction" && meaning.action.do === "same-variable") {
           this.variable = this.lastVariable ?? "x";
-          this.tell("info", `Working in $${this.variable}$.`);
-          return "handled";
+          return this.tell("info", `Working in $${this.variable}$.`);
         }
         const context = await this.context();
         const plan = await this.plan(meaning, context);
         this.remember(meaning);
         await this.settle(plan, text, meaning.confidence, context.scene);
-        return "handled";
       }
     }
   }
@@ -292,8 +288,8 @@ export class WordsSession {
         await this.apply(proposal, edited === undefined || edited === option.latex ? option : await this.asEdited(option, edited));
         return true;
       } catch (error) {
-        if (!(error instanceof PlanIssue || error instanceof CommandIssue)) console.error("A proposal could not be added", error);
-        this.tell("problem", error instanceof PlanIssue || error instanceof CommandIssue ? error.message : "This couldn’t be added. Try again.");
+        if (!(error instanceof PlanIssue)) console.error("A proposal could not be added", error);
+        this.tell("problem", error instanceof PlanIssue ? error.message : "This couldn’t be added. Try again.");
         return false;
       }
     });
@@ -332,19 +328,15 @@ export class WordsSession {
       this.reject(proposal.id);
       return step.id;
     }
-    const { notebookId } = this.place!;
-    const { api, math, player } = this.options;
-    let executor: Executor;
+    const { api } = this.options;
+    let actions: NotebookActions;
     const change: Change = {
       label: labelOf(step), selected: this.options.selection.get(),
       run: async () => {
-        executor = new Executor({
-          api, math, notebookId, pageId: proposal.pageId, results: new ResultStore(), player: player ?? { play: () => false, pause: () => false },
-          prompts: { ask: async () => "", confirm: async () => true },
-        });
-        return this.make(executor, step, proposal);
+        actions = new NotebookActions(api, proposal.pageId);
+        return this.make(actions, step, proposal);
       },
-      undo: () => executor.actions.undo().kept,
+      undo: () => actions.undo().kept,
     };
     const id = await change.run();
     this.done.push(change);
@@ -379,9 +371,8 @@ export class WordsSession {
     }
   }
 
-  private async make(executor: Executor, step: Step, proposal: Proposal): Promise<string | null> {
-    const { api } = this.options;
-    const { actions } = executor;
+  private async make(actions: NotebookActions, step: Step, proposal: Proposal): Promise<string | null> {
+    const { api, math } = this.options;
     const onPage = (ids: string[]) => ids.filter((id) => api.getBlock(id) !== null);
     const need = (id: string) => api.getBlock(id) ?? fail("That is no longer on the page.");
     const page = await api.getPage(proposal.pageId);
@@ -391,7 +382,7 @@ export class WordsSession {
     /** An empty line that was waiting for something gives way to it. */
     const filling = async (id: string) => {
       if (afterBlock && (afterBlock.type === "equation" || afterBlock.type === "text") && isEmpty(afterBlock)) actions.delete(afterBlock.id);
-      if (proposal.after === null && ids.length > 0) await actions.move(id, null);
+      if (proposal.after === null && ids.length > 0) await actions.moveToTop(id);
       if (proposal.name) actions.name(need(id), proposal.name);
       return id;
     };
@@ -399,17 +390,20 @@ export class WordsSession {
       case "equation":
         return filling(await actions.add({
           type: "equation", content: { latex: step.latex }, origin: step.origin, links: onPage(step.from).map((blockId) => ({ relation: "derived-from", blockId })),
-        }, after, NEVER));
+        }, after));
       case "text":
-        return filling(await actions.add({ type: "text", content: { doc: markdownToRichText(step.markdown) }, links: [], origin: null }, after, NEVER));
+        return filling(await actions.add({ type: "text", content: { doc: markdownToRichText(step.markdown) }, links: [], origin: null }, after));
       case "graph": case "area": {
         const [source] = onPage(step.from);
-        const expression = source ?? step.expression;
-        const outcome = step.kind === "graph"
-          ? await executor.run("add_graph", { expressions: [expression], x_range: null, after_block_id: after })
-          : await executor.run("create_integral", { function: expression, from: step.lower, to: step.upper, ...(after ? { after_block_id: after } : {}) });
-        if (outcome.isError) fail(outcome.content);
-        return filling(actions.createdBlockIds[0]!);
+        // Its equation may have been edited since this was proposed.
+        const expression = (source && expressionsOf(need(source))[0]) ?? step.expression;
+        if (step.kind === "graph") {
+          const content = await graphOf(expression, math);
+          return filling(await actions.add({ type: "graph", content, links: source ? [{ relation: "graphs", blockId: source }] : [], origin: DRAWN }, after));
+        }
+        const area = await areaOf(expression, step.lower, step.upper, math);
+        if (page?.blocks.some((b) => b.type === "visualisation" && b.content.figure.kind === "area" && isSameArea(area, b.content.figure))) fail("That area is already on the page.");
+        return filling(await actions.add({ type: "visualisation", content: createVisualisation(area), links: source ? [{ relation: "visualises", blockId: source }] : [], origin: DRAWN }, after));
       }
       case "change": {
         const block = need(step.id);

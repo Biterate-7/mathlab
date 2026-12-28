@@ -193,7 +193,7 @@ math-field::part(container) {
     opacity: 1;
   }
 }
-/* The block commands act on, while the person is typing elsewhere. */
+/* The block that "this" means, while the person is typing elsewhere. */
 .block-frame[data-selected="true"]:not(:focus-within)::before {
   content: "";
   position: absolute;
@@ -202,14 +202,6 @@ math-field::part(container) {
   border-radius: 1px;
   background: var(--color-accent);
   opacity: 0.55;
-}
-.command-text {
-  font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.6;
-}
-.command-text .rich-math {
-  font-size: 1.05em;
 }
 .insert-line {
   opacity: 0;

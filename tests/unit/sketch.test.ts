@@ -5,7 +5,7 @@ import { createPlot, type Plot } from "@/lib/math/plot";
 import { CLOSE, isOneFunction, reconstruct, type Candidate, type Manner } from "@/lib/sketch/reconstruct";
 import { splineThrough, splineJson } from "@/lib/sketch/spline";
 import { cleaned, cornersOf, resampled, type Stroke } from "@/lib/sketch/stroke";
-import { UNIT, drawn, graphOf, randomness, type Hand } from "../hands/drawing";
+import { UNIT, drawn, graphOf, randomness, type Drawer } from "./drawing";
 
 /** The plot the app itself makes of a formula: from its LaTeX, as if a person had typed it. */
 function plotOf(latex: string): Plot {
@@ -110,16 +110,16 @@ describe("recognising what was drawn", () => {
       const [a, b] = [corners[i]!, corners[(i + 1) % corners.length]!];
       return a.map((v, k) => v + (b[k]! - v) * (t - i));
     };
-    const box = drawn(polygon([[-3, -2], [3, -2], [3, 2], [-3, 2]]), 0, 4, { tremble: 0.8, drift: 1.5, pictures: 160 });
+    const box = drawn(polygon([[-3, -2], [3, -2], [3, 2], [-3, 2]]), 0, 4, { tremble: 0.8, drift: 1.5, places: 160 });
     const found = best(box);
     expect(found).toMatchObject({ name: "Rectangle", form: "path", outline: { kind: "rectangle" } });
     expect(distance(box, found.latex)).toBeLessThan(18);
-    expect(best(drawn(polygon([[-3, -2], [3, -2], [0, 3]]), 0, 3, { tremble: 0.8, drift: 1.5, pictures: 160 }))).toMatchObject({ name: "Triangle", form: "path" });
+    expect(best(drawn(polygon([[-3, -2], [3, -2], [0, 3]]), 0, 3, { tremble: 0.8, drift: 1.5, places: 160 }))).toMatchObject({ name: "Triangle", form: "path" });
   });
 });
 
 /** Round some corners and back, as many times as asked, with each corner out of place by up to `off`. */
-function outline(corners: number[][], { off = 0, tilt = 0, seed = 1, sides = corners.length }: { off?: number; tilt?: number; seed?: number; sides?: number } = {}, hand: Hand = {}): Stroke {
+function outline(corners: number[][], { off = 0, tilt = 0, seed = 1, sides = corners.length }: { off?: number; tilt?: number; seed?: number; sides?: number } = {}, hand: Drawer = {}): Stroke {
   const random = randomness(seed * 31);
   const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
   const placed = corners.map(([x, y]) => [x! + (random() - 0.5) * 2 * off, y! + (random() - 0.5) * 2 * off]).map(([x, y]) => [x! * c - y! * s, x! * s + y! * c]);
@@ -127,10 +127,10 @@ function outline(corners: number[][], { off = 0, tilt = 0, seed = 1, sides = cor
     const i = Math.min(Math.ceil(sides) - 1, Math.floor(t));
     const [a, b] = [placed[i % placed.length]!, placed[(i + 1) % placed.length]!];
     return a.map((v, k) => v + (b[k]! - v) * (t - i));
-  }, 0, sides, { seed, pictures: 120, ...hand });
+  }, 0, sides, { seed, places: 120, ...hand });
 }
 const box = (width: number, height: number) => [[-width / 2, -height / 2], [width / 2, -height / 2], [width / 2, height / 2], [-width / 2, height / 2]];
-const oval = (a: number, b: number, tilt: number, turns = 1, hand: Hand = {}) => {
+const oval = (a: number, b: number, tilt: number, turns = 1, hand: Drawer = {}) => {
   const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
   return drawn((t) => [a * Math.cos(t) * c - b * Math.sin(t) * s, a * Math.cos(t) * s + b * Math.sin(t) * c], 0.5, 0.5 + 2 * Math.PI * turns, hand);
 };
@@ -233,7 +233,7 @@ describe("putting right what was drawn unevenly", () => {
   });
   it("loses nothing of a curve that is drawn fast", () => {
     // Fourteen places, sixty pixels and more apart.
-    const stroke = drawn(graphOf((x) => 2 * Math.sin(x)), -6, 6, { pictures: 26 });
+    const stroke = drawn(graphOf((x) => 2 * Math.sin(x)), -6, 6, { places: 26 });
     const found = best(stroke);
     expect(found.id).toBe("sine");
     expect(distance(stroke, found.latex)).toBeLessThan(18);
@@ -254,7 +254,7 @@ describe("what someone wants of a drawing", () => {
     const line = read(drawn((t) => [t, 0.5 * t + 0.4 * Math.sin(t)], -5, 5), "smooth");
     expect(line).toMatchObject({ id: "spline", name: "Freeform curve" });
     expect(read(outline(box(6, 4)), "smooth").name).toBe("Closed curve");
-    expect(read(drawn((t) => [3 * Math.sin(2 * t), 2.5 * Math.sin(3 * t + 0.6)], 0, 5.2, { pictures: 170 }), "smooth").id).toBe("spline-path");
+    expect(read(drawn((t) => [3 * Math.sin(2 * t), 2.5 * Math.sin(3 * t + 0.6)], 0, 5.2, { places: 170 }), "smooth").id).toBe("spline-path");
   });
   it("puts it on round numbers when it is to be precise", () => {
     const isOn = (v: number) => Math.abs(v * 2 - Math.round(v * 2)) < 1e-9;
@@ -286,7 +286,7 @@ describe("not pretending", () => {
 
   it("follows a freeform drawing with a spline and says what it is", () => {
     for (const seed of SEEDS) {
-      const stroke = drawn(wild, -7, 7, { seed, pictures: 150 });
+      const stroke = drawn(wild, -7, 7, { seed, places: 150 });
       const found = best(stroke);
       expect(found).toMatchObject({ id: "spline", name: "Freeform curve", form: "pieces", drawn: null });
       expect(found.latex).toContain("\\begin{cases}");
@@ -296,7 +296,7 @@ describe("not pretending", () => {
 
   it("offers nothing as close that is far from the drawing", () => {
     for (const [f, from, to] of [[wild, -7, 7], [graphOf((x) => x * x), -2.4, 2.4], [graphOf((x) => 2 * Math.sin(x)), -6, 6]] as const) {
-      const stroke = drawn(f, from, to, { pictures: 150 });
+      const stroke = drawn(f, from, to, { places: 150 });
       for (const c of reconstruct({ strokes: [stroke], unit: UNIT })) {
         if (c.isClose) expect(distance(stroke, c.latex), c.latex).toBeLessThan(45);
         else expect(c.error).toBeGreaterThan(CLOSE);
@@ -319,14 +319,14 @@ describe("not pretending", () => {
   });
 
   it("follows a curve that crosses itself with a path", () => {
-    const stroke = drawn((t) => [3 * Math.sin(2 * t), 2.5 * Math.sin(3 * t + 0.6)], 0, 5.2, { pictures: 170 });
+    const stroke = drawn((t) => [3 * Math.sin(2 * t), 2.5 * Math.sin(3 * t + 0.6)], 0, 5.2, { places: 170 });
     const found = best(stroke);
     expect(found.form).toBe("path");
     expect(distance(stroke, found.latex)).toBeLessThan(26);
   });
 
   it("closes a closed outline", () => {
-    const stroke = drawn((t) => [(3 + 0.8 * Math.cos(3 * t)) * Math.cos(t), (3 + 0.8 * Math.cos(3 * t)) * Math.sin(t)], 0, 2 * Math.PI, { pictures: 150 });
+    const stroke = drawn((t) => [(3 + 0.8 * Math.cos(3 * t)) * Math.cos(t), (3 + 0.8 * Math.cos(3 * t)) * Math.sin(t)], 0, 2 * Math.PI, { places: 150 });
     const found = best(stroke);
     expect(found).toMatchObject({ name: "Closed curve", form: "path" });
     const plot = plotOf(found.latex);
@@ -339,7 +339,7 @@ describe("not pretending", () => {
 describe("curves in pieces", () => {
   it("meets at the corners of a zigzag", () => {
     const zigzag = (x: number) => (x < -1 ? 2 * x + 5 : x < 2 ? -x + 2 : 1.5 * x - 3);
-    const stroke = drawn(graphOf(zigzag), -4, 5, { tremble: 0.8, drift: 1.5, pictures: 130 });
+    const stroke = drawn(graphOf(zigzag), -4, 5, { tremble: 0.8, drift: 1.5, places: 130 });
     const found = best(stroke);
     expect(found).toMatchObject({ name: "Straight pieces", form: "pieces" });
     const plot = plotOf(found.latex);
@@ -372,7 +372,7 @@ describe("curves in pieces", () => {
 describe("drawing in space", () => {
   const unit = [0.02, 0.02, 0.02];
   it("follows a helix with a path of three parts", () => {
-    const stroke = drawn((t) => [2 * Math.cos(t), 2 * Math.sin(t), t / 3], 0, 9, { pictures: 170 }, unit);
+    const stroke = drawn((t) => [2 * Math.cos(t), 2 * Math.sin(t), t / 3], 0, 9, { places: 170 }, unit);
     const [found] = reconstruct({ strokes: [stroke], unit });
     expect(found).toMatchObject({ form: "path" });
     const parts = (found!.json as unknown as [string, [string, ...never[]]])[1].slice(1).map((part) => compile(part, ["t"]));

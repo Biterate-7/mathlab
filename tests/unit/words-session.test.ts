@@ -21,11 +21,15 @@ describe("adding what was written", () => {
     await s.write("four over y plus seven");
     expect(s.pending()[0]!.options[0]).toBe("\\frac{4}{y+7}");
   });
-  it("passes on conversation and adds none of it", async () => {
+  it("says it didn’t understand conversation, and adds none of it", async () => {
     const s = await words();
-    for (const line of ["I think we should get some lunch after this.", "Can you help me?", "Thank you."]) expect(await s.write(line)).toBe("not-understood");
-    expect(s.page()).toEqual([]);
-    expect(s.state()).toMatchObject({ proposals: [], notice: null });
+    for (const line of ["I think we should get some lunch after this.", "Can you help me?", "Thank you."]) {
+      await s.write(line);
+      expect(s.state().notice).toMatchObject({ kind: "problem", message: expect.stringContaining("didn’t understand"), text: line });
+    }
+    expect([s.page(), s.pending()]).toEqual([[], []]);
+    await s.write("x squared");
+    expect(s.state().notice).toBeNull();
   });
   it("holds something it is unsure of", async () => {
     const s = await words();
@@ -37,19 +41,22 @@ describe("adding what was written", () => {
   });
   it("offers something unfinished back to be edited", async () => {
     const s = await words();
-    expect(await s.write("x squared plus")).toBe("handled");
+    await s.write("x squared plus");
     expect(s.page()).toEqual([]);
     expect(s.state().notice).toMatchObject({ kind: "info", text: "x squared plus" });
   });
   it("adds symbols and LaTeX straight away", async () => {
     const s = await words();
-    expect(await s.write("x^2 + 1 = 0")).toBe("handled");
-    expect(await s.write("\\frac{1}{2}")).toBe("handled");
+    await s.write("x^2 + 1 = 0");
+    await s.write("\\frac{1}{2}");
     expect(s.page()).toEqual(["x^2+1=0", "\\frac{1}{2}"]);
   });
-  it("passes on what it can’t do itself", async () => {
+  it("offers back an instruction it can’t carry out", async () => {
     const s = await words();
-    expect(await s.write("Explain why the discriminant is negative")).toBe("not-understood");
+    for (const line of ["Explain why the discriminant is negative", "Create a sphere with radius 4"]) {
+      await s.write(line);
+      expect(s.state().notice).toMatchObject({ kind: "problem", text: line });
+    }
     expect([s.page(), s.pending()]).toEqual([[], []]);
   });
   it("rejects without touching the page", async () => {
@@ -258,12 +265,36 @@ describe("other instructions", () => {
     await s.write("plot this");
     expect(s.page()).toEqual(["x^2", "[graph]"]);
     expect(s.blocks()[1]!.links).toEqual([{ relation: "graphs", blockId: s.blocks()[0]!.id }]);
+    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "x^2", visible: true }]);
+    s.session.undo();
+    expect(s.page()).toEqual(["x^2"]);
   });
-  it("shows an area", async () => {
+  it("graphs the derivative rather than the line that states it", async () => {
+    const s = await words();
+    await s.write("x squared");
+    await s.write("differentiate this");
+    await s.write("plot this");
+    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "2x" }]);
+    expect(s.blocks()[2]!.links).toEqual([{ relation: "graphs", blockId: s.blocks()[1]!.id }]);
+  });
+  it("shows an area once, linked to its equation", async () => {
     const s = await words();
     await s.write("x squared");
     await s.write("visualise the area under this from 0 to 2");
-    expect(s.page()[1]).toBe("[visualisation]");
+    const [area] = s.only("visualisation");
+    expect(area!.content.figure).toMatchObject({ kind: "area", expression: "x^2", from: "0", to: "2", method: "none" });
+    expect(area!.links).toEqual([{ relation: "visualises", blockId: s.blocks()[0]!.id }]);
+    s.select(s.blocks()[0]!.id);
+    await s.write("visualise the area under this from 0 to 2");
+    expect(s.state().notice).toMatchObject({ kind: "problem", message: "That area is already on the page." });
+    expect(s.page()).toEqual(["x^2", "[visualisation]"]);
+  });
+  it("adds no area that doesn’t exist", async () => {
+    const s = await words();
+    await s.write("one divided by x");
+    await s.write("visualise the area under this from 0 to 2");
+    expect(s.page()).toHaveLength(1);
+    expect(s.state().notice?.kind).toBe("problem");
   });
   it("leaves the page alone when the engine fails", async () => {
     const s = await words();

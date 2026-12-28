@@ -1,5 +1,5 @@
 import { hull } from "@/lib/space/hull";
-import type { Grip, Handle } from "@/lib/hands/handles";
+import type { Grip, Handle, Spot } from "@/lib/editing/handles";
 import { DIMENSIONS, topOf, type Dimension } from "@/lib/math/solids";
 import { SIZE, type Solid, type Vector } from "@/lib/notebook/figures";
 import { snap } from "@/lib/shape";
@@ -7,7 +7,7 @@ import { add, cross, dot, placed, scaled, size, solidMesh, subtract, unit } from
 import { anglesOf } from "@/lib/space/placement";
 import type { Sight } from "@/lib/space/sight";
 import type { Hold } from "./change";
-import { pulledAlong, pulledFrom, pulledRound, type Hands } from "./pull";
+import { pulledFrom } from "./pull";
 import { PALETTE, label as short } from "./scene";
 
 /** What a solid becomes while something of it is held. */
@@ -19,7 +19,7 @@ const ALONG: Partial<Record<Dimension, 0 | 1 | 2>> = { length: 0, width: 1, heig
 const legal = (v: number) => Math.min(SIZE.max, Math.max(SIZE.min, Number(v.toPrecision(4))));
 
 /** The solid with another size. A cut keeps its place in proportion when the solid grows or shrinks, as it does for the sliders. */
-export function resized(solid: Solid, sizes: Partial<Record<Dimension, number>>): SolidChange {
+function resized(solid: Solid, sizes: Partial<Record<Dimension, number>>): SolidChange {
   const [before, after] = [topOf(solid), topOf({ ...solid, ...sizes })];
   return { ...sizes, ...(solid.section === null || before === 0 ? {} : { section: Number(((solid.section / before) * after).toPrecision(6)) }) };
 }
@@ -33,7 +33,7 @@ export function solidHandles(solid: Solid, sight: Sight, hold: Hold<SolidChange>
   const mesh = solidMesh(solid);
   const reach = Math.max(...mesh.points.map(size));
   const handles: Handle[] = [];
-  /** Coordinates are rounded to what a hand can aim at in the picture as it is now. */
+  /** Coordinates are rounded to what can be aimed at in the picture as it is now. */
   const span = sight.unitAt(centre) * sight.height;
 
   // -------------------------------------------------------------- its sizes
@@ -123,7 +123,7 @@ export function solidHandles(solid: Solid, sight: Sight, hold: Hold<SolidChange>
   }
 
   // -------------------------------------------------------------- the solid
-  const moving = (place: Vector) => (from: Spotted): Grip => {
+  const moving = (place: Vector) => (from: Spot): Grip => {
     const pulled = pulledFrom(sight.spot(place), from);
     return hold("Solid moved", (to) => {
       const by = subtract(sight.beside(pulled(to), place), place);
@@ -139,18 +139,6 @@ export function solidHandles(solid: Solid, sight: Sight, hold: Hold<SolidChange>
     grab: moving(centre),
   });
   return handles;
-}
-type Spotted = Parameters<Handle["grab"]>[0];
-
-/** Both hands draw it out the way they lie: along one of its sides, along its axis, or out from that. In between, all of it grows. */
-export function gatherSolid(solid: Solid, sight: Sight, hands: Hands, hold: Hold<SolidChange>): Grip {
-  const all = DIMENSIONS[solid.shape];
-  const own = AXES.map(placed([0, 0, 0], solid.rotation));
-  let only: Dimension | null = null;
-  if (solid.shape === "cylinder" || solid.shape === "cone") only = { along: "height" as const, out: "radius" as const, none: null }[pulledRound(sight, hands, solid.position, own[2]!) ?? "none"];
-  else if (all.length > 1) only = pulledAlong(sight, hands, solid.position, all.map(({ key }) => ({ what: key, way: own[ALONG[key]!]! })));
-  const pulled = all.filter(({ key }) => only === null || key === only);
-  return hold(only ? `${pulled[0]!.label} changed` : "Size changed", () => null, ({ factor: by }) => resized(solid, Object.fromEntries(pulled.map(({ key }) => [key, legal(Number((solid[key] * by).toPrecision(3)))]))));
 }
 
 /** The volume and the area of its surface, by the usual formulas. */

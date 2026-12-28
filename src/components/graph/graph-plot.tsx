@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/graph/types";
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
-import { useActiveTarget, useActivity } from "@/lib/hands";
-import { PlaneHands, type PlaneEditing } from "@/components/hands/plane-hands";
+import { useActivity, useEditing } from "@/lib/editing";
+import { PlaneEditor, type PlaneEditing } from "@/components/editing/plane-editing";
 import { Button } from "@/components/ui/button";
 import { GraphStage } from "./graph-stage";
 import { GraphTools } from "./graph-tools";
@@ -46,7 +46,7 @@ function assign(ref: Ref<GraphView>, view: GraphView | null) {
 
 export function GraphPlot(props: GraphPlotProps) {
   return (
-    <GraphStage id={props.id} kind="plane">
+    <GraphStage id={props.id}>
       <Plot {...props} />
     </GraphStage>
   );
@@ -68,11 +68,11 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
   useEffect(() => {
     report.current = onViewportChange;
   });
-  const isInHands = useActiveTarget() === id;
+  const isEdited = useEditing((s) => s.activeId === id);
   const isLooking = useActivity(id) === "navigate";
   const hasOverlay = useRef(false);
   useEffect(() => {
-    hasOverlay.current = overlay !== undefined || isInHands;
+    hasOverlay.current = overlay !== undefined || isEdited;
   });
   /** The viewport last sent to or received from the notebook. */
   const known = useRef(viewport);
@@ -231,7 +231,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
     >
       <div ref={surface} className="graph-surface" />
       {view && overlay?.(shown)}
-      {view && <PlaneHands id={id} label={label} frame={frame} view={view} curves={curves} editing={editing} onReset={onReset} />}
+      {view && <PlaneEditor id={id} frame={frame} view={view} curves={curves} editing={editing} />}
       {trace && isLooking && (
         <div className="pointer-events-none absolute" style={{ left: trace.left, top: trace.top }} data-testid="trace">
           <span
@@ -254,7 +254,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
           aria-hidden
         />
       )}
-      <GraphTools id={id} kind="plane" onZoomIn={() => view?.zoom(1 / ZOOM_STEP)} onZoomOut={() => view?.zoom(ZOOM_STEP)} onReset={onReset} />
+      <GraphTools id={id} onZoomIn={() => view?.zoom(1 / ZOOM_STEP)} onZoomOut={() => view?.zoom(ZOOM_STEP)} onReset={onReset} />
     </div>
   );
 }

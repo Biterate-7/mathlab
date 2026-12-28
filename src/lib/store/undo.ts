@@ -3,7 +3,7 @@ import type { Figure } from "@/lib/notebook/figures";
 import type { Block } from "@/lib/notebook/model";
 import type { Workspace } from "./workspace";
 
-/** One change that was made on a graph itself, by a hand, a mouse or a finger. */
+/** One change that was made on a graph itself, by a mouse, a pen or a finger. */
 interface Step {
   /** “Vertex moved”. */
   label: string;

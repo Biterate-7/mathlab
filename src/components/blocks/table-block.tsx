@@ -6,7 +6,7 @@ import { registerFocus } from "@/lib/store/ui";
 import { ValuesTable } from "@/components/static/values-table";
 import type { BlockViewProps } from "./types";
 
-/** Values a command worked out. Read-only: they would no longer match the formula if typed over. */
+/** Values MathLab worked out. Read-only: they would no longer match the formula if typed over. */
 export function TableBlock({ block }: BlockViewProps<"table">) {
   const { columns, rows } = block.content;
   const frame = useRef<HTMLDivElement>(null);

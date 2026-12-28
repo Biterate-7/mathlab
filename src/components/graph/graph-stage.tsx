@@ -4,17 +4,16 @@ import { Maximize, Shrink } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 import { graphColors } from "@/lib/graph/colors";
 import { leaveFullScreen, leaveWindow, modeOf, useStage } from "@/lib/graph/stage";
-import type { GraphTarget } from "@/lib/hands/targets";
 import { figureExpressions, figureLabel } from "@/lib/notebook/figure-definitions";
 import { useWorkspace } from "@/lib/store";
-import { ShortEquation } from "@/components/hands/equation";
+import { ShortEquation } from "@/components/editing/equation";
 import { showFullScreen } from "./graph-tools";
 
 /**
  * Holds a graph and gives it as much room as it is meant to have. Only the box
  * around the graph changes, so nothing in it is ever drawn from scratch.
  */
-export function GraphStage({ id, kind, children }: { id: string; kind: GraphTarget["kind"]; children: ReactNode }) {
+export function GraphStage({ id, children }: { id: string; children: ReactNode }) {
   const mode = useStage((s) => modeOf(s, id));
   const isEnlarged = mode !== "page";
   const slot = useRef<HTMLDivElement>(null);
@@ -47,7 +46,7 @@ export function GraphStage({ id, kind, children }: { id: string; kind: GraphTarg
   return (
     <div ref={slot} className="h-full">
       <div ref={stage} data-stage={isEnlarged ? mode : undefined} className={`group/stage flex flex-col ${isEnlarged ? "fixed inset-0 z-40 bg-canvas" : "h-full"}`}>
-        {mode === "window" && <StageBar id={id} kind={kind} />}
+        {mode === "window" && <StageBar id={id} />}
         <div className="min-h-0 flex-1">{children}</div>
       </div>
     </div>
@@ -69,7 +68,7 @@ function setAside(stage: HTMLElement): () => void {
   return () => aside.forEach((node) => node.removeAttribute("inert"));
 }
 
-function StageBar({ id, kind }: { id: string; kind: GraphTarget["kind"] }) {
+function StageBar({ id }: { id: string }) {
   const button = "flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-muted hover:bg-panel-strong hover:text-ink";
   return (
     <header className="flex h-10 shrink-0 items-center gap-3 border-b border-line px-2 text-[13px]">
@@ -77,7 +76,7 @@ function StageBar({ id, kind }: { id: string; kind: GraphTarget["kind"] }) {
         <Shrink size={14} aria-hidden /> Show in page
       </button>
       <Legend id={id} />
-      <button type="button" className={`ml-auto ${button}`} onClick={() => showFullScreen(id, kind)}>
+      <button type="button" className={`ml-auto ${button}`} onClick={() => showFullScreen(id)}>
         <Maximize size={14} aria-hidden /> Full screen
       </button>
     </header>

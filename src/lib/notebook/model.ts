@@ -93,7 +93,7 @@ export const blockContentSchemas = {
     settings: graphSettingsSchema.catch(DEFAULT_GRAPH_SETTINGS),
   }),
   note: z.object({ kind: noteKindSchema.catch("explanation"), doc: richTextSchema }),
-  /** Values worked out by a command. Headings and cells are LaTeX. */
+  /** Values worked out by MathLab. Headings and cells are LaTeX. */
   table: z.object({ columns: z.array(z.string()).min(1), rows: z.array(z.array(z.string())) }),
   visualisation: visualisationSchema,
 } as const;
@@ -102,7 +102,7 @@ export type BlockType = keyof typeof blockContentSchemas;
 export type BlockContent<T extends BlockType = BlockType> = z.infer<(typeof blockContentSchemas)[T]>;
 
 export const BLOCK_TYPES = Object.keys(blockContentSchemas) as BlockType[];
-/** Types a person can add by hand. Tables only come from commands. */
+/** Types a person can add by hand. Tables are only in older notebooks. */
 export const INSERTABLE_TYPES = BLOCK_TYPES.filter((type) => type !== "table");
 export const isBlockType = (value: unknown): value is BlockType =>
   typeof value === "string" && Object.hasOwn(blockContentSchemas, value);

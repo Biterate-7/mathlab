@@ -5,7 +5,7 @@ import { useStore } from "zustand";
 import { graphColors } from "@/lib/graph/colors";
 import { CurveEditor, type EditableCurve } from "@/lib/graph/curve-editor";
 import type { Curve } from "@/lib/graph/types";
-import { hands } from "@/lib/hands";
+import { chooseActivity, useEditing } from "@/lib/editing";
 import { mathClient } from "@/lib/math/client";
 import { createPlot } from "@/lib/math/plot";
 import type { MathJson } from "@/lib/math/types";
@@ -14,9 +14,9 @@ import type { GraphExpression } from "@/lib/notebook/model";
 import { Pad, shownIn, type QuickKeep } from "@/lib/sketch/pad";
 import type { Candidate } from "@/lib/sketch/reconstruct";
 import { steps, workspace } from "@/lib/store";
-import type { PlaneEditing } from "@/components/hands/plane-hands";
-import { SketchPanel, type Make } from "@/components/hands/sketch-panel";
-import { NOTHING_TO_MAKE, makesOf } from "@/components/hands/use-creation";
+import type { PlaneEditing } from "@/components/editing/plane-editing";
+import { SketchPanel, type Make } from "@/components/editing/sketch-panel";
+import { NOTHING_TO_MAKE, makesOf } from "@/components/editing/use-creation";
 import { makingsFrom } from "@/lib/form/from-drawing";
 import { showToast } from "@/lib/store/ui";
 import type { Plotted } from "./expression-row";
@@ -62,11 +62,11 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
       editor.select([...put.keys()].at(-1) ?? null);
     };
     const quick: QuickKeep = {
-      isOn: () => hands.state.activity !== "create",
+      isOn: () => useEditing.getState().activity !== "create",
       put: add,
       takeBack: () => steps.change(blockId, "Drawing taken back", () => saveExpressions(blockId, expressionsOf(blockId).filter((e) => !put.has(e.id)))),
     };
-    const makes = (): Make[] => [{ id: "adjust", name: "Adjust", hint: "Take hold of its points", make: () => { pad.clear(); hands.choose("manipulate"); } }];
+    const makes = (): Make[] => [{ id: "adjust", name: "Adjust", hint: "Take hold of its points", make: () => { pad.clear(); chooseActivity("manipulate"); } }];
     const solids = (curves: Candidate[]) => makesOf(makingsFrom(curves), blockId, pad);
     const pad: Pad = new Pad(
       // Each drawing is asked about by itself, since a later one doesn’t take the place of an earlier one.
@@ -78,7 +78,7 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
         // Making a solid takes a moment, and the drawing stays until it is there.
         return false;
       },
-      { quick, manner: () => hands.state.settings.drawing },
+      { quick, manner: () => useEditing.getState().manner },
     );
     let count = 0;
     return { editor, pad, makes, solids, isPut };
@@ -130,7 +130,6 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
     () => ({
       activities: ACTIVITIES,
       handles: (viewport, size) => editor.handles(viewport, size),
-      gather: (viewport, size) => editor.gather(viewport, size),
       pad,
       panel: (activity) =>
         activity === "manipulate" ? <LiveEquation curves={editable} live={live} selectedId={selectedId} /> : activity === "navigate" ? null : activity === "create" ? (

@@ -2,8 +2,6 @@
 
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useCommands } from "@/lib/commands";
-import { isLive } from "@/lib/commands/center";
 import { describeStorageError } from "@/lib/persistence/repository";
 import { history, workspace } from "@/lib/store";
 import { showToast } from "@/lib/store/ui";
@@ -27,7 +25,6 @@ export function HistoryDialog({ notebookId, onClose }: { notebookId: string; onC
   const [loaded, setLoaded] = useState<Loaded>({});
   const [confirming, setConfirming] = useState<Commit | null>(null);
   const [busy, setBusy] = useState(false);
-  const commandRunning = useCommands((s) => s.entries.some(isLive));
   const router = useRouter();
   const { pageId } = useParams<{ pageId?: string }>();
 
@@ -116,7 +113,7 @@ export function HistoryDialog({ notebookId, onClose }: { notebookId: string; onC
               <ErrorBoundary fallback={() => <p className="text-danger">This version couldn’t be shown. Your notebook hasn’t been changed.</p>}>
                 <Version commit={selected ?? null} commits={list.commits} loaded={loaded} need={need}>
                   {selected && (
-                    <Button className="shrink-0" disabled={busy || commandRunning} title={commandRunning ? "Wait for the command to finish" : undefined} onClick={() => setConfirming(selected)}>
+                    <Button className="shrink-0" disabled={busy} onClick={() => setConfirming(selected)}>
                       Restore
                     </Button>
                   )}

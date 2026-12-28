@@ -188,9 +188,8 @@ test("a graph takes the full screen and comes back as it was", async ({ page }) 
     const { width, height } = page.viewportSize()!;
     await expect.poll(() => plot.boundingBox()).toEqual({ x: 0, y: 0, width, height });
     await expect.poll(async () => (await graph.locator(".graph-surface svg").boundingBox())!.height).toBe(height);
-    // Nothing underneath can be reached, and nothing asks for the camera.
+    // Nothing underneath can be reached.
     expect(await page.evaluate(() => document.querySelector("[data-testid=canvas] h1")!.closest("[inert]") !== null)).toBe(true);
-    await expect(page.getByRole("complementary", { name: "Hand Tracking" })).toHaveCount(0);
     await leave();
     await expect(page.locator("[data-stage], [inert]")).toHaveCount(0);
     await expect.poll(isFull).toBe(false);

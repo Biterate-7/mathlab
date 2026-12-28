@@ -1,10 +1,10 @@
-import type { MathRunner } from "@/lib/commands/executor";
 import { argsOf, headOf, RELATIONS } from "@/lib/math/mathjson";
 import type { Operation, OperationValue } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
 import { UnwritableError, writeLatex } from "@/lib/math/write-latex";
 import type { AngleUnit } from "@/lib/notebook/model";
 import type { Origin } from "@/lib/notebook/origin";
+import type { Calculate } from "@/lib/visualisation/worked";
 import { resolveTarget, type Entry, type Scene } from "./context";
 import { applyEdit, flatten, type Edit } from "./edits";
 import { CLEAR, variablesIn, type Reading } from "./grammar";
@@ -57,7 +57,7 @@ const fail = (message: string): never => {
 };
 
 export interface PlanContext {
-  math: MathRunner;
+  math: Calculate;
   scene: Scene;
   angleUnit: AngleUnit;
   /** The block the person has selected, whatever is in it. */
@@ -105,17 +105,17 @@ const write = (json: MathJson): string => {
   }
 };
 
-async function rawOf(latex: string, math: MathRunner): Promise<MathJson> {
+async function rawOf(latex: string, math: Calculate): Promise<MathJson> {
   const parsed = await math("read", { latex });
   return parsed.status === "parsed" ? parsed.json : fail(parsed.status === "issue" ? parsed.issue.message : "The expression is empty.");
 }
 /** Anything put on the page has to be readable by the engine, or at least well formed. */
-async function requireReadable(latex: string, math: MathRunner): Promise<void> {
+async function requireReadable(latex: string, math: Calculate): Promise<void> {
   const parsed = await math("read", { latex });
   if (parsed.status === "issue" && !["unsupported", "too-long", "unavailable"].includes(parsed.issue.code)) fail(parsed.issue.message);
 }
 
-async function operate(operation: Operation, math: MathRunner): Promise<OperationValue> {
+async function operate(operation: Operation, math: Calculate): Promise<OperationValue> {
   const result = await math("operate", operation);
   return result.status === "done" ? result.value : fail(result.issue.message);
 }
@@ -358,7 +358,7 @@ const SIDES: Record<SideOperation, string> = {
 };
 const FLIPPED: Record<string, string> = { Less: "Greater", Greater: "Less", LessEqual: "GreaterEqual", GreaterEqual: "LessEqual" };
 
-async function equationOf(s: Subject, math: MathRunner): Promise<{ head: string; left: MathJson; right: MathJson }> {
+async function equationOf(s: Subject, math: Calculate): Promise<{ head: string; left: MathJson; right: MathJson }> {
   const json = flatten(await rawOf(s.latex, math));
   const [left, right, more] = argsOf(json);
   if (!RELATIONS.has(headOf(json) ?? "") || right === undefined || more !== undefined) return fail(`$${s.latex}$ isn’t an equation with two sides.`);
@@ -366,7 +366,7 @@ async function equationOf(s: Subject, math: MathRunner): Promise<{ head: string;
 }
 
 /** The engine tidies equations. Inequalities it can't, so those are left as they come. */
-async function tidied(head: string, left: MathJson, right: MathJson, math: MathRunner): Promise<{ latex: string; origin: Omit<Origin, "fingerprint"> }> {
+async function tidied(head: string, left: MathJson, right: MathJson, math: Calculate): Promise<{ latex: string; origin: Omit<Origin, "fingerprint"> }> {
   const latex = write([head, left, right]);
   const how = "Done to both sides by MathLab.";
   if (head === "Equal") {

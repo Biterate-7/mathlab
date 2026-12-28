@@ -1,27 +1,20 @@
 import { Mesh as ThreeMesh, Quaternion, Vector3, BufferAttribute, BufferGeometry } from "three";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { handleAt, type Grip } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
-import { compile } from "@/lib/math/compile";
+import { handleAt, type Grip, type Spot } from "@/lib/editing/handles";
 import { parseExpression } from "@/lib/math/evaluate";
-import { latexOf } from "@/lib/math/formula";
-import type { MathJson } from "@/lib/math/types";
 import { figureDefinitions } from "@/lib/notebook/figure-definitions";
-import { figureSchema, type Camera, type Solid, type Vector } from "@/lib/notebook/figures";
-import { readPaths } from "@/lib/form/read";
-import { enlarged, spread } from "@/lib/shape/grow";
+import { figureSchema, type Camera, type Placement, type Solid, type Vector } from "@/lib/notebook/figures";
 import { placed, revolved, size, solidMesh, subtract, upright } from "@/lib/space/geometry";
 import { cornersOf } from "@/lib/space/normals";
-import { IN_PLACE, UNTURNED, about, axisOf, fromAngles, isInPlace, joined, placer, returner, toAngles, turnedBy, undone, type Lying, type Turn } from "@/lib/space/placement";
+import { IN_PLACE, UNTURNED, about, axisOf, fromAngles, isInPlace, joined, placer, returner, toAngles, turnedBy, undone, type Turn } from "@/lib/space/placement";
 import { Placing, centreOf, type Thing } from "@/lib/space/placing";
 import { Sight } from "@/lib/space/sight";
-import { revolutionScene, settled, solidScene } from "@/lib/space/space-scene";
-import { grownForm, stretchedPaths, stretchedRevolution, stretchedSurface } from "@/lib/visualisation/stretch";
+import { settled, solidScene } from "@/lib/space/space-scene";
 import { placementNote, turnWords, wholeRevolution, wholeSolid } from "@/lib/visualisation/whole";
 
 const L = String.raw;
-const parse = (latex: string): MathJson => {
+const parse = (latex: string) => {
   const result = parseExpression({ latex });
   if (result.status !== "parsed") throw new Error(`${latex}: ${JSON.stringify(result)}`);
   return result.json;
@@ -32,7 +25,7 @@ const near = (a: readonly number[], b: readonly number[], digits = 8) => a.forEa
 const PLACES: Vector[] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1.3, -2.1, 0.7]];
 
 describe("a turn", () => {
-  it("does what three.js does with the same four numbers, so that the hand and the picture agree", () => {
+  it("does what three.js does with the same four numbers, so that the pointer and the picture agree", () => {
     const [a, b] = [about([1, 2, -1], 70), about([0, 1, 3], -130)];
     const both = new Quaternion(...a).multiply(new Quaternion(...b));
     near(joined(a, b), both.toArray());
@@ -82,60 +75,60 @@ describe("a turn", () => {
     expect(turnWords(about(upright([0, 0, 1]), 30), axes)).toBe("30° about the z-axis");
   });
   it("places things and takes them back", () => {
-    const lying: Lying = { position: [1, -2, 3], turn: about([1, 1, 0], 50), scale: 1.4 };
+    const lying: Placement = { position: [1, -2, 3], turn: about([1, 1, 0], 50) };
     for (const p of PLACES) near(returner(lying)(placer(lying)(p)), p);
     // An object seen in its own coordinates is seen at the same spots.
     const within = sight.within(lying);
     for (const p of PLACES) {
-      const [own, world] = [within.spot(p), sight.spot(placer({ ...lying, scale: 1 })(p))];
+      const [own, world] = [within.spot(p), sight.spot(placer(lying)(p))];
       expect(own.left).toBeCloseTo(world.left, 6);
       expect(own.top).toBeCloseTo(world.top, 6);
     }
   });
 });
 
-// --------------------------------------------------------------- with hands
+// ----------------------------------------------------------- with the pointer
 
-let settles: [Lying, string][] = [];
+let settles: [Placement, string][] = [];
 beforeEach(() => { settles = []; });
 const solid = (patch: Partial<Solid> = {}): Solid => ({ ...figureDefinitions.solid.create(), ...patch });
 const BOX = solid({ shape: "cuboid", width: 3, length: 4, height: 2 });
 const thingOf = (figure: Solid = BOX): Thing => ({
-  placement: { position: figure.position, turn: fromAngles(figure.rotation) }, mesh: solidMesh(figure), grows: true, settle: (lying, label) => settles.push([lying, label]),
+  placement: { position: figure.position, turn: fromAngles(figure.rotation) }, mesh: solidMesh(figure), settle: (lying, label) => settles.push([lying, label]),
 });
 const offset = (spot: Spot, left: number, top: number): Spot => ({ left: spot.left + left, top: spot.top + top });
 const MIDDLE: Spot = { left: 640, top: 380 };
 const take = (placing: Placing, activity: "grab" | "rotate", thing: Thing, at: Spot): Grip => placing.handles(activity, thing, sight)[0]!.grab(at)!;
-const now = (placing: Placing): Lying => placing.store.getState().now!;
+const now = (placing: Placing): Placement => placing.store.getState().now!;
 /** Where a place of the object is seen. */
-const seen = (lying: Lying, own: Vector) => sight.spot(placer(lying)(own));
+const seen = (lying: Placement, own: Vector) => sight.spot(placer(lying)(own));
 
 describe("grabbing an object", () => {
   it("can be done anywhere on it, and not beside it", () => {
     const handles = new Placing().handles("grab", thingOf(), sight);
-    expect(handleAt(handles, MIDDLE, null)?.id).toBe("object");
-    expect(handleAt(handles, offset(MIDDLE, 60, 20), null)?.id).toBe("object");
-    expect(handleAt(handles, { left: 80, top: 80 }, null)).toBeNull();
+    expect(handleAt(handles, MIDDLE)?.id).toBe("object");
+    expect(handleAt(handles, offset(MIDDLE, 60, 20))?.id).toBe("object");
+    expect(handleAt(handles, { left: 80, top: 80 })).toBeNull();
   });
   it("doesn’t move it by itself", () => {
     const placing = new Placing();
     const at = offset(MIDDLE, 70, -20);
     const grip = take(placing, "grab", thingOf(), at);
     expect(placing.store.getState().now).toBeNull();
-    grip.move(at, { nearer: 0, twist: 0 });
+    grip.move(at);
     near(now(placing).position, [0, 0, 0], 9);
     grip.drop();
     expect(settles).toEqual([]);
     expect(placing.store.getState()).toEqual({ now: null, isHeld: false });
   });
-  it("keeps the very place that was taken hold of under the hand, near or far", () => {
+  it("keeps the very place that was taken hold of under the pointer, near or far", () => {
     const placing = new Placing();
     const thing = thingOf(solid({ ...BOX, position: [1, -1, 0.5], rotation: [20, -35, 60] }));
     const at = sight.spot(centreOf(thing));
     const place = returner(thing.placement)(sight.within(thing.placement).hit(thing.mesh, at) ? placer(thing.placement)(sight.within(thing.placement).hit(thing.mesh, at)!) : [0, 0, 0]);
     const grip = take(placing, "grab", thing, at);
     for (const [dx, dy, nearer] of [[5, 3, 0], [200, -140, 0.2], [-300, 90, -0.5], [10, 10, 0.4]] as const) {
-      grip.move(offset(at, dx, dy), { nearer, twist: 0 });
+      grip.move(offset(at, dx, dy), nearer);
       const spot = seen(now(placing), place);
       expect(spot.left).toBeCloseTo(at.left + dx, 5);
       expect(spot.top).toBeCloseTo(at.top + dy, 5);
@@ -145,12 +138,12 @@ describe("grabbing an object", () => {
   it("moves it along all three axes at once", () => {
     const placing = new Placing();
     const grip = take(placing, "grab", thingOf(), MIDDLE);
-    grip.move(offset(MIDDLE, 160, -120), { nearer: 0.3, twist: 0 });
+    grip.move(offset(MIDDLE, 160, -120), 0.3);
     now(placing).position.forEach((v) => expect(Math.abs(v)).toBeGreaterThan(0.2));
     // Nearer to the eye than it was.
     expect(sight.depthOf(now(placing).position)).toBeLessThan(sight.depthOf([0, 0, 0]) * 0.7);
-    grip.move(offset(MIDDLE, 0, 0), { nearer: -8, twist: 0 });
-    // However far the hand goes, it stays in sight.
+    grip.move(MIDDLE, -8);
+    // However far the wheel is turned, it stays in sight.
     expect(sight.depthOf(now(placing).position)).toBeLessThanOrEqual(CAMERA.distance * 12.5);
   });
   it("is left where it is seen, to half a pixel, and taken up again from there", () => {
@@ -196,49 +189,45 @@ describe("grabbing an object", () => {
 });
 
 describe("turning an object", () => {
-  const turnedFrom = (moves: readonly (readonly [number, number, number])[], thing = thingOf()) => {
+  const turnedFrom = (moves: readonly (readonly [number, number])[], thing = thingOf()) => {
     const placing = new Placing();
     const grip = take(placing, "rotate", thing, MIDDLE);
     let at = MIDDLE;
-    let twist = 0;
-    for (const [dx, dy, by] of moves) {
+    for (const [dx, dy] of moves) {
       at = offset(at, dx, dy);
-      twist += by;
-      grip.move(at, { nearer: 0, twist });
+      grip.move(at);
     }
     return { lying: now(placing), grip, placing };
   };
-  it("takes no aim", () => expect(handleAt(new Placing().handles("rotate", thingOf(), sight), { left: 20, top: 20 }, null)?.id).toBe("object"));
+  it("takes no aim", () => expect(handleAt(new Placing().handles("rotate", thingOf(), sight), { left: 20, top: 20 })?.id).toBe("object"));
   it.each([
-    ["sideways, about the line up the picture", [80, 0, 0], () => sight.up, 1],
-    ["up and down, about the line across it", [0, 80, 0], () => sight.right, 1],
-    ["with the wrist, about the line of sight", [0, 0, 40], () => sight.back, -1],
-  ] as const)("turns %s", (_, move, axisSeen, way) => {
+    ["sideways, about the line up the picture", [80, 0], () => sight.up],
+    ["up and down, about the line across it", [0, 80], () => sight.right],
+  ] as const)("turns %s", (_, move, axisSeen) => {
     const { axis, degrees } = axisOf(turnedFrom([move]).lying.turn);
-    near(axis, axisSeen().map((v) => v * way));
+    near(axis, axisSeen());
     expect(degrees).toBeGreaterThan(20);
     expect(degrees).toBeLessThan(60);
   });
-  it("follows the near side of the object, the way a hand on it would push it", () => {
-    const { lying } = turnedFrom([[30, 0, 0]]);
-    // The place nearest to the viewer moves to the right with the hand.
+  it("follows the near side of the object, the way a finger on it would push it", () => {
+    const { lying } = turnedFrom([[30, 0]]);
+    // The place nearest to the viewer moves to the right with the pointer.
     const front = sight.back.map((v) => v * 1.5) as Vector;
     expect(seen(lying, front).left).toBeGreaterThan(sight.spot(front).left + 3);
-    const over = turnedFrom([[0, 30, 0]]).lying;
+    const over = turnedFrom([[0, 30]]).lying;
     expect(seen(over, front).top).toBeGreaterThan(sight.spot(front).top + 3);
   });
-  it("can go all the way round, and on, about any axis", () => {
-    for (const step of [[7, 0, 0], [0, 7, 0], [5, -5, 0], [0, 0, 5], [4, 3, 2]] as const) {
+  it("can go all the way round, and on, whichever way", () => {
+    for (const step of [[7, 0], [0, 7], [5, -5], [4, 3]] as const) {
       const placing = new Placing();
       const grip = take(placing, "rotate", thingOf(), MIDDLE);
       let before: Turn = UNTURNED;
-      let [at, twist, whole] = [MIDDLE, 0, 0];
+      let [at, whole] = [MIDDLE, 0];
       let least = Infinity;
       let most = 0;
       for (let i = 0; i < 400; i += 1) {
         at = offset(at, step[0], step[1]);
-        twist += step[2];
-        grip.move(at, { nearer: 0, twist });
+        grip.move(at);
         const by = axisOf(joined(now(placing).turn, undone(before))).degrees;
         [least, most, whole] = [Math.min(least, by), Math.max(most, by), whole + by];
         before = now(placing).turn;
@@ -250,161 +239,32 @@ describe("turning an object", () => {
   });
   it("turns about its own middle, wherever it is", () => {
     const thing = thingOf(solid({ ...BOX, position: [3, -2, 1] }));
-    const { lying } = turnedFrom([[90, 40, 25]], thing);
+    const { lying } = turnedFrom([[90, 40]], thing);
     near(centreOf(thing, lying), [3, -2, 1]);
     // A solid of revolution has its middle away from its origin.
     const mesh = revolved((x) => Math.sqrt(x), 0, 4, "x", 360);
     const other: Thing = { ...thingOf(), placement: IN_PLACE, mesh };
-    near(centreOf(other, turnedFrom([[90, 40, 25]], other).lying), centreOf(other));
+    near(centreOf(other, turnedFrom([[90, 40]], other).lying), centreOf(other));
   });
   it("saves the turn it shows", () => {
-    const { lying, grip } = turnedFrom([[90, 40, 25], [-20, 70, 10]]);
+    const { lying, grip } = turnedFrom([[90, 40], [-20, 70]]);
     grip.drop();
     const [left, label] = settles[0]!;
     expect(label).toBe("Object turned");
     near(left.turn, lying.turn, 6);
     // Solids keep angles, to a tenth of a degree.
-    const saved = { ...BOX, ...wholeSolid(BOX, left) };
+    const saved = { ...BOX, ...wholeSolid(left) };
     for (const p of PLACES) expect(size(subtract(turnedBy(fromAngles(saved.rotation), p), turnedBy(lying.turn, p)))).toBeLessThan(0.01);
   });
 });
 
-describe("both hands on an object", () => {
-  const HANDS: [Spot, Spot] = [{ left: 520, top: 400 }, { left: 760, top: 360 }];
-  const pulled = (pull: { factor: number; dx: number; dy: number; twist: number }, thing = thingOf()) => {
-    const placing = new Placing();
-    const grip = placing.gather(thing, sight, HANDS);
-    grip.stretch!(pull);
-    return { lying: now(placing), grip, placing };
-  };
-  it("changes nothing until they move", () => {
-    const { lying, grip } = pulled({ factor: 1, dx: 0, dy: 0, twist: 0 });
-    near(lying.position, [0, 0, 0]);
-    grip.drop();
-    expect(settles).toEqual([]);
-  });
-  it("keeps what is under each hand there while it grows, turns and moves", () => {
-    const thing = thingOf(solid({ ...BOX, position: [0.4, -0.3, 0.2], rotation: [10, 40, -20] }));
-    // Places level with the middle of the object, one under each hand.
-    const depth = sight.depthOf(centreOf(thing));
-    const under = HANDS.map((hand) => returner(thing.placement)(sight.atDepth(hand, depth)));
-    const pull = { factor: 1.6, dx: 45, dy: -30, twist: 25 };
-    const { lying } = pulled(pull, thing);
-    const middle = { left: 640, top: 380 };
-    const radians = (pull.twist * Math.PI) / 180;
-    HANDS.forEach((hand, i) => {
-      const [x, y] = [hand.left - middle.left, hand.top - middle.top];
-      const to = { left: middle.left + pull.dx + pull.factor * (x * Math.cos(radians) - y * Math.sin(radians)), top: middle.top + pull.dy + pull.factor * (x * Math.sin(radians) + y * Math.cos(radians)) };
-      const spot = seen(lying, under[i]!);
-      expect(spot.left).toBeCloseTo(to.left, 4);
-      expect(spot.top).toBeCloseTo(to.top, 4);
-    });
-  });
-  it("makes the solid itself larger, with the numbers to say so", () => {
-    pulled({ factor: 1.5, dx: 0, dy: 0, twist: 0 }).grip.drop();
-    const [lying] = settles[0]!;
-    expect(lying.scale).toBe(1.5);
-    expect(wholeSolid(BOX, lying)).toMatchObject({ width: 4.5, length: 6, height: 3 });
-    // The new solid looks just as the old one did between the hands.
-    const [grown, held] = [settled(solidScene({ ...BOX, ...wholeSolid(BOX, lying) })), settled(solidScene(BOX), lying)];
-    grown.whole.points.forEach((p, i) => near(p, placer(lying)(held.whole.points[i]!), 2));
-  });
-  it("leaves the size of what can’t be written any larger", () => {
-    const { lying } = pulled({ factor: 2, dx: 10, dy: 0, twist: 0 }, { ...thingOf(), grows: false });
-    expect(lying.scale).toBe(1);
-    expect(size(lying.position)).toBeGreaterThan(0);
-  });
-  it("can’t be made so small or so large that it is lost", () => {
-    expect(pulled({ factor: 1e-9, dx: 0, dy: 0, twist: 0 }).lying.scale).toBeGreaterThan(0.01);
-    expect(pulled({ factor: 1e9, dx: 0, dy: 0, twist: 0 }).lying.scale).toBeLessThan(100);
-  });
-});
-
-// ------------------------------------------------- the mathematics that follows
-
-describe("a curve made larger", () => {
-  const CURVES = [L`x^2`, L`\sqrt{x}`, L`\sin\left(x\right)`, L`2\sin\left(3x\right)+1`, L`\left(x-2\right)^2+1`, L`x^3-3x`, L`e^{-x}`, L`\frac{1}{x+1}`, L`x\sin\left(x\right)`, L`\sqrt{4-x^2}`, L`3`, L`\left|x-1\right|`];
-  it.each(CURVES)("is k·f(x ÷ k): %s", (latex) => {
-    const json = parse(latex);
-    const f = compile(json, ["x"]);
-    for (const k of [0.4, 1.7, 3]) {
-      const next = enlarged(json, "x", k, k, 9);
-      // What is written is what is meant.
-      const g = compile(parse(latexOf(next)), ["x"]);
-      for (const x of [0.1, 0.7, 1.4, 1.9]) expect(g(k * x)).toBeCloseTo(k * f(x), 5);
-    }
-  });
-  it("stays as short as it was, however often it is done", () => {
-    let json = parse(L`2\left(x-1\right)^2+3`);
-    for (const k of [1.3, 0.8, 1.7, 0.6, 1.2]) json = enlarged(json, "x", k);
-    expect(latexOf(json).length).toBeLessThan(40);
-    expect(latexOf(enlarged(parse("x^2"), "x", 2))).toBe("0.5x^{2}");
-    expect(latexOf(enlarged(parse(L`\sin\left(x\right)`), "x", 2))).toBe(L`2\sin\left(0.5x\right)`);
-  });
-  it("moves the ends of its pieces with it", () => {
-    const pieces: MathJson = ["Which", ["LessEqual", 0, "x", 2], ["Power", "x", 2], ["LessEqual", 2, "x", 3], 4];
-    const f = compile(enlarged(pieces, "x", 2), ["x"]);
-    expect([f(2), f(4), f(6)]).toEqual([2, 8, 8]);
-    expect(f(6.2)).toBeNaN();
-  });
-  it("spreads the terms of a path about a place", () => {
-    const part = parse(L`3+2\cos\left(t\right)-0.5\sin\left(2t\right)`);
-    const [f, g] = [compile(part, ["t"]), compile(spread(part, 1.5, (1 - 1.5) * 3), ["t"])];
-    for (const t of [0, 0.4, 2, 5]) expect(g(t)).toBeCloseTo(3 + 1.5 * (f(t) - 3), 8);
-  });
-});
-
-describe("a figure drawn out", () => {
-  const revolution = { ...figureDefinitions.revolution.create(), expression: L`\sqrt{4-x^2}`, from: "-2", to: "2" };
-  const region = { json: parse(revolution.expression), variable: "x", low: -2, high: 2 };
-  it("still has a value at both of its limits", () => {
-    for (let k = 0.31; k < 3; k += 0.137) {
-      const { region: next, patch } = stretchedRevolution(revolution, region, k, k);
-      const g = compile(parse(patch.expression!), ["x"]);
-      expect(Number.isFinite(g(next.low)) && Number.isFinite(g(next.high))).toBe(true);
-      expect(next.high).toBeCloseTo(2 * k, 2);
-      expect(g(0)).toBeCloseTo(2 * k, 2);
-    }
-  });
-  it("is the solid the hands were holding", () => {
-    const lying: Lying = { position: [1, 0, 2], turn: about([0, 0, 1], 30), scale: 1.25 };
-    const { patch, region: next } = wholeRevolution(revolution, region, lying);
-    expect(patch.placement).toEqual({ position: [1, 0, 2], turn: lying.turn });
-    const [held, made] = [settled(revolutionScene(revolution, region), lying), settled(revolutionScene({ ...revolution, ...patch }, next))];
-    const reach = (points: Vector[]) => [0, 1, 2].flatMap((i) => [Math.min(...points.map((p) => p[i]!)), Math.max(...points.map((p) => p[i]!))]);
-    near(reach(made.bodies[0]!.mesh.points), reach(held.bodies[0]!.mesh.points), 1);
-  });
-  it("draws a surface out each way by itself", () => {
-    const figure = { ...figureDefinitions.surface.create(), expression: L`x^2-y`, xRange: [-1, 1] as [number, number], yRange: [-2, 2] as [number, number], slice: { axis: "x" as const, at: 0.5 } };
-    for (const latex of [L`x^2-y`, L`\sin\left(x\right)\cos\left(y\right)+2`, L`2x+3y-1`, L`x^2+y^2+2e^{-\frac{\left(x-1\right)^2+y^2}{0.25}}`]) {
-      const json = parse(latex);
-      const f = compile(json, ["x", "y"]);
-      const change = stretchedSurface({ ...figure, expression: latex }, { json, stretch: 1 }, [2, 0.5], 3);
-      const g = compile(parse(change.patch.expression!), ["x", "y"]);
-      for (const [x, y] of [[0.3, 1.1], [-0.8, -1.4], [0.9, 0.2]] as const) expect(Math.abs(g(2 * x, 0.5 * y) - 3 * f(x, y))).toBeLessThan(0.02);
-      expect(change.patch).toMatchObject({ xRange: [-2, 2], yRange: [-1, 1], slice: { axis: "x", at: 1 } });
-    }
-  });
-  it("draws out paths about a place that stays, and the whole of a shape about its origin", () => {
-    const read = readPaths({ latex: [L`\left(t,t^2\right),-1\le t\le 2`, L`\left(2+\cos\left(t\right),\sin\left(t\right)\right),0\le t\le 2\pi`] });
-    if (read.status !== "done") throw new Error("unread");
-    const at = (path: (typeof read.value)[number], t: number) => path.parts.map((part) => compile(part, [path.parameter])(t));
-    const [curve, circle] = read.value as [(typeof read.value)[number], (typeof read.value)[number]];
-    const [wide, moved] = [stretchedPaths([curve], [2, 1, 1])[0]!, stretchedPaths([circle], [2, 3, 1], [2, 0, 0])[0]!];
-    expect([wide.from, wide.to]).toEqual([-2, 4]);
-    near(at(wide, 3), [3, 2.25], 3);
-    near(at(moved, 0), [4, 0]);
-    near(at(moved, Math.PI / 2), [2, 3]);
-    const tube = figureDefinitions.form.create();
-    const path = readPaths({ latex: tube.paths });
-    if (path.status !== "done") throw new Error("unread");
-    const grown = grownForm(tube, path.value, 1.5);
-    expect(grown.patch.radius).toBe(0.3);
-    near(at(grown.paths[0]!, 1), at(path.value[0]!, 1).map((v) => v * 1.5), 6);
-  });
-});
-
 describe("where an object lies", () => {
+  it("is all that moving it changes of a figure, and nothing once it is back", () => {
+    const region = { json: parse(L`\sqrt{x}`), variable: "x", low: 0, high: 4 };
+    const lying: Placement = { position: [1, 0, 2], turn: about([0, 0, 1], 30) };
+    expect(wholeRevolution(region, lying)).toEqual({ patch: { placement: lying }, region });
+    expect(wholeRevolution(region, IN_PLACE)).toEqual({ patch: { placement: null }, region });
+  });
   it("is kept with the figure, and anything that isn’t a turn is left out", () => {
     const figure = figureDefinitions.surface.create();
     const placement = { position: [1, 2, 3] as Vector, turn: about([1, 2, 3], 40) };

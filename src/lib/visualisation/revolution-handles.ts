@@ -1,9 +1,8 @@
 import { formatCoordinate } from "@/lib/graph/viewport";
-import type { Grip, Handle } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
+import type { Grip, Handle, Spot } from "@/lib/editing/handles";
 import type { FunctionValue } from "@/lib/math/area";
 import { compile } from "@/lib/math/compile";
-import { latexOf, significant } from "@/lib/math/formula";
+import { latexOf } from "@/lib/math/formula";
 import { integrate, isBounded } from "@/lib/math/integrate";
 import type { MathJson } from "@/lib/math/types";
 import type { Revolution, Vector } from "@/lib/notebook/figures";
@@ -13,9 +12,8 @@ import { INSIDE } from "@/lib/space/hull";
 import type { Sight } from "@/lib/space/sight";
 import type { Hold } from "./change";
 import { functionIn, heightened, profileOf, writtenAs } from "./profile";
-import { pulledFrom, pulledRound, type Hands } from "./pull";
+import { pulledFrom } from "./pull";
 import { PALETTE, label as short } from "./scene";
-import { stretchedRevolution } from "./stretch";
 
 /** The region that is turned, as numbers. */
 export type Turned = Pick<FunctionValue, "json" | "variable"> & { low: number; high: number };
@@ -157,21 +155,6 @@ export function revolutionHandles(figure: Revolution, region: Turned, sight: Sig
     });
   }
   return handles;
-}
-
-/** Both hands draw the solid out: along the axis it is turned about, or away from that, or both. */
-export function gatherRevolution(figure: Revolution, region: Turned, sight: Sight, hands: Hands, hold: Hold<RevolutionChange>): Grip {
-  const f = compile(region.json, [region.variable]);
-  const x = (region.low + region.high) / 2;
-  const middle = figure.axis === "x" ? upright([x, 0, 0]) : upright([0, (Number.isFinite(f(x)) ? f(x) : 0) / 2, 0]);
-  const way = pulledRound(sight, hands, middle, figure.axis === "x" ? ACROSS : UP);
-  // Turned about the x-axis, the length of the solid runs along x. Turned about the y-axis, its radius does.
-  const [isAcross, isUp] = way === null ? [true, true] : (way === "along") === (figure.axis === "x") ? [true, false] : [false, true];
-  return hold(way === null ? "Size changed" : way === "along" ? "Length changed" : "Radius changed", () => null, ({ factor }) => {
-    const by = significant(factor, 3);
-    const next = stretchedRevolution(figure, region, isAcross ? by : 1, isUp ? by : 1);
-    return isWhole(next.region) ? next : null;
-  });
 }
 
 /** A ring round the solid, just outside it, that is pulled round to turn the region. */

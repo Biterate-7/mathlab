@@ -26,7 +26,7 @@ export function useFigure(block: BlockOf<"visualisation">): Omit<FigureViewProps
   const { figure } = block.content;
   const moment = usePlayback((s) => s[id]);
   const live = useMemo(() => (moment === undefined ? figure : atMoment(figure, moment)), [figure, moment]);
-  // Any change made while playing, by hand, by a command or in another tab, wins over the animation.
+  // Any change made while playing, by hand or in another tab, wins over the animation.
   useEffect(() => stopIfChanged(id, figure), [id, figure]);
   useEffect(() => () => void player.stop(id), [id]);
   const update = useCallback(
@@ -63,7 +63,7 @@ export function useChange<T, K extends FigureKind>(blockId: string, patchOf: (ch
   return { change, ...state };
 }
 
-/** Moves and turns a figure as a whole. `drawn` is what is on screen, which is new once what a hand did has been taken in. */
+/** Moves and turns a figure as a whole. `drawn` is what is on screen, which is new once what was done to it has been taken in. */
 export function usePlacing(blockId: string, drawn: unknown): Placing {
   const [placing] = useState(() => new Placing(() => void pauseFigure(blockId)));
   useEffect(() => placing.settled(), [placing, drawn]);

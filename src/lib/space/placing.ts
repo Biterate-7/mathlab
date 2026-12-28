@@ -1,11 +1,9 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Grip, Handle, Pull, Wrist } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
-import { significant } from "@/lib/math/formula";
+import type { Grip, Handle, Spot } from "@/lib/editing/handles";
 import type { Placement, Vector } from "@/lib/notebook/figures";
 import { add, scaled, size, subtract, type Mesh } from "./geometry";
 import { INSIDE, hull } from "./hull";
-import { about, isSame, joined, placer, turnedBy, type Lying } from "./placement";
+import { about, isSame, joined, placer, turnedBy } from "./placement";
 import type { Sight } from "./sight";
 import { snapless } from "./steps";
 
@@ -15,35 +13,31 @@ export interface Thing {
   placement: Placement;
   /** What it looks like, in its own coordinates. */
   mesh: Mesh;
-  /** Whether both hands can make it larger. Its equation has to be able to say so. */
-  grows: boolean;
   /** Takes in where it has been left, and saves it. */
-  settle(lying: Lying, label: string): void;
+  settle(lying: Placement, label: string): void;
 }
 interface PlacingState {
-  /** Where the object is while a hand has it, and until that has been saved. */
-  now: Lying | null;
+  /** Where the object is while it is held, and until that has been saved. */
+  now: Placement | null;
   isHeld: boolean;
 }
 
-/** An object comes nearer by more than the hand does, because an arm is short. */
+/** How much nearer an object comes for each step of the wheel. */
 const DEPTH = 1.7;
 /** It can be brought this close to the eye, and taken this far from it, beside how far off the middle of the scene is. */
 const DEPTHS = { least: 0.12, most: 12 };
-const GROWTH = { least: 0.05, most: 20 };
 /** Further out than this a figure can’t say where it is. */
 const FURTHEST = 1000;
-/** Pixels across which a pinch turns an object by one radian. Smaller things turn with the hand on them, and larger ones a little faster than that, or an arm would not reach. */
+/** Pixels across which a drag turns an object by one radian. Smaller things turn with the pointer on them, and larger ones a little faster than that. */
 const BALL = { least: 90, most: 150 };
-/** Pixels from an object at which a hand still means it. */
+/** Pixels from an object at which it is still what is meant. */
 const NEAR = 16;
-const AT_REST: Wrist = { nearer: 0, twist: 0 };
 
 /**
- * Moves and turns an object as a whole, with a hand, with both, or with a mouse.
- * What a hand has hold of stays under it. Nothing the object is made of changes
- * meanwhile, so all of this can be shown by moving the finished picture of it,
- * and nothing is saved until it is let go.
+ * Moves and turns an object as a whole. What was taken hold of stays under the
+ * pointer. Nothing the object is made of changes meanwhile, so all of this can be
+ * shown by moving the finished picture of it, and nothing is saved until it is
+ * let go.
  */
 export class Placing {
   readonly store: StoreApi<PlacingState> = createStore<PlacingState>(() => ({ now: null, isHeld: false }));
@@ -65,9 +59,9 @@ export class Placing {
     const from = touched(thing, sight, at);
     const depth = sight.depthOf(from);
     const { least, most } = DEPTHS;
-    return this.held(thing, sight, "Object moved", (to, { nearer }) => {
+    return this.held(thing, sight, "Object moved", (to, nearer) => {
       const far = Math.min(sight.camera.distance * most, Math.max(sight.camera.distance * least, depth * Math.exp(-DEPTH * nearer)));
-      return { ...thing.placement, position: add(thing.placement.position, subtract(sight.atDepth(to, far), from)), scale: 1 };
+      return { ...thing.placement, position: add(thing.placement.position, subtract(sight.atDepth(to, far), from)) };
     });
   }
 
@@ -75,50 +69,31 @@ export class Placing {
     const middle = middleOf(thing);
     const centre = placer(thing.placement)(middle);
     const across = Math.min(BALL.most, Math.max(BALL.least, reachOf(thing.mesh) / sight.unitAt(centre)));
-    let [last, twisted, turn] = [at, 0, thing.placement.turn];
-    return this.held(thing, sight, "Object turned", (to, { twist }) => {
-      // Rolled under the hand like a ball, a little at a time, so that it turns the way the hand goes whichever way it lies by now.
+    let [last, turn] = [at, thing.placement.turn];
+    return this.held(thing, sight, "Object turned", (to) => {
+      // Rolled under the pointer like a ball, a little at a time, so that it turns the way the pointer goes whichever way it lies by now.
       const [dx, dy] = [to.left - last.left, to.top - last.top];
       const far = Math.hypot(dx, dy);
       if (far > 0) turn = joined(about(add(scaled(sight.up, dx), scaled(sight.right, dy)), (far / across) * (180 / Math.PI)), turn);
-      if (twist !== twisted) turn = joined(about(sight.back, twisted - twist), turn);
-      [last, twisted] = [to, twist];
-      return { turn, position: subtract(centre, turnedBy(turn, middle)), scale: 1 };
+      last = to;
+      return { turn, position: subtract(centre, turnedBy(turn, middle)) };
     });
   }
 
-  /** Both hands hold it: it grows as they part, turns as the line between them does, and goes where they go. */
-  gather(thing: Thing, sight: Sight, [a, b]: [Spot, Spot]): Grip {
-    const centre = placer(thing.placement)(middleOf(thing));
-    const depth = sight.depthOf(centre);
-    const between: Spot = { left: (a.left + b.left) / 2, top: (a.top + b.top) / 2 };
-    const from = sight.atDepth(between, depth);
-    const next = ({ factor, dx, dy, twist }: Pull): Lying => {
-      const scale = thing.grows ? Math.min(GROWTH.most, Math.max(GROWTH.least, factor)) : 1;
-      const turn = about(sight.back, -twist);
-      const to = sight.atDepth({ left: between.left + dx, top: between.top + dy }, depth);
-      return { scale, turn: joined(turn, thing.placement.turn), position: add(to, scaled(turnedBy(turn, subtract(thing.placement.position, from)), scale)) };
-    };
-    return this.held(thing, sight, "Object moved with both hands", () => null, next);
-  }
-
-  private held(thing: Thing, sight: Sight, label: string, next: (to: Spot, wrist: Wrist) => Lying | null, stretch?: (pull: Pull) => Lying): Grip {
-    const start: Lying = { ...thing.placement, scale: 1 };
-    let now: Lying | null = null;
-    const become = (lying: Lying | null) => {
-      if (!lying) return;
-      if (!now) this.begin();
-      now = { ...lying, position: lying.position.map((v) => Math.min(FURTHEST, Math.max(-FURTHEST, v))) as Vector };
-      this.store.setState({ now, isHeld: true });
-    };
+  private held(thing: Thing, sight: Sight, label: string, next: (to: Spot, nearer: number) => Placement): Grip {
+    let now: Placement | null = null;
     return {
-      move: (to, wrist = AT_REST) => become(next(to, wrist)),
-      ...(stretch ? { stretch: (pull: Pull) => become(stretch(pull)) } : {}),
+      move: (to, nearer = 0) => {
+        const { position, turn } = next(to, nearer);
+        if (!now) this.begin();
+        now = { turn, position: position.map((v) => Math.min(FURTHEST, Math.max(-FURTHEST, v))) as Vector };
+        this.store.setState({ now, isHeld: true });
+      },
       drop: () => {
         if (!now) return;
         const left = rounded(now, sight, thing);
         now = null;
-        if (isSame(left, start)) return this.store.setState({ now: null, isHeld: false });
+        if (isSame(left, thing.placement)) return this.store.setState({ now: null, isHeld: false });
         this.store.setState({ now: left, isHeld: false });
         thing.settle(left, label);
       },
@@ -133,9 +108,9 @@ export class Placing {
 }
 
 /** Saved with no more digits than anyone could see, which moves it by less than half a pixel. */
-function rounded({ position, turn, scale }: Lying, sight: Sight, thing: Thing): Lying {
-  const step = sight.unitAt(placer({ position, turn, scale })(middleOf(thing))) * 0.5;
-  return { position: position.map((v) => snapless(v, step)) as Vector, turn: turn.map((v) => Number(v.toFixed(7))) as Lying["turn"], scale: significant(scale, 3) };
+function rounded(lying: Placement, sight: Sight, thing: Thing): Placement {
+  const step = sight.unitAt(placer(lying)(middleOf(thing))) * 0.5;
+  return { position: lying.position.map((v) => snapless(v, step)) as Vector, turn: lying.turn.map((v) => Number(v.toFixed(7))) as Placement["turn"] };
 }
 
 /** The place of an object that is seen at a spot, or, just beside it, the place there that is as deep as its middle. */
@@ -179,4 +154,4 @@ const WAYS: Vector[] = Array.from({ length: 96 }, (_, i) => {
 const extremes = (mesh: Mesh): Vector[] => shapeOf(mesh).corners;
 const middleOf = ({ mesh }: Thing): Vector => shapeOf(mesh).middle;
 const reachOf = (mesh: Mesh): number => shapeOf(mesh).reach;
-export const centreOf = (thing: Thing, lying: Placement & { scale?: number } = thing.placement): Vector => placer(lying)(middleOf(thing));
+export const centreOf = (thing: Thing, lying: Placement = thing.placement): Vector => placer(lying)(middleOf(thing));

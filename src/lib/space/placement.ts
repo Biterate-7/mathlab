@@ -8,10 +8,6 @@ import { add, cross, dot, scaled, size, unit } from "./geometry";
  * Angles about x, y and z are only worked out to be shown and saved.
  */
 export type Turn = Placement["turn"];
-/** While both hands hold an object it may also be larger than it was. */
-export interface Lying extends Placement {
-  scale: number;
-}
 
 export const UNTURNED: Turn = [0, 0, 0, 1];
 export const IN_PLACE: Placement = { position: [0, 0, 0], turn: UNTURNED };
@@ -60,15 +56,15 @@ export function axisOf([x, y, z, w]: Turn): { axis: Vector; degrees: number } {
 }
 
 /** From an object’s own coordinates to the scene’s. */
-export const placer = ({ position, turn, scale = 1 }: Placement & { scale?: number }) => (p: Vector): Vector => add(turnedBy(turn, scale === 1 ? p : scaled(p, scale)), position);
+export const placer = ({ position, turn }: Placement) => (p: Vector): Vector => add(turnedBy(turn, p), position);
 /** And back. */
-export const returner = ({ position, turn, scale = 1 }: Placement & { scale?: number }) => {
+export const returner = ({ position, turn }: Placement) => {
   const back = undone(turn);
-  return (p: Vector): Vector => scaled(turnedBy(back, [p[0] - position[0], p[1] - position[1], p[2] - position[2]]), 1 / scale);
+  return (p: Vector): Vector => turnedBy(back, [p[0] - position[0], p[1] - position[1], p[2] - position[2]]);
 };
 
 export const isInPlace = (placement: Placement | null | undefined): boolean =>
   !placement || (size(placement.position) === 0 && Math.abs(placement.turn[3]) > 1 - 1e-12);
 /** Whether two are the same, give or take what nobody could see. */
-export const isSame = (a: Lying, b: Lying): boolean => a.scale === b.scale && a.position.every((v, i) => v === b.position[i]) && Math.abs(dot4(a.turn, b.turn)) > 1 - 1e-12;
+export const isSame = (a: Placement, b: Placement): boolean => a.position.every((v, i) => v === b.position[i]) && Math.abs(dot4(a.turn, b.turn)) > 1 - 1e-12;
 const dot4 = (a: Turn, b: Turn) => dot([a[0], a[1], a[2]], [b[0], b[1], b[2]]) + a[3] * b[3];

@@ -1,14 +1,13 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { SketchPad } from "@/lib/hands/handles";
-import type { Spot } from "@/lib/hands/types";
+import type { Spot } from "@/lib/editing/handles";
 import type { DrawingResult } from "./propose";
 import type { Candidate, Drawing, Manner } from "./reconstruct";
 import type { Dot } from "./stroke";
 
 /** Where a drawing is on screen, and what that is in the mathematics. */
 export interface Paper {
-  /** The place at a spot, or null if there is none there. `nearer` is how much nearer the hand has come since the line was begun, as the logarithm of how much larger it looks. For a mouse it is 0. */
-  place(at: Spot, nearer: number): Dot | null;
+  /** The place at a spot, or null if there is none there. */
+  place(at: Spot): Dot | null;
   /** Graph units to a pixel along each axis. */
   unit(): number[];
 }
@@ -39,9 +38,6 @@ export interface QuickKeep {
   takeBack(): void;
 }
 
-/** A hand held at one distance still seems to change its size by about this share. */
-const STILL = 0.05;
-
 interface Mark {
   dot: Dot;
   time: number;
@@ -49,24 +45,23 @@ interface Mark {
 }
 /** Pixels. Less than this isn’t a movement, and would only make a corner out of a tremble. */
 const LEAST_STEP = 0.75;
-/** A finger lost from sight for a moment and found again close by is still drawing the same line. */
+/** A pointer lifted for a moment and put down again close by is still drawing the same line. */
 const RESUMES = { ms: 400, pixels: 40 };
 const between = (a: Spot, b: Spot) => Math.hypot(a.left - b.left, a.top - b.top);
 
 /**
  * Paper to draw on. It gathers what a finger or a mouse draws, has it read, and
  * holds what it was read as until the person has decided. With a `QuickKeep`,
- * what is drawn goes on the graph as soon as the finger has been lifted for a
+ * what is drawn goes on the graph as soon as the pointer has been lifted for a
  * moment, and is decided on afterwards, if at all.
  */
-export class Pad implements SketchPad {
+export class Pad {
   readonly store: StoreApi<PadState> = createStore(() => EMPTY);
   private paper: Paper | null = null;
   private marks: Mark[][] = [];
   /** What the curves shown were read from. */
   private source: Mark[][] = [];
   private isDown = false;
-  private near = { first: 0, now: 0 };
   private asked = 0;
   private thrownAway = 0;
   private soon: ReturnType<typeof setTimeout> | undefined;
@@ -94,7 +89,7 @@ export class Pad implements SketchPad {
   }
   private say = () => this.listeners.forEach((listener) => listener());
 
-  /** Whether a drawing is read as soon as the finger has been lifted. */
+  /** Whether a drawing is read as soon as the pointer has been lifted. */
   get isQuick(): boolean {
     return this.goesStraightOn && !this.store.getState().isReverted;
   }
@@ -108,19 +103,14 @@ export class Pad implements SketchPad {
     // While it is being read nothing more can be drawn, or asked for twice. Quick drawings don’t wait for one another.
     return phase === "working" ? (this.goesStraightOn ? "none" : "waiting") : phase;
   }
-  /** Whether a line is being drawn at this moment. */
-  get isDrawing(): boolean {
-    return this.isDown;
-  }
   get strokes(): Dot[][] {
     return dotsOf(this.store.getState().phase === "working" ? [...this.source, ...this.marks] : this.marks);
   }
 
-  ink(at: Spot, time: number, reach = 0): void {
+  ink(at: Spot, time: number): void {
     if (this.state === "waiting") return;
     clearTimeout(this.soon);
-    if (!this.isDown) this.near = { first: reach, now: 0 };
-    const dot = this.paper?.place(at, this.nearer(reach));
+    const dot = this.paper?.place(at);
     if (!dot || !dot.every(Number.isFinite)) return;
     if (!this.isDown) {
       const last = this.marks.at(-1)?.at(-1);
@@ -135,18 +125,11 @@ export class Pad implements SketchPad {
     this.say();
   }
 
-  /** How large a hand looks trembles far more than where it is, so it is smoothed heavily and small changes count for nothing. */
-  private nearer(reach: number): number {
-    if (!(reach > 0) || !(this.near.first > 0)) return 0;
-    this.near.now += (Math.log(reach / this.near.first) - this.near.now) * 0.12;
-    return Math.sign(this.near.now) * Math.max(0, Math.abs(this.near.now) - STILL);
-  }
-
-  lift(from = Infinity): void {
+  /** The pointer has been lifted. A line of one dot is nothing. */
+  lift(): void {
     if (!this.isDown) return;
     this.isDown = false;
-    const kept = this.marks.at(-1)!.filter((mark) => mark.time <= from);
-    this.marks.splice(-1, 1, ...(kept.length > 1 ? [kept] : []));
+    if (this.marks.at(-1)!.length < 2) this.marks.pop();
     if (this.marks.length === 0) this.store.setState(EMPTY);
     else if (this.isQuick) this.soon = setTimeout(() => void this.readIt(), RESUMES.ms);
     this.say();

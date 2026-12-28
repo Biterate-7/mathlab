@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { fetchServiceStatus } from "@/lib/commands";
-import type { ServiceStatus } from "@/lib/commands/protocol";
+import type { ReactNode } from "react";
 import type { AngleUnit } from "@/lib/notebook/model";
 import { useWorkspace, workspace } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -33,13 +31,6 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
           />
         </Row>
       </div>
-      <h3 className="mt-6 font-semibold">Claude</h3>
-      <CommandService />
-      <p className="mt-2 text-muted">
-        MathLab reads mathematics and instructions in this browser and works them out here. Something you type that it can’t do
-        itself is sent to Claude, a service run by Anthropic, with the contents of the open page, the titles of the notebook’s
-        other pages and a short summary of recent requests. Another page is sent only if Claude needs to read it.
-      </p>
       <h3 className="mt-6 font-semibold">Keyboard</h3>
       <dl className="mt-2 space-y-1.5">
         {shortcuts.map(({ keys, does }) => (
@@ -55,22 +46,6 @@ export function SettingsDialog({ onClose }: { onClose(): void }) {
       </div>
     </Dialog>
   );
-}
-
-/** Asks the server only when Settings is open. */
-function CommandService() {
-  const [status, setStatus] = useState<ServiceStatus | null | "checking">("checking");
-  useEffect(() => {
-    let isOpen = true;
-    void fetchServiceStatus().then((s) => isOpen && setStatus(s));
-    return () => {
-      isOpen = false;
-    };
-  }, []);
-  if (status === "checking") return <p className="mt-2 text-muted">Checking the connection to Claude…</p>;
-  if (status === null) return <p className="mt-2 text-danger">MathLab’s server couldn’t be reached.</p>;
-  if (status.status === "ready") return <p className="mt-2">Connected to {status.model}.</p>;
-  return <p className="mt-2 text-danger">{status.message}</p>;
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {

@@ -18,7 +18,7 @@ import { operations } from "@/lib/math/dispatch";
 import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import { formScene } from "@/lib/space/form-scene";
 import { workOut, type Calculate } from "@/lib/visualisation/worked";
-import { UNIT, drawn, graphOf } from "../hands/drawing";
+import { UNIT, drawn, graphOf } from "./drawing";
 
 const L = String.raw;
 const read = (...latex: string[]): FormPath[] => {

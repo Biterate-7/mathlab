@@ -1,6 +1,6 @@
-import type { Spot } from "@/lib/hands/types";
+import type { Spot } from "@/lib/editing/handles";
 
-/** Pixels to something a hand is right on. Never quite nothing, so that whatever lies on it can still be meant instead. */
+/** Pixels to something the pointer is right on. Never quite nothing, so that whatever lies on it can still be meant instead. */
 export const INSIDE = 5;
 
 /** The outline of a solid without hollows, as it is seen: the smallest shape without dents round all of its corners. */

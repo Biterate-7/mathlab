@@ -1,6 +1,27 @@
-import type { Block } from "@/lib/notebook/model";
+import "fake-indexeddb/auto";
+import { operations } from "@/lib/math/dispatch";
+import type { Block, BlockOf, BlockType } from "@/lib/notebook/model";
+import { createWorkspaceApi } from "@/lib/notebook/workspace-api";
+import { IndexedDbRepository } from "@/lib/persistence/repository";
+import { Workspace } from "@/lib/store/workspace";
+import type { Calculate } from "@/lib/visualisation/worked";
 import { WordsSession } from "@/lib/words/session";
-import { math, notebook } from "./command-kit";
+
+/** The real engine, on the same thread. */
+export const math: Calculate = async (operation, input) => operations[operation](input);
+
+let databases = 0;
+async function notebook() {
+  const ws = new Workspace({ repository: new IndexedDbRepository(`words-${process.pid}-${(databases += 1)}`), debounceMs: 5, retryMs: 20 });
+  await ws.load();
+  const { notebookId, pageId } = ws.createNotebook("Calculus");
+  const blocks = (): Block[] => ws.state.pages[pageId]!.blockIds.map((id) => ws.state.blocks[id]!);
+  return {
+    ws, api: createWorkspaceApi(ws), notebookId, pageId, blocks,
+    equation: (latex: string) => ws.insertBlock(pageId, { type: "equation", content: { latex } })!,
+    only: <T extends BlockType>(type: T) => blocks().filter((b) => b.type === type) as BlockOf<T>[],
+  };
+}
 
 /** A real workspace and the real engine, with a session that is given what was written. */
 export async function words() {

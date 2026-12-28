@@ -1,7 +1,7 @@
 import { distanceToPlot } from "@/lib/graph/near";
-import { placeOf, pointAt } from "@/lib/graph/pick";
+import { placeOf, pointAt } from "@/lib/graph/places";
 import { formatCoordinate } from "@/lib/graph/viewport";
-import type { Grip, Handle } from "@/lib/hands/handles";
+import type { Handle } from "@/lib/editing/handles";
 import type { AreaValue, FunctionValue } from "@/lib/math/area";
 import { compile } from "@/lib/math/compile";
 import { latexOf } from "@/lib/math/formula";
@@ -11,7 +11,7 @@ import type { Area } from "@/lib/notebook/figures";
 import type { Viewport } from "@/lib/notebook/viewport";
 import { snap, type Window } from "@/lib/shape";
 import type { Hold } from "./change";
-import { functionIn, heightened, profileOf, writtenAs } from "./profile";
+import { functionIn, profileOf, writtenAs } from "./profile";
 import { pulledFrom } from "./pull";
 import { PALETTE, label as short } from "./scene";
 
@@ -105,10 +105,3 @@ export function areaHandles(expression: string, region: Region, v: Viewport, siz
   });
   return handles;
 }
-
-/** Both hands make the curve taller or flatter. */
-export const gatherArea = (expression: string, region: Region, hold: Hold<AreaChange>): Grip =>
-  hold("Height changed", () => null, ({ factor: by }) => {
-    const json = heightened(region.json, region.variable, by);
-    return { patch: { expression: writtenAs(expression, json) }, region: { ...region, json } };
-  });

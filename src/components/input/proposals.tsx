@@ -37,7 +37,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
   const others = chosen === null ? [] : options.map((o, i) => ({ o, i })).filter(({ i }) => i !== chosen);
 
   useEffect(() => {
-    // As for blocks a command adds, some browsers return a promise here.
+    // Some browsers return a promise here.
     void card.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, []);
 

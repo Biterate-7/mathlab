@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useStore } from "zustand";
-import { useActiveTarget, useActivity, useHands } from "@/lib/hands";
+import { useActivity } from "@/lib/editing";
 import type { Camera } from "@/lib/notebook/figures";
 import { VIEWS, approach, homeCamera, orbit, projector, slide, type Bounds, type ViewName } from "@/lib/space/camera";
 import { flatten } from "@/lib/space/flatten";
@@ -12,7 +12,7 @@ import { settled, settledLabels, type SpaceScene } from "@/lib/space/space-scene
 import type { SpaceView } from "@/lib/space/three-view";
 import { GraphStage } from "@/components/graph/graph-stage";
 import { GraphTools } from "@/components/graph/graph-tools";
-import { SpaceHands, type SpaceEditing } from "@/components/hands/space-hands";
+import { SpaceEditor, type SpaceEditing } from "@/components/editing/space-editing";
 import { padKey, undoKey } from "@/components/graph/undo-keys";
 import { SceneSvg } from "./scene-svg";
 
@@ -35,7 +35,7 @@ interface SpaceViewportProps {
 
 export function SpaceViewport(props: SpaceViewportProps) {
   return (
-    <GraphStage id={props.id} kind="space">
+    <GraphStage id={props.id}>
       <Space {...props} />
     </GraphStage>
   );
@@ -58,7 +58,7 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
   const { center, radius } = scene.bounds;
   const [cx, cy, cz] = center;
   const bounds = useMemo<Bounds>(() => ({ center: [cx, cy, cz], radius }), [cx, cy, cz, radius]);
-  // A camera set from elsewhere, by undo or a command, replaces one still being moved.
+  // A camera set from elsewhere, by undo or a change in another tab, replaces one still being moved.
   const camera = moving && moving.base === saved ? moving.camera : (saved ?? homeCamera(bounds, aspect));
 
   const latest = useRef({ camera, saved, bounds, size, onCameraChange });
@@ -119,7 +119,6 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
     };
   }, []);
 
-  const isActive = useActiveTarget() === id;
   const activity = useActivity(id);
   const hasSize = size.width > 0 && size.height > 0;
   useEffect(() => {
@@ -155,7 +154,7 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
     placed.current = scene.placement;
     if (!ready) return;
     view.current?.setScene(scene);
-    // It is redrawn under a hand that still has it.
+    // It may be redrawn while it is still held.
     const { now, isHeld } = placing?.store.getState() ?? {};
     if (now && isHeld) view.current?.place(now);
   }, [ready, scene, placing]);
@@ -164,11 +163,6 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
   useEffect(() => {
     if (ready) view.current?.resize(size.width, size.height);
   }, [ready, size]);
-
-  const isUnderHand = useHands((s) => s.over?.id === "object") && isActive;
-  useEffect(() => {
-    if (ready) view.current?.light(isUnderHand);
-  }, [ready, isUnderHand]);
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -189,7 +183,7 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
-    const pad = (isActive && editing?.paper?.(activity)?.pad) || null;
+    const pad = editing?.paper?.(activity)?.pad ?? null;
     if (undoKey(event, pad) || padKey(event, pad) || event.altKey || event.ctrlKey || event.metaKey) return;
     const pan = event.shiftKey;
     const step = (right: number, up: number) => move((c) => (pan ? slide(c, right * 30, -up * 30, size.height) : orbit(c, right * 8, up * 8)));
@@ -208,7 +202,6 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
     event.preventDefault();
     action();
   };
-
 
   return (
     <div
@@ -234,23 +227,11 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
       {hasSize && engine !== "loading" && <Drawn isFlat={engine === "flat"} scene={scene} placing={placing ?? NEVER} camera={camera} size={size} label={label} />}
       <GraphTools
         id={id}
-        kind="space"
         onZoomIn={() => move((c) => approach(c, 1 / ZOOM_STEP, bounds))}
         onZoomOut={() => move((c) => approach(c, ZOOM_STEP, bounds))}
         onReset={() => reset()}
       />
-      <SpaceHands
-        id={id}
-        label={label}
-        frame={box}
-        pan={(dx, dy) => move((c) => slide(c, dx, dy, size.height))}
-        zoom={(factor) => move((c) => approach(c, 1 / factor, bounds))}
-        rotate={(dx, dy) => move((c) => orbit(c, dx * TURN, dy * TURN))}
-        reset={() => reset()}
-        steady={() => move((c) => c)}
-        camera={camera}
-        editing={editing}
-      />
+      <SpaceEditor id={id} frame={box} camera={camera} editing={editing} steady={() => move((c) => c)} />
       <select
         aria-label="Viewing angle"
         value=""

@@ -22,7 +22,7 @@ export interface Window {
 }
 
 /**
- * A curve that hands can change. It is a value: moving a control gives a new
+ * A curve that can be changed by hand. It is a value: moving a control gives a new
  * shape and leaves the old one as it was, so that a drag always starts from the
  * curve as it was taken hold of and nothing builds up along the way.
  *

@@ -1,7 +1,7 @@
 import type { Plot } from "@/lib/math/plot";
 import type { Viewport } from "@/lib/notebook/model";
 import { nearestOnPath } from "./path";
-import { isLine, meetings, placeOf, pointAt, type Picked } from "./pick";
+import { isLine, meetings, placeOf, pointAt } from "./places";
 import type { Curve } from "./types";
 
 interface Size {
@@ -63,8 +63,8 @@ const MOST_CROSSINGS = 12;
 const STRETCH = 10;
 
 /** Everywhere on screen that two curves meet. */
-export function crossings(curves: Curve[], v: Viewport, size: Size): Picked[] {
-  const found: Picked[] = [];
+export function crossings(curves: Curve[], v: Viewport, size: Size): { x: number; y: number }[] {
+  const found: { x: number; y: number }[] = [];
   const [px, py] = [(v.xMax - v.xMin) / size.width, (v.yMax - v.yMin) / size.height];
   curves.forEach((first, i) => {
     for (const second of curves.slice(i + 1)) {
@@ -76,7 +76,7 @@ export function crossings(curves: Curve[], v: Viewport, size: Size): Picked[] {
         for (const p of meetings(along.plot, other.plot, v, size, { left: d, top: d }, STRETCH)) {
           if (p.x < v.xMin || p.x > v.xMax || p.y < v.yMin || p.y > v.yMax) continue;
           // One on the border of two stretches is found from both.
-          if (!found.some((q) => Math.hypot((q.x - p.x) / px, (q.y - p.y) / py) < 3)) found.push({ ...p, color: along.color, isCrossing: true, plots: [first.plot, second.plot] });
+          if (!found.some((q) => Math.hypot((q.x - p.x) / px, (q.y - p.y) / py) < 3)) found.push(p);
         }
       }
     }

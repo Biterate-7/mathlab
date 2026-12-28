@@ -3,7 +3,7 @@
 import { Minimize } from "lucide-react";
 import { useEffect } from "react";
 import { leaveFullScreen, useStage, watchForLeaving } from "@/lib/graph/stage";
-import { HandTracking } from "@/components/hands/hand-hud";
+import { EditingTools } from "@/components/editing/mode-bar";
 
 /** What floats in the upper right corner, over the page or an enlarged graph, without taking any room from it. */
 export function FloatingControls() {
@@ -11,7 +11,7 @@ export function FloatingControls() {
   return (
     <div data-over-stage className={`fixed right-3 z-40 flex items-start gap-2 ${isFull ? "top-3" : isWide ? "top-13" : "top-15"}`}>
       {isFull && <LeaveFullScreen />}
-      <HandTracking />
+      <EditingTools />
     </div>
   );
 }

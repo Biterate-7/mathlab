@@ -17,9 +17,7 @@ export interface SpaceView {
   /** Changes what is shown. Parts that are the same as before are left alone. */
   setScene(scene: SpaceScene): void;
   /** Moves the object without touching what it is made of. Lasts until the next scene, which says where it lies. */
-  place(placement: Placement & { scale?: number }): void;
-  /** Lights the object up a little, to say that a hand is on it. */
-  light(isOn: boolean): void;
+  place(placement: Placement): void;
   setCamera(camera: Camera): void;
   resize(width: number, height: number): void;
   /** The picture as a PNG data URL, at the size last set. */
@@ -39,8 +37,6 @@ interface Bundle {
   source: SpaceLine[];
   object: LineSegments2;
 }
-/** Added to the colour of what a hand is on. */
-const LIT = 0x14243a;
 /** Faces that meet at more than this stay sharp. */
 const SHARP = 32;
 
@@ -69,7 +65,6 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
   const bodies = new Map<string, Drawn>();
   const bundles = new Map<string, Bundle>();
   let lines: SpaceLine[] = [];
-  let isLit = false;
   let camera: Camera | null = null;
   let reach = 1;
   let size = { width: 1, height: 1 };
@@ -86,7 +81,7 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
     eye.up.set(...up);
     eye.lookAt(...camera.target);
     // Wherever it has been taken, however far, it is still in the picture.
-    const away = held.position.distanceTo(middle.set(...camera.target)) + reach * held.scale.x;
+    const away = held.position.distanceTo(middle.set(...camera.target)) + reach;
     const far = camera.distance + Math.max(reach * 6, away * 1.5);
     eye.near = Math.max(far / 20000, camera.distance - Math.max(reach * 6, away * 1.5));
     eye.far = far;
@@ -107,7 +102,7 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
       const material = new MeshStandardMaterial({ color: new Color(body.color), roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const corners = cornersOf(body.mesh, SHARP);
       const object = new ThreeMesh(geometryOf(corners), material);
-      // Its size changes under the hand, and it is never far from the middle of the picture.
+      // Its size changes while it is held, and it is never far from the middle of the picture.
       object.frustumCulled = false;
       held.add(object);
       bodies.set(body.id, { mesh: body.mesh, corners, object });
@@ -129,7 +124,6 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
   };
   const dress = (material: MeshStandardMaterial, body: Body, clear: boolean) => {
     material.color.set(body.color);
-    material.emissive.set(isLit ? LIT : 0);
     material.opacity = body.opacity;
     if (material.transparent !== clear) material.needsUpdate = true;
     material.transparent = clear;
@@ -176,10 +170,9 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
     }
     lines = next;
   };
-  const place3d = ({ position, turn, scale = 1 }: Placement & { scale?: number }) => {
+  const place3d = ({ position, turn }: Placement) => {
     held.position.set(...position);
     held.quaternion.set(...turn);
-    held.scale.setScalar(scale);
   };
 
   return {
@@ -199,12 +192,6 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
     },
     place(placement) {
       place3d(placement);
-      invalidate();
-    },
-    light(isOn) {
-      if (isOn === isLit) return;
-      isLit = isOn;
-      for (const { object } of bodies.values()) object.material.emissive.set(isOn ? LIT : 0);
       invalidate();
     },
     setCamera(next) {

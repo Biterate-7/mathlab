@@ -163,8 +163,8 @@ export const BlockFrame = memo(function BlockFrame({
       >
         <BlockContentView block={block} />
       </ErrorBoundary>
-      {origin?.author === "claude" && (
-        <p className="mt-0.5 text-[12px] text-faint">Written by Claude. Not checked by the maths engine.</p>
+      {origin?.author === "unchecked" && (
+        <p className="mt-0.5 text-[12px] text-faint">Not checked by the maths engine.</p>
       )}
     </section>
   );

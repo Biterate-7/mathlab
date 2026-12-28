@@ -1,4 +1,4 @@
-import type { Spot } from "@/lib/hands/types";
+import type { Spot } from "@/lib/editing/handles";
 import type { Camera, Placement, Vector } from "@/lib/notebook/figures";
 import { FIELD_OF_VIEW, basis, eyeOf } from "./camera";
 import { add, cross, dot, scaled, size, subtract, unit, type Mesh } from "./geometry";

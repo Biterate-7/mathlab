@@ -1,6 +1,6 @@
-import type { Spot } from "@/lib/hands/types";
+import type { Spot } from "@/lib/editing/handles";
 import type { Vector } from "@/lib/notebook/figures";
-import { add, dot, scaled } from "./geometry";
+import { dot } from "./geometry";
 import type { Sight } from "./sight";
 
 /** The upright and level planes a flat drawing can lie on, by the axes it runs along. */
@@ -44,15 +44,5 @@ export class FlatSheet {
   }
 }
 
-/** How far a drawing comes forward for a hand that seems this many times as large as when it began, beside the height of the picture. */
-const FORWARD = 1.6;
-/**
- * A place in the air. Across the picture it is where the finger points. How deep
- * it is can only be told from how large the hand seems, `nearer` being the
- * logarithm of that, so depth is much rougher than the rest.
- */
-export function inTheAir(sight: Sight, spot: Spot, nearer: number): Vector | null {
-  const { target } = sight.camera;
-  const through = add(target, scaled(sight.back, nearer * FORWARD * sight.height * sight.unitAt(target)));
-  return sight.onPlane(spot, through, sight.back);
-}
+/** A place in the air, on the plane through the middle of the scene that faces the viewer. */
+export const inTheAir = (sight: Sight, spot: Spot): Vector | null => sight.onPlane(spot, sight.camera.target, sight.back);
