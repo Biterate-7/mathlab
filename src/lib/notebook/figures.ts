@@ -84,6 +84,15 @@ const scene = {
   showEdges: z.boolean().catch(false),
 };
 
+/** Where an object lies, and how it is turned from the way its own equation describes it: a quaternion, [x, y, z, w]. */
+export const placementSchema = z.object({
+  position: vector,
+  turn: z.tuple([finite, finite, finite, finite]).refine((q) => Math.abs(Math.hypot(...q) - 1) < 1e-3, "A turn has length 1"),
+});
+export type Placement = z.infer<typeof placementSchema>;
+/** Null for an object that lies where its equation says. A solid has a position and angles of its own instead. */
+const placement = placementSchema.nullable().catch(null);
+
 export const SHAPES = ["cube", "cuboid", "sphere", "cylinder", "cone", "plane"] as const;
 export type Shape = (typeof SHAPES)[number];
 export const SIZE = { min: 0.01, max: 1000 };
@@ -117,6 +126,7 @@ export const revolutionSchema = z.object({
   /** Where the solid is sliced, from 0 at the lower limit to 1 at the upper. Null for no slice. */
   slice: finite.min(0).max(1).nullable().catch(0.5),
   parameters,
+  placement,
   ...scene,
 });
 export type Revolution = z.infer<typeof revolutionSchema>;
@@ -130,6 +140,7 @@ export const surfaceSchema = z.object({
   parameters,
   /** A flat cut across the surface where x, y or the height has this value, or null for none. */
   slice: z.object({ axis: z.enum(["x", "y", "z"]), at: finite }).nullable().catch(null),
+  placement,
   ...scene,
 });
 export type Surface = z.infer<typeof surfaceSchema>;
@@ -148,6 +159,7 @@ export const formSchema = z.object({
   axis: z.enum(["x", "y"]).catch("y"),
   /** Degrees a profile is turned through. */
   angle: finite.min(0).max(360).catch(360),
+  placement,
   ...scene,
 });
 export type Form = z.infer<typeof formSchema>;

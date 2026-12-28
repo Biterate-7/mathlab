@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, LoaderCircle } from "lucide-react";
+import { ChevronLeft, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { useStore } from "zustand";
 import { accuracyOf, formName } from "@/lib/sketch/describe";
-import { shownIn, type Pad } from "@/lib/sketch/pad";
+import { isCutShort, shownIn, type Pad } from "@/lib/sketch/pad";
 import type { Candidate } from "@/lib/sketch/reconstruct";
 import { label as short } from "@/lib/visualisation/scene";
 import { MathStatic } from "@/components/math/math-static";
@@ -25,16 +25,22 @@ export interface Make {
 /** What has been drawn, what it was read as, and what to do with it. Small, since the graph behind it is what matters. */
 export function SketchPanel({ pad, makes, axes = ["x", "y"], hint }: { pad: Pad; makes(curves: Candidate[]): Make[]; axes?: string[]; /** What to draw, shown until something is. */ hint?: string }) {
   const state = useStore(pad.store);
-  const { phase, curves, chosen, isCut, problem, isMaking } = state;
+  const { phase, curves, chosen, isCut, problem, isMaking, isReverted } = state;
   if (phase === "none") return hint ? <p data-testid="sketch-hint" className="hud pointer-events-none absolute bottom-3 left-3 z-20 max-w-80 rounded-lg px-3 py-2 text-muted shadow-pop">{hint}</p> : null;
+  // A drawing that is read by itself needs no buttons while it is being drawn.
+  if ((phase === "inked" && pad.isQuick) || (phase === "working" && pad.state === "none")) return null;
   const shown = shownIn(state);
-  const made = phase === "waiting" ? makes(shown) : [];
+  const isRead = phase === "waiting" || phase === "kept";
+  const made = isRead ? makes(shown) : [];
+  /** The curves that would go on past where they were drawn. */
+  const endless = curves.map((found, i) => found[chosen[i] ?? 0]).filter((found) => found?.drawn);
+  const isShort = endless.length > 0 && endless.every((found) => isCutShort(found!, isCut));
   return (
     <section
       aria-label="Drawing"
       data-testid="sketch-panel"
       data-phase={phase}
-      className="hud absolute bottom-3 left-3 z-20 max-h-[calc(100%-1.5rem)] w-84 max-w-[calc(100%-5rem)] space-y-2.5 overflow-y-auto rounded-lg p-3 shadow-pop"
+      className={`hud absolute bottom-3 left-3 z-20 max-h-[calc(100%-1.5rem)] max-w-[calc(100%-5rem)] space-y-2.5 overflow-y-auto rounded-lg p-3 shadow-pop ${phase === "kept" ? "w-76" : "w-84"}`}
       onPointerDown={(event) => event.stopPropagation()}
     >
       {phase === "working" && (
@@ -45,25 +51,26 @@ export function SketchPanel({ pad, makes, axes = ["x", "y"], hint }: { pad: Pad;
       {phase === "inked" && (
         <>
           {problem && <p role="alert">{problem}</p>}
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <HandPress name="finish" className={MAIN} onClick={() => pad.finish()}>Done drawing</HandPress>
+            {isReverted && !problem && <HandPress name="as-drawn" title="Follow the drawing itself, without its tremble" className={QUIET} onClick={() => pad.finish("smooth")}>Keep as drawn</HandPress>}
             <HandPress name="back" className={QUIET} onClick={() => pad.back()}>Undo line</HandPress>
             <HandPress name="clear" className={QUIET} onClick={() => pad.clear()}>Clear</HandPress>
           </div>
         </>
       )}
-      {phase === "waiting" && (
+      {isRead && (
         <>
           <div role="status" className="space-y-2.5">
             {shown.slice(0, MOST_SHOWN).map((candidate, i) => (
-              <Reading key={i} index={i} candidate={candidate} choice={chosen[i] ?? 0} count={curves[i]!.length} axes={axes} onChoose={(next) => pad.choose(i, next)} />
+              <Reading key={i} index={i} candidate={candidate} choice={chosen[i] ?? 0} count={curves[i]!.length} axes={axes} onChoose={(next) => pad.choose(i, next)} onClose={phase === "kept" && i === 0 ? () => pad.clear() : undefined} />
             ))}
             {shown.length > MOST_SHOWN && <p className="text-muted">And {shown.length - MOST_SHOWN} more.</p>}
           </div>
-          {curves.some((found, i) => found[chosen[i] ?? 0]?.drawn) && (
+          {endless.length > 0 && (
             <div className="flex gap-1 rounded-md border border-line p-0.5" role="group" aria-label="How much of the curve">
               {[false, true].map((cut) => (
-                <HandPress key={String(cut)} name={cut ? "cut" : "whole"} aria-pressed={isCut === cut} className="h-6 flex-1 rounded px-2 text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => pad.cut(cut)}>
+                <HandPress key={String(cut)} name={cut ? "cut" : "whole"} aria-pressed={isShort === cut} className="h-6 flex-1 rounded px-2 text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => pad.cut(cut)}>
                   {cut ? "Only where drawn" : "Whole curve"}
                 </HandPress>
               ))}
@@ -77,11 +84,12 @@ export function SketchPanel({ pad, makes, axes = ["x", "y"], hint }: { pad: Pad;
           )}
           <div className={`flex flex-wrap gap-2 ${isMaking ? "hidden" : ""}`}>
             {made.map(({ id, name, hint, make }, i) => (
-              <HandPress key={id} name={`make-${id}`} title={hint} className={i === 0 ? MAIN : QUIET} onClick={() => make(shown)}>
+              <HandPress key={id} name={`make-${id}`} title={hint} className={i === 0 && phase === "waiting" ? MAIN : QUIET} onClick={() => make(shown)}>
                 {name}
               </HandPress>
             ))}
-            <HandPress name="discard" className={QUIET} onClick={() => pad.clear()}>Discard</HandPress>
+            <HandPress name="original" title="Go back to the line as you drew it" className={QUIET} onClick={() => pad.revert()}>Original</HandPress>
+            {phase === "waiting" && <HandPress name="discard" className={QUIET} onClick={() => pad.clear()}>Discard</HandPress>}
           </div>
         </>
       )}
@@ -89,7 +97,7 @@ export function SketchPanel({ pad, makes, axes = ["x", "y"], hint }: { pad: Pad;
   );
 }
 
-function Reading({ index, candidate, choice, count, axes, onChoose }: { index: number; candidate: Candidate; choice: number; count: number; axes: string[]; onChoose(next: number): void }) {
+function Reading({ index, candidate, choice, count, axes, onChoose, onClose }: { index: number; candidate: Candidate; choice: number; count: number; axes: string[]; onChoose(next: number): void; onClose?(): void }) {
   const { name, latex, parameters } = candidate;
   const step = "flex size-6 items-center justify-center rounded text-muted hover:bg-panel-strong hover:text-ink";
   return (
@@ -103,6 +111,7 @@ function Reading({ index, candidate, choice, count, axes, onChoose }: { index: n
             <HandPress name={`next-${index}`} aria-label="Next reading" className={step} onClick={() => onChoose(choice + 1)}><ChevronRight size={14} /></HandPress>
           </>
         )}
+        {onClose && <HandPress name="done-with" aria-label="Close" className={step} onClick={onClose}><X size={14} /></HandPress>}
       </div>
       <div className="max-h-28 overflow-auto py-0.5 text-[15px]" data-testid="reading-equation"><MathStatic latex={latex} /></div>
       <p className="text-muted">

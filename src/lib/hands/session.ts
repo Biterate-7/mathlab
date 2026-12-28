@@ -1,15 +1,16 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera, OpenCamera } from "./camera";
 import { GestureEngine, type Activity, type Command, type EngineState, type Mode, type Stage } from "./engine";
-import { Glide } from "./glide";
-import { handleAt, type Grip, type Handle } from "./handles";
+import { Glide, type Seen } from "./glide";
+import { handleAt, type Grip, type Handle, type Pull, type Wrist } from "./handles";
 import { Introduction, type IntroState } from "./introduction";
+import { Lead, easedBy } from "./lead";
 import { Pace, type Verdict } from "./pace";
 import type { Pose } from "./poses";
 import { isProblem, problem, type HandProblem, type ProblemCode } from "./problems";
 import type { CreateRecognizer, Recognizer } from "./recognizer";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type HandSettings } from "./settings";
-import { smoothingFor } from "./smoothing";
+import { smoothingFor, type Need } from "./smoothing";
 import { ONLY_LOOKING, type GraphTarget, type Targets } from "./targets";
 import { HandTracker, type TrackedHand } from "./tracker";
 import type { RawHand, Side, Spot } from "./types";
@@ -70,6 +71,10 @@ export interface SessionParts {
 /** With no new picture for this long, whatever was going on ends. */
 const STALLED_MS = 500;
 const WATCH_MS = 200;
+/** However old a picture says it is, no more than this is made up for. */
+const MOST_AGE_MS = 80;
+/** How still a hand has to be held for what it is doing. */
+const NEEDS: Partial<Record<Mode, Need>> = { draw: "fine", pan: "broad", rotate: "broad", zoom: "broad", stretch: "broad" };
 /** How long a graph may be away, as while its expression is being edited, before the camera is turned off. */
 const GRAPH_GONE_MS = 1500;
 /** The same for one that was chosen before it was there, whose mathematics may still have to be worked out. */
@@ -85,6 +90,7 @@ export class HandSession {
   private readonly engine = new GestureEngine();
   private readonly glide = new Glide();
   private readonly listeners = new Set<(frame: LiveFrame | null) => void>();
+  private readonly followers = new Set<(cursor: Spot | null) => void>();
   private pace = new Pace();
   private introduction: Introduction | null = null;
   private camera: Camera | null = null;
@@ -92,8 +98,14 @@ export class HandSession {
   /** Raised by every start and stop, so that whatever an earlier one was waiting for is thrown away. */
   private run = 0;
   private isBusy = false;
-  private lastAsked = -Infinity;
+  /** When the last picture was handed to the model. */
+  private asked = -Infinity;
+  /** The latest picture that came while there was no time for it. */
+  private unseen: number | null = null;
+  private again: ReturnType<typeof setTimeout> | undefined;
   private lastPicture = 0;
+  /** When the last picture that was read had been taken. */
+  private lastTaken = -Infinity;
   private errors = 0;
   private watchdog: ReturnType<typeof setInterval> | undefined;
   private gone: ReturnType<typeof setTimeout> | undefined;
@@ -106,7 +118,11 @@ export class HandSession {
   private awaited: string | null = null;
   private isHidden = false;
   /** What a hand has hold of, and where it has taken it. */
-  private grip: { grip: Grip; at: Spot; factor: number } | null = null;
+  /** What can be taken hold of, as worked out for the latest picture. */
+  private readonly known = new Map<Activity, readonly Handle[]>();
+  private grip: { grip: Grip; at: Spot; wrist: Wrist; pull: Pull } | null = null;
+  /** The cursor as it is on screen, and where the hand was last seen. */
+  private pointer: { at: Spot; seen: Spot; lead: Lead } | null = null;
 
   constructor(private readonly parts: SessionParts) {
     this.store = createStore<HandsState>(() => ({
@@ -123,6 +139,16 @@ export class HandSession {
   onPicture(listener: (frame: LiveFrame | null) => void): () => void {
     this.listeners.add(listener);
     return () => void this.listeners.delete(listener);
+  }
+
+  /**
+   * Called with every frame of the screen in which the cursor moves. It is ahead
+   * of the pictures by about as much as they are late, and never belongs in the
+   * mathematics.
+   */
+  onCursor(listener: (cursor: Spot | null) => void): () => void {
+    this.followers.add(listener);
+    return () => void this.followers.delete(listener);
   }
 
   // ------------------------------------------------------------- the panel
@@ -235,6 +261,9 @@ export class HandSession {
     this.tracker.reset();
     this.engine.reset();
     this.isBusy = false;
+    clearTimeout(this.again);
+    this.unseen = null;
+    this.follow(null);
     this.store.setState({ stream: null, ...QUIET });
     for (const listener of this.listeners) listener(null);
   }
@@ -242,7 +271,8 @@ export class HandSession {
   private begin(camera: Camera, run: number): void {
     this.pace = new Pace();
     this.errors = 0;
-    this.lastAsked = -Infinity;
+    this.asked = -Infinity;
+    this.lastTaken = -Infinity;
     this.lastPicture = performance.now();
     this.store.setState({ status: "on", verdict: "good" });
     if (this.introduction?.state.step === "welcome") this.nextStep();
@@ -256,12 +286,26 @@ export class HandSession {
 
   // ---------------------------------------------------------- each picture
 
+  /**
+   * Reads the latest picture there is. One that comes while another is being read
+   * is never queued, so there is no growing delay, but it isn't thrown away
+   * either: as soon as there is time, the newest one is read. Waiting for the
+   * camera's next picture instead would halve the rate of a computer that is only
+   * a little slower than its camera.
+   */
   private async look(camera: Camera, time: number, run: number): Promise<void> {
     const { recognizer } = this;
-    // A picture that comes while the last is still being read is skipped, never queued, so there is no growing delay.
-    if (!recognizer || this.isBusy || time - this.lastAsked < this.pace.interval - 4) return;
+    if (!recognizer || run !== this.run) return;
+    const wait = this.asked + this.pace.interval - 4 - performance.now();
+    if (this.isBusy || wait > 0) {
+      this.unseen = time;
+      clearTimeout(this.again);
+      if (!this.isBusy) this.again = setTimeout(() => this.lookAgain(camera, run), wait);
+      return;
+    }
     this.isBusy = true;
-    this.lastAsked = time;
+    this.unseen = null;
+    this.asked = performance.now();
     try {
       const picture = await camera.grab();
       if (run !== this.run) return picture?.close();
@@ -279,8 +323,14 @@ export class HandSession {
       this.suspend();
       if (isProblem(error) || this.errors >= MOST_ERRORS) this.fail(isProblem(error) ? error.code : "failed");
     } finally {
-      if (run === this.run) this.isBusy = false;
+      if (run === this.run) {
+        this.isBusy = false;
+        this.lookAgain(camera, run);
+      }
     }
+  }
+  private lookAgain(camera: Camera, run: number): void {
+    if (this.unseen !== null) void this.look(camera, this.unseen, run);
   }
 
   private async keepPace(recognizer: Recognizer, took: number): Promise<void> {
@@ -299,7 +349,13 @@ export class HandSession {
   read(raw: RawHand[], time: number, aspect: number): void {
     if (!Number.isFinite(time)) return;
     const { settings } = this.state;
-    const hands = this.tracker.update({ time, aspect, hands: raw }, smoothingFor(settings.smoothing));
+    const need = NEEDS[this.state.mode];
+    const hands = this.tracker.update({ time, aspect, hands: raw }, (trust) => smoothingFor(settings.smoothing, need, trust));
+    // The camera's clock is the screen's, but a picture can't be from the future or from long ago.
+    const now = performance.now();
+    const seen: Seen = { seconds: (time - this.lastTaken) / 1000, taken: Math.min(now, Math.max(now - MOST_AGE_MS, time)) };
+    this.lastTaken = time;
+    this.known.clear();
     const target = this.parts.targets.active;
     const stage = target && this.stageOf(target);
     // Without a graph the hands are still shown, but there is nothing for them to do.
@@ -307,7 +363,7 @@ export class HandSession {
     let missed = state.mode === "select" && this.state.missed;
     if (target) this.lookUnder(state, target);
     for (const command of target ? commands : []) {
-      const found = this.carryOut(command, target!);
+      const found = this.carryOut(command, target!, seen);
       if (command.do === "select") missed = found === false;
     }
     if (state.held || state.mode === "idle" || state.mode === "paused") this.halt();
@@ -316,11 +372,12 @@ export class HandSession {
       if (better) this.change(better);
     }
     this.publish(state, missed);
+    this.follow(state.cursor, seen);
     for (const listener of this.listeners) listener({ engine: state, hands, aspect });
   }
 
   /** Only selecting has an answer: whether there was anything to select. */
-  private carryOut(command: Command, target: GraphTarget): boolean | void {
+  private carryOut(command: Command, target: GraphTarget, seen?: Seen): boolean | void {
     switch (command.do) {
       case "point": return target.point?.(command.at);
       case "select": return target.select?.(command.at) ?? false;
@@ -328,16 +385,48 @@ export class HandSession {
       case "reset":
         this.glide.drop();
         return target.reset();
-      case "grab": return this.grab(command.at, command.isAimed, target);
+      case "grab": return this.grab(command, target);
       case "drop": return this.drop();
       case "ink": return target.sketch?.()?.ink(command.at, command.time, command.reach);
       case "lift": return target.sketch?.()?.lift(command.from);
       case "finish": return target.sketch?.()?.finish();
       case "clear": return target.sketch?.()?.clear();
       default:
-        this.glide.add(command);
+        this.glide.add(command, seen);
         this.keepGliding();
     }
+  }
+
+  /** Notes where the hand points now, for the cursor on screen to go there. */
+  private follow(cursor: Spot | null, seen?: Seen): void {
+    if (!cursor) {
+      if (!this.pointer) return;
+      this.pointer = null;
+      return this.showCursor(null);
+    }
+    if (!this.pointer) {
+      this.pointer = { at: cursor, seen: cursor, lead: new Lead() };
+      return this.showCursor(cursor);
+    }
+    const { seen: before, lead } = this.pointer;
+    if (seen) lead.note(cursor.left - before.left, cursor.top - before.top, seen.seconds, seen.taken);
+    this.pointer.seen = cursor;
+    this.keepGliding();
+  }
+  private showCursor(at: Spot | null): void {
+    for (const follower of this.followers) follower(at);
+  }
+  /** Moves the cursor towards where the hand is by now. False once it is there. */
+  private moveCursor(seconds: number, now: number): boolean {
+    if (!this.pointer) return false;
+    const { at, seen, lead } = this.pointer;
+    const { dx, dy } = lead.ahead(now);
+    const [left, top] = [seen.left + dx - at.left, seen.top + dy - at.top];
+    const isThere = dx === 0 && dy === 0 && Math.hypot(left, top) < 0.1;
+    const by = isThere ? 1 : easedBy(seconds);
+    this.pointer.at = { left: at.left + left * by, top: at.top + top * by };
+    if (left !== 0 || top !== 0) this.showCursor(this.pointer.at);
+    return !isThere;
   }
 
   // ------------------------------------------------------- taking hold of things
@@ -349,7 +438,8 @@ export class HandSession {
     return {
       kind: target.kind, width, height, selects: target.select !== undefined, focus: target.focus?.() ?? null, activity,
       reaches: (at, isAimed) => this.under(at, isAimed, target, activity) !== null,
-      stretches: activity === "manipulate" && (target.gather?.() ?? null) !== null,
+      stretches: CHANGES.has(activity) && target.gathers?.(activity) === true,
+      joins: activity === "grab" || activity === "rotate",
       sketch: target.sketch?.()?.state ?? "none",
     };
   }
@@ -363,8 +453,14 @@ export class HandSession {
   /** What a hand would take hold of at a spot. Buttons only if it was pointing at them, so that no pinch presses one by accident. */
   private under(at: Spot, isAimed: boolean, target: GraphTarget, activity = this.activity(target)): Handle | null {
     const presses = isAimed ? (this.parts.presses?.(target.element) ?? []) : [];
-    const handles = activity === "manipulate" ? (target.handles?.() ?? []) : [];
-    return handleAt([...presses, ...handles], at, this.state.over?.id ?? null);
+    return handleAt([...presses, ...this.handlesOf(target, activity)], at, this.state.over?.id ?? null);
+  }
+  /** Asked several times about one picture, and slow enough to answer that once has to do. */
+  private handlesOf(target: GraphTarget, activity: Activity): readonly Handle[] {
+    if (!CHANGES.has(activity)) return [];
+    const known = this.known.get(activity) ?? target.handles?.(activity) ?? [];
+    this.known.set(activity, known);
+    return known;
   }
 
   /** Notes what the cursor is over, so that it can be shown before anything is taken hold of. */
@@ -381,13 +477,13 @@ export class HandSession {
     this.store.setState({ over: handle && { id: handle.id, label: handle.label, isHeld } });
   }
 
-  private grab(at: Spot | null, isAimed: boolean, target: GraphTarget): void {
+  private grab({ at, isAimed, between }: Extract<Command, { do: "grab" }>, target: GraphTarget): void {
     this.drop();
     const handle = at ? this.under(at, isAimed, target) : null;
-    const grip = at ? handle?.grab(at) : target.gather?.();
+    const grip = at ? handle?.grab(at) : between && target.gather?.(this.activity(target), between);
     if (!grip) return;
-    this.grip = { grip, at: at ?? { left: 0, top: 0 }, factor: 1 };
-    this.mark(handle ?? { id: "", label: "Size" }, true);
+    this.grip = { grip, at: at ?? { left: 0, top: 0 }, wrist: { nearer: 0, twist: 0 }, pull: { factor: 1, dx: 0, dy: 0, twist: 0 } };
+    this.mark(handle ?? { id: "", label: "Both hands" }, true);
   }
   private drop(): void {
     if (!this.grip) return;
@@ -399,14 +495,17 @@ export class HandSession {
     this.mark(null, false);
   }
   private moveHeld(moves: ReturnType<Glide["step"]>): void {
-    if (!this.grip) return;
+    const held = this.grip;
+    if (!held) return;
     for (const move of moves) {
       if (move.do === "drag") {
-        this.grip.at = { left: this.grip.at.left + move.dx, top: this.grip.at.top + move.dy };
-        this.grip.grip.move(this.grip.at);
+        held.at = { left: held.at.left + move.dx, top: held.at.top + move.dy };
+        held.wrist = { nearer: held.wrist.nearer + (move.nearer ?? 0), twist: held.wrist.twist + (move.twist ?? 0) };
+        held.grip.move(held.at, held.wrist);
       } else if (move.do === "stretch") {
-        this.grip.factor *= move.factor;
-        this.grip.grip.stretch?.(this.grip.factor);
+        const { factor, dx, dy, twist } = held.pull;
+        held.pull = { factor: factor * move.factor, dx: dx + (move.dx ?? 0), dy: dy + (move.dy ?? 0), twist: twist + (move.twist ?? 0) };
+        held.grip.stretch?.(held.pull);
       }
     }
   }
@@ -423,8 +522,10 @@ export class HandSession {
       this.cancelFrame = null;
       const target = this.parts.targets.active;
       if (!target) return this.glide.drop();
-      const moves = this.glide.step(Math.min(0.05, Math.max(0.004, (now - this.lastFrame) / 1000)));
+      const seconds = Math.min(0.05, Math.max(0.004, (now - this.lastFrame) / 1000));
       this.lastFrame = now;
+      const isPointing = this.moveCursor(seconds, now);
+      const moves = this.glide.step(seconds, now);
       for (const move of moves) {
         if (move.do === "pan") target.pan(move.dx, move.dy);
         else if (move.do === "rotate") target.rotate?.(move.dx, move.dy);
@@ -432,7 +533,7 @@ export class HandSession {
         else this.moveHeld([move]);
       }
       // Nothing runs while nothing moves.
-      if (this.glide.isMoving) this.cancelFrame = this.parts.onNextFrame(run);
+      if (this.glide.isMoving || isPointing) this.cancelFrame = this.parts.onNextFrame(run);
     };
     this.cancelFrame = this.parts.onNextFrame(run);
   }
@@ -543,4 +644,6 @@ export class HandSession {
   }
 }
 
+/** What hands do to the thing itself, and not to the view of it or to a drawing. */
+const CHANGES: ReadonlySet<Activity> = new Set(["grab", "rotate", "manipulate"]);
 const NO_STAGE: Stage = { kind: "plane", width: 1, height: 1, selects: false, focus: null, activity: "navigate" };

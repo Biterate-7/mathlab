@@ -25,6 +25,12 @@ export interface Family {
   count: number;
   /** Added to `count` for kinds that should need a clearer reason to be chosen. */
   caution?: number;
+  /**
+   * How far off one may be drawn before another kind is thought of, beside the
+   * size of the drawing. A wrist turns about the elbow, so what is meant to be
+   * straight comes out bowed, by more than any tremble.
+   */
+  ease?: number;
   fit(samples: Samples): Fitted | null;
 }
 
@@ -77,7 +83,7 @@ const polynomialFamily = (id: string, name: string, degree: number): Family => (
   name,
   count: degree + 1,
   // Each further power is a less likely thing to have meant.
-  caution: degree > 3 ? (degree - 3) * 0.6 : 0,
+  caution: (degree - 2) * 0.5,
   fit(samples) {
     const found = polynomialThrough(samples, degree);
     return found && {
@@ -89,7 +95,7 @@ const polynomialFamily = (id: string, name: string, degree: number): Family => (
 });
 
 export const constant: Family = {
-  id: "constant", name: "Horizontal line", count: 1,
+  id: "constant", name: "Horizontal line", count: 1, ease: 0.03,
   fit: ({ ys, weights }) => {
     const total = weights.reduce((a, b) => a + b, 0);
     const c = ys.reduce((sum, y, i) => sum + y * weights[i]!, 0) / total;
@@ -97,14 +103,14 @@ export const constant: Family = {
   },
 };
 export const line: Family = {
-  id: "line", name: "Straight line", count: 2,
+  id: "line", name: "Straight line", count: 2, ease: 0.03,
   fit(samples) {
     const found = polynomialThrough(samples, 1);
     return found && { parameters: named("mc", [found[1]!, found[0]!]), f: ([m, c]) => (x) => m! * x + c!, json: ([m, c], v) => add(times(m!, v), c!) };
   },
 };
 export const parabola: Family = {
-  id: "quadratic", name: "Parabola", count: 3,
+  id: "quadratic", name: "Parabola", count: 3, ease: 0.024,
   fit(samples) {
     const found = polynomialThrough(samples, 2);
     if (!found || found[2] === 0) return null;
@@ -206,8 +212,8 @@ const wave: Family = {
       const p = inner(b);
       return p ? xs.reduce((sum, x, i) => sum + weights[i]! * (p[0]! * Math.sin(b * (x - middle)) + p[1]! * Math.cos(b * (x - middle)) + p[2]! - ys[i]!) ** 2, 0) : Infinity;
     };
-    // Less than two thirds of a turn shows no wave, and more than twenty turns can’t be drawn with a finger.
-    const { at: b } = minimise(cost, steps((0.66 * 2 * Math.PI) / width, (20 * 2 * Math.PI) / width, 320));
+    // Less than most of a turn shows a hill and no wave, and more than twenty turns can’t be drawn with a finger.
+    const { at: b } = minimise(cost, steps((0.85 * 2 * Math.PI) / width, (20 * 2 * Math.PI) / width, 320));
     const p = inner(b);
     if (!p) return null;
     const a = Math.hypot(p[0]!, p[1]!);
@@ -255,8 +261,33 @@ const bell: Family = {
   },
 };
 
+/** Half a circle and more, or somewhat less. A flatter arc can’t be told from a parabola. */
+const arc: Family = {
+  id: "arc", name: "Circular arc", count: 3, caution: 0.2,
+  fit({ xs, ys, weights }) {
+    const [low, high] = rangeOf(xs);
+    const ones = map(xs, () => 1);
+    const [mx, my] = [(low + high) / 2, ys.reduce((a, b) => a + b, 0) / ys.length];
+    const found = leastSquares([map(xs, (x) => x - mx), ys.map((y) => y - my), ones], xs.map((x, i) => (x - mx) ** 2 + (ys[i]! - my) ** 2), ones);
+    if (!found) return null;
+    const h = mx + found[0]! / 2;
+    const exact = Math.sqrt(found[2]! + (found[0]! ** 2 + found[1]! ** 2) / 4);
+    if (!(high - low > exact * 1.7)) return null;
+    const r = Math.max(exact, high - h, h - low);
+    const side = ys[Math.floor(ys.length / 2)]! > (ys[0]! + ys.at(-1)!) / 2 ? 1 : -1;
+    const round = map(xs, (x) => side * Math.sqrt(Math.max(0, r * r - (x - h) ** 2)));
+    const total = weights.reduce((a, b) => a + b, 0);
+    const k = ys.reduce((sum, y, i) => sum + weights[i]! * (y - round[i]!), 0) / total;
+    return {
+      parameters: named("rhk", [r, h, k]),
+      f: ([p, q, s]) => (x) => side * Math.sqrt(p! * p! - (x - q!) ** 2) + s!,
+      json: ([p, q, s], v) => add(times(side, ["Sqrt", ["Subtract", Number((p! * p!).toPrecision(10)), power(less(v, q!), 2)]]), s!),
+    };
+  },
+};
+
 /** Tried in this order. Where two do equally well, the earlier is chosen. */
 export const FAMILIES: Family[] = [
-  constant, line, parabola, polynomialFamily("cubic", "Cubic", 3), wave, exponential, logarithm, absolute, root, reciprocal, bell,
+  constant, line, parabola, polynomialFamily("cubic", "Cubic", 3), wave, exponential, logarithm, absolute, root, reciprocal, bell, arc,
   polynomialFamily("quartic", "Quartic", 4), polynomialFamily("quintic", "Quintic", 5),
 ];

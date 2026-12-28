@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { SpaceEditing } from "@/components/hands/space-hands";
 import { useCreation } from "@/components/hands/use-creation";
+import { WholePanel } from "@/components/hands/whole-panel";
 import { FigurePanel, measured } from "@/components/hands/figure-panel";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
 import type { RevolutionResult, RevolutionValue } from "@/lib/math/area";
@@ -14,16 +15,20 @@ import { functionOf } from "@/lib/visualisation/area-layers";
 import { regionScene } from "@/lib/visualisation/figure-scenes";
 import { regionWithoutArea } from "@/lib/visualisation/profile";
 import { label as short } from "@/lib/visualisation/scene";
+import { IN_PLACE, type Lying } from "@/lib/space/placement";
+import type { Thing } from "@/lib/space/placing";
 import { revolutionScene, sliceAt } from "@/lib/space/space-scene";
+import { canWrite } from "@/lib/math/formula";
+import { placementNote, placementRows, wholeRevolution } from "@/lib/visualisation/whole";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
 import { Choice, Fact, Options, Parameters, Problem, Slider, Toggle, Transport, Value, useWidth } from "./controls";
 import { SceneSvg } from "./scene-svg";
 import { SpaceViewport } from "./space-viewport";
-import { useChange, type FigureViewProps } from "./use-figure";
+import { useChange, usePlacing, type FigureViewProps } from "./use-figure";
 
-const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
+const ACTIVITIES = ["navigate", "grab", "rotate", "manipulate", "draw", "create"] as const;
 const patchOf = (change: RevolutionChange) => change.patch;
 
 /** The region to turn if the engine had no time for its volume. Turned about the y-axis it can’t lie on both sides of it. */
@@ -50,18 +55,31 @@ export function RevolutionView({ block, figure, live, playing, update, play, pau
   const rough = useMemo(() => roughly(result, figure), [result, figure]);
   const region = now?.region ?? value ?? rough;
   const scene = useMemo(() => region && revolutionScene(shown, region), [shown, region]);
+  const placing = usePlacing(block.id, scene);
+  const thing = useMemo<Thing | null>(
+    () => (scene && region ? { placement: shown.placement ?? IN_PLACE, mesh: scene.whole, grows: canWrite(region.json), settle: (lying, label) => change.make(label, wholeRevolution(shown, region, lying)) } : null),
+    [change, scene, shown, region],
+  );
   const editing = useMemo<SpaceEditing | undefined>(
     () =>
-      region
+      region && thing
         ? {
             activities: ACTIVITIES,
-            handles: (sight) => revolutionHandles(shown, region, sight, change.hold),
-            gather: () => gatherRevolution(shown, region, change.hold),
+            whole: { placing, thing },
+            handles: (sight) => revolutionHandles(shown, region, sight.within(shown.placement), change.hold),
+            gather: (sight, hands) => gatherRevolution(shown, region, sight.within(shown.placement), hands, change.hold),
             paper: creation.paper,
-            panel: (activity) => (activity === "manipulate" ? <Made figure={shown} region={region} value={isHeld || pending ? null : value} /> : creation.panel(activity)),
+            panel: (activity) =>
+              activity === "manipulate" ? (
+                <Made figure={shown} region={region} value={isHeld || pending ? null : value} />
+              ) : activity === "grab" || activity === "rotate" ? (
+                <WholePanel placing={placing} thing={thing} rows={(lying) => rowsOf(shown, region, lying)} onReturn={() => change.make("Solid put back", { patch: { placement: null }, region })} />
+              ) : (
+                creation.panel(activity)
+              ),
           }
         : undefined,
-    [change, creation, shown, region, value, isHeld, pending],
+    [change, creation, placing, thing, shown, region, value, isHeld, pending],
   );
   const setExpression = (latex: string) => {
     const parts = readIntegral(latex);
@@ -155,9 +173,21 @@ function Findings({ figure, value }: { figure: Revolution; value: RevolutionValu
         </Fact>
       )}
       <p className="text-[13px] text-muted">{value.method}</p>
+      {placementNote(figure.placement, UPWARDS) && <p className="text-[13px] text-muted">{placementNote(figure.placement, UPWARDS)}</p>}
       {figure.angle < 360 && <p className="text-[13px] text-muted">The volume is for the whole turn. {Math.round(figure.angle)}° of it is drawn.</p>}
     </dl>
   );
+}
+
+/** The region is flat, with y upwards. */
+const UPWARDS = { isTurnedUp: true };
+const madeOf = (figure: Revolution, { variable }: Turned) => [
+  { name: "Curve", latex: `y=${formulaOf(figure.expression)}` },
+  { name: "Region", latex: `${figure.from}\\le ${variable}\\le ${figure.to}` },
+];
+function rowsOf(figure: Revolution, region: Turned, lying: Lying) {
+  const change = wholeRevolution(figure, region, lying);
+  return [...madeOf({ ...figure, ...change.patch }, change.region), ...placementRows(lying, UPWARDS)];
 }
 
 /** What the solid is made of and measures at this moment. The exact volume takes its place once it has been worked out. */
@@ -169,8 +199,7 @@ function Made({ figure, region, value }: { figure: Revolution; region: Turned; v
   return (
     <FigurePanel
       rows={[
-        { name: "Curve", latex: `y=${formulaOf(figure.expression)}` },
-        { name: "Region", latex: `${figure.from}\\le ${variable}\\le ${figure.to}` },
+        ...madeOf(figure, region),
         { name: "Turned", text: `${Math.round(figure.angle)}° about the ${figure.axis}-axis` },
         value ? { name: "Volume", latex: measured("V", value.volume) } : { name: "Volume", text: `≈ ${short(quick.volume, 5)}` },
         ...(x !== null && y !== null && Number.isFinite(y)

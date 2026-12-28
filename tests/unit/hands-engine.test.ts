@@ -16,7 +16,7 @@ function scene(stage: Stage = PLANE, change: Partial<HandSettings> = {}) {
   const modes: Mode[] = [];
   let state!: EngineState;
   const performer = new Performer((raw, time) => {
-    const result = engine.update({ hands: tracker.update({ time, aspect: ASPECT, hands: raw }, smoothingFor(settings.smoothing)), time, aspect: ASPECT, stage, settings });
+    const result = engine.update({ hands: tracker.update({ time, aspect: ASPECT, hands: raw }, () => smoothingFor(settings.smoothing)), time, aspect: ASPECT, stage, settings });
     state = result.state;
     commands.push(...result.commands.map((c) => ({ ...c, time })));
     if (modes.at(-1) !== state.mode) modes.push(state.mode);
@@ -570,7 +570,7 @@ describe("when a hand can't be trusted", () => {
     const [tracker, engine] = [new HandTracker(), new GestureEngine()];
     let time = 0;
     for (const image of [[], [{ x: NaN, y: 0, z: 0 }], Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }))]) {
-      const hands = tracker.update({ time: (time += 33), aspect: ASPECT, hands: [{ image, world: image, side: "left", score: 1 }] }, smoothingFor(0.5));
+      const hands = tracker.update({ time: (time += 33), aspect: ASPECT, hands: [{ image, world: image, side: "left", score: 1 }] }, () => smoothingFor(0.5));
       expect(engine.update({ hands, time, aspect: ASPECT, stage: PLANE, settings: DEFAULT_SETTINGS })).toMatchObject({ commands: [], state: { mode: "idle" } });
     }
   });

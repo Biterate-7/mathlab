@@ -206,23 +206,25 @@ export const filled = (outline: Vector[]): Mesh => ({
 /** Edges where a shape turns sharply. A smooth shape has none. */
 export function creases(mesh: Mesh, angle = 32): Vector[][] {
   const normals = mesh.triangles.map(([a, b, c]) => unit(cross(subtract(mesh.points[b]!, mesh.points[a]!), subtract(mesh.points[c]!, mesh.points[a]!))));
-  const sides = new Map<string, number>();
+  // Two numbers as one, since this runs with every step of a drag and text would be slow.
+  const many = mesh.points.length;
+  const sides = new Map<number, number>();
   const found: Vector[][] = [];
   const limit = Math.cos((angle * Math.PI) / 180);
   mesh.triangles.forEach((triangle, t) => {
     for (let e = 0; e < 3; e += 1) {
       const [i, j] = [triangle[e]!, triangle[(e + 1) % 3]!];
-      const other = sides.get(`${j},${i}`);
-      if (other === undefined) sides.set(`${i},${j}`, t);
+      const other = sides.get(j * many + i);
+      if (other === undefined) sides.set(i * many + j, t);
       else {
-        sides.delete(`${j},${i}`);
+        sides.delete(j * many + i);
         if (dot(normals[t]!, normals[other]!) < limit) found.push([mesh.points[i]!, mesh.points[j]!]);
       }
     }
   });
   // A side with nothing on its other side is a rim.
   for (const key of sides.keys()) {
-    const [i, j] = key.split(",").map(Number) as [number, number];
+    const [i, j] = [Math.floor(key / many), key % many];
     found.push([mesh.points[i]!, mesh.points[j]!]);
   }
   return found;
@@ -238,6 +240,8 @@ export const areaOf = (mesh: Mesh): number =>
 
 /** Shows a mathematical point (x, y, z) with y upwards, as in a flat graph. */
 export const upright = ([x, y, z]: Vector): Vector => [x, -z, y];
+/** And back: what a place in the scene is called on axes with y upwards. */
+export const asDrawn = ([x, y, z]: Vector): Vector => [x, z === 0 ? 0 : z, y === 0 ? 0 : -y];
 
 /**
  * The region between y = f(x) and the x-axis, turned about an axis through an

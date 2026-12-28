@@ -87,7 +87,7 @@ export const figureDefinitions: { [K in FigureKind]: FigureDefinition<K> } = {
     label: "Solid of revolution",
     hint: "Turn the region under a curve into a solid",
     keywords: ["rotate", "revolution", "revolve", "3d", "volume", "disc", "shell"],
-    create: () => ({ kind: "revolution", expression: "\\sqrt{x}", from: "0", to: "4", axis: "x", angle: 360, slice: 0.5, parameters: [], ...scene }),
+    create: () => ({ kind: "revolution", expression: "\\sqrt{x}", from: "0", to: "4", axis: "x", angle: 360, slice: 0.5, parameters: [], placement: null, ...scene }),
     expressions: (f) => (f.expression.trim() ? [f.expression, integralLatex(f)] : []),
     describe: (f) => `region from ${f.from} to ${f.to} turned ${f.angle} degrees about the ${f.axis}-axis${settingsOf(f.parameters)}`,
   },
@@ -95,7 +95,7 @@ export const figureDefinitions: { [K in FigureKind]: FigureDefinition<K> } = {
     label: "Surface",
     hint: "Plot z as a function of x and y",
     keywords: ["3d", "surface", "plot", "function"],
-    create: () => ({ kind: "surface", expression: "\\sin(x)\\cos(y)", xRange: [-3, 3], yRange: [-3, 3], parameters: [], slice: null, ...scene, showEdges: true }),
+    create: () => ({ kind: "surface", expression: "\\sin(x)\\cos(y)", xRange: [-3, 3], yRange: [-3, 3], parameters: [], slice: null, placement: null, ...scene, showEdges: true }),
     expressions: (f) => (f.expression.trim() ? [f.expression] : []),
     describe: (f) => `x from ${f.xRange.join(" to ")}, y from ${f.yRange.join(" to ")}${f.slice ? `, sliced at ${f.slice.axis} = ${f.slice.at}` : ""}${settingsOf(f.parameters)}`,
   },
@@ -103,7 +103,7 @@ export const figureDefinitions: { [K in FigureKind]: FigureDefinition<K> } = {
     label: "Drawn shape",
     hint: "A curve, tube or solid made from paths",
     keywords: ["3d", "curve", "parametric", "path", "tube", "extrude", "loft", "sweep", "helix", "draw"],
-    create: () => ({ kind: "form", made: "tube", paths: ["\\left(2\\cos\\left(t\\right),2\\sin\\left(t\\right),0.2t\\right),0\\le t\\le 6\\pi"], height: 2, radius: 0.2, axis: "y", angle: 360, ...scene }),
+    create: () => ({ kind: "form", made: "tube", paths: ["\\left(2\\cos\\left(t\\right),2\\sin\\left(t\\right),0.2t\\right),0\\le t\\le 6\\pi"], height: 2, radius: 0.2, axis: "y", angle: 360, placement: null, ...scene }),
     expressions: (f) => f.paths.filter((path) => path.trim() !== ""),
     describe: (f) => ({ curve: "curve in space", tube: `tube of radius ${f.radius} along a curve`, extrude: `outline raised by ${f.height}`, revolve: `profile turned ${f.angle} degrees about the ${f.axis}-axis`, blend: `${f.paths.length} outlines joined over a height of ${f.height}` })[f.made],
   },
@@ -114,7 +114,7 @@ const definitionOf = (kind: FigureKind) => figureDefinitions[kind] as unknown as
 
 export const figureLabel = (kind: FigureKind) => definitionOf(kind).label;
 export const figureExpressions = (figure: Figure): string[] => definitionOf(figure.kind).expressions(figure);
-export const describeFigure = (figure: Figure): string => definitionOf(figure.kind).describe(figure);
+export const describeFigure = (figure: Figure): string => `${definitionOf(figure.kind).describe(figure)}${"placement" in figure && figure.placement ? ", moved or turned by hand from where its equation puts it" : ""}`;
 export const isFigureEmpty = (figure: Figure): boolean => figure.kind !== "solid" && figureExpressions(figure).length === 0;
 /** Solids and surfaces need more height than a row of bars. */
 const HEIGHTS: Partial<Record<FigureKind, number>> = { solid: 400, revolution: 400, surface: 420, form: 400 };

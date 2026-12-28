@@ -1,5 +1,5 @@
 import { cleanHand, flatDistance, palmCentre, type CleanHand } from "./landmarks";
-import { PointFilter, type Smoothing } from "./smoothing";
+import { PointFilter, trustIn, type Smoothing } from "./smoothing";
 import type { Point, RawFrame, Side } from "./types";
 
 /** A hand followed from picture to picture. */
@@ -45,7 +45,7 @@ export const REMEMBER_MS = 250;
 /** A hand in the last picture hasn't gone missing because the next one is late, as it can be on a busy computer. */
 const LATE_PICTURE_MS = 1200;
 const STEADY_MS = 100;
-const STEADY_FRAMES = 4;
+const STEADY_FRAMES = 3;
 /** Palm lengths a hand may cover between two pictures and still be the same hand: a fixed part and a part for each second. */
 const REACH = { at: 1, perSecond: 26 };
 /** Two reports closer than this, in palm lengths, are one hand seen twice. */
@@ -56,15 +56,16 @@ export class HandTracker {
   private count = 0;
   private time = -Infinity;
 
-  update(frame: RawFrame, smoothing: Smoothing): TrackedHand[] {
+  /** `steadying` says how to smooth a hand that is trusted so far, from 0 to 1. */
+  update(frame: RawFrame, steadying: (trust: number) => Smoothing): TrackedHand[] {
     if (!Number.isFinite(frame.time) || frame.time <= this.time) return this.hands();
     const before = this.time;
     this.time = frame.time;
     this.tracks = this.tracks.filter((t) => frame.time - t.seen <= (t.seen === before ? LATE_PICTURE_MS : REMEMBER_MS));
     const found = separate(frame.hands.flatMap((raw) => cleanHand(raw, frame.aspect) ?? []));
     for (const [track, hand] of this.match(found)) {
-      if (track) this.follow(track, hand, smoothing);
-      else this.tracks.push(this.begin(hand, smoothing));
+      if (track) this.follow(track, hand, steadying);
+      else this.tracks.push(this.begin(hand, steadying));
     }
     return this.hands();
   }
@@ -103,7 +104,7 @@ export class HandTracker {
     return found.map((hand) => [best.find((p) => p.hand === hand)?.track ?? null, hand]);
   }
 
-  private begin(hand: CleanHand, smoothing: Smoothing): Track {
+  private begin(hand: CleanHand, steadying: (trust: number) => Smoothing): Track {
     this.count += 1;
     const track: Track = {
       id: this.count,
@@ -121,12 +122,13 @@ export class HandTracker {
       frames: 0,
       seen: this.time,
     };
-    this.follow(track, hand, smoothing);
+    this.follow(track, hand, steadying);
     return track;
   }
 
-  private follow(track: Track, hand: CleanHand, smoothing: Smoothing): void {
+  private follow(track: Track, hand: CleanHand, steadying: (trust: number) => Smoothing): void {
     const seconds = (this.time - track.seen) / 1000;
+    const smoothing = steadying(trustIn(track.confidence));
     const unit = track.palm;
     track.points = hand.points.map((p, i) => track.image[i]!.next(p, this.time, unit, smoothing));
     // Metres are already the size of a hand. Bends of the fingers are judged from these, so they are smoothed the same way.

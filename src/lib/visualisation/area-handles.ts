@@ -108,7 +108,7 @@ export function areaHandles(expression: string, region: Region, v: Viewport, siz
 
 /** Both hands make the curve taller or flatter. */
 export const gatherArea = (expression: string, region: Region, hold: Hold<AreaChange>): Grip =>
-  hold("Height changed", () => null, (by) => {
+  hold("Height changed", () => null, ({ factor: by }) => {
     const json = heightened(region.json, region.variable, by);
     return { patch: { expression: writtenAs(expression, json) }, region: { ...region, json } };
   });

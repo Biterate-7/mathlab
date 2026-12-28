@@ -5,6 +5,7 @@ import { useStore } from "zustand";
 import type { Figure, FigureKind, FigureOf } from "@/lib/notebook/figures";
 import type { BlockOf } from "@/lib/notebook/model";
 import { steps, workspace } from "@/lib/store";
+import { Placing } from "@/lib/space/placing";
 import { Change } from "@/lib/visualisation/change";
 import { figureIn, pauseFigure, playFigure, stopIfChanged } from "@/lib/visualisation/play";
 import { atMoment, player, usePlayback } from "@/lib/visualisation/playback";
@@ -60,4 +61,11 @@ export function useChange<T, K extends FigureKind>(blockId: string, patchOf: (ch
     if (!isPending) change.settle();
   }, [change, state, isPending]);
   return { change, ...state };
+}
+
+/** Moves and turns a figure as a whole. `drawn` is what is on screen, which is new once what a hand did has been taken in. */
+export function usePlacing(blockId: string, drawn: unknown): Placing {
+  const [placing] = useState(() => new Placing(() => void pauseFigure(blockId)));
+  useEffect(() => placing.settled(), [placing, drawn]);
+  return placing;
 }

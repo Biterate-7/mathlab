@@ -2,7 +2,9 @@ import { compile } from "@/lib/math/compile";
 import { between, latexOf, polynomial, significant, trimmed } from "@/lib/math/formula";
 import type { MathJson } from "@/lib/math/types";
 import { FAMILIES, evaluate, type Fitted, type Samples } from "./models";
+import { LEVEL_WITHIN, EVEN_WITHIN, boxFrom, cornersOfBox, leaningPath, leaningThrough, levelled, onLeaning, onSides, straightSides, type Box } from "./closed";
 import { closedPath, cornerPath, nextKnot, polynomialPath, roundJson, roundThrough, splinePath, toStep, worstOf, type Path, type Round } from "./paths";
+import { precisely } from "./precise";
 import { leastSquares } from "./solve";
 import { heightsFor, splineJson, splineThrough } from "./spline";
 import { apart, extent, lengthOf, prepare, sizeOf, type Dot, type Prepared, type Stroke } from "./stroke";
@@ -17,10 +19,18 @@ export interface Drawing {
   strokes: Stroke[];
   /** Graph units to a pixel along each axis when it was drawn, so that closeness is judged by eye and not by units. */
   unit: number[];
+  /** What the person wants of it. `smart`, if left out. */
+  manner?: Manner;
 }
 
-/** What closed outlines are when they are one of the shapes with a name. */
-export type Outline = ({ kind: "round" } & Round) | { kind: "rectangle"; center: [number, number]; width: number; height: number };
+/**
+ * `smart` looks for what was meant. `smooth` keeps the drawing as it is, without
+ * its tremble. `precise` looks for what was meant and puts it on round numbers.
+ */
+export type Manner = "smart" | "smooth" | "precise";
+
+/** What closed outlines are when they are one of the shapes with a name. `tilt` is in degrees. */
+export type Outline = ({ kind: "round" } & Round) | { kind: "rectangle"; center: [number, number]; width: number; height: number; tilt: number };
 
 export interface Candidate {
   id: string;
@@ -44,6 +54,8 @@ export interface Candidate {
   /** Whether it is close enough to stand for the drawing. */
   isClose: boolean;
   outline?: Outline;
+  /** Some places of the drawing, in order, and where each of them is on the curve. */
+  trace: { from: Dot[]; to: Dot[] };
 }
 
 /** Drawings smaller than this, in pixels, are taken for slips. */
@@ -57,7 +69,15 @@ const FOLLOWS = 0.006;
 const MOST_KNOTS = 14;
 
 /** The best description comes first. Empty if there is too little to go on. */
-export function reconstruct({ strokes, unit }: Drawing): Candidate[] {
+export function reconstruct(drawing: Drawing): Candidate[] {
+  const found = everything(drawing);
+  if (drawing.manner === "smooth") return [...found.filter(isFreeform), ...found.filter((c) => !isFreeform(c))];
+  const precise = drawing.manner === "precise" && drawing.unit.length === 2 && found[0] ? precisely(found[0], drawing.unit, tidied) : null;
+  return precise ? [precise, ...found].slice(0, MOST_CANDIDATES) : found;
+}
+const isFreeform = ({ id }: Candidate) => id === "spline" || id === "spline-path" || id.startsWith("closed-");
+
+function everything({ strokes, unit }: Drawing): Candidate[] {
   const toPixels = (stroke: Stroke): Stroke => stroke.map((dot) => dot.map((v, axis) => v / unit[axis]!));
   const joined = joinStrokes(strokes.map(toPixels));
   const prepared = joined.map((stroke) => prepare(stroke, SMALLEST)).filter((p) => p !== null);
@@ -149,9 +169,9 @@ function measure(line: Line, f: (x: number) => number): { error: number; worst: 
  * Rounds each number as far as can be done without the curve visibly leaving the
  * drawing. What a hand draws is never exact, so more digits would only pretend to be.
  */
-export function tidied(values: number[], errorOf: (values: number[]) => number): number[] {
+export function tidied(values: number[], errorOf: (values: number[]) => number, least = 0.0025): number[] {
   const base = errorOf(values);
-  const spare = Math.max(base * 0.25, 0.0025);
+  const spare = Math.max(base * 0.25, least);
   const result = [...values];
   values.forEach((value, i) => {
     const allowed = base + (spare * (i + 1)) / values.length;
@@ -174,17 +194,26 @@ const only = (line: Line, right: MathJson): MathJson => {
   return ["Which", between(toStep(line.xs[0]!, step), variableOf(line), toStep(line.xs.at(-1)!, step)), right];
 };
 
-function candidate(line: Line, parts: Pick<Candidate, "id" | "name" | "form" | "parameters"> & { right: MathJson; ends: boolean; allowance: number }): Candidate | null {
-  const { right, ends, allowance, ...rest } = parts;
+/** So many places are enough to follow how a drawing became a curve. */
+const TRACED = 48;
+const traced = (dots: Stroke, onCurve: (dot: Dot, i: number) => Dot): Candidate["trace"] => {
+  const places = Array.from({ length: TRACED }, (_, k) => Math.round((k * (dots.length - 1)) / (TRACED - 1)));
+  return { from: places.map((i) => dots[i]!), to: places.map((i) => onCurve(dots[i]!, i)) };
+};
+
+function candidate(line: Line, parts: Pick<Candidate, "id" | "name" | "form" | "parameters"> & { right: MathJson; ends: boolean; allowance: number; ease?: number }): Candidate | null {
+  const { right, ends, allowance, ease = CLOSE, ...rest } = parts;
   // Measured from the formula itself, so that the closeness reported is that of what is written.
-  const { error, worst } = measure(line, compile(right, [variableOf(line)]));
+  const f = compile(right, [variableOf(line)]);
+  const { error, worst } = measure(line, f);
   if (error === Infinity) return null;
   const json = equationOf(line, right);
   const limited = ends ? null : equationOf(line, only(line, right));
   return {
     ...rest, json, latex: latexOf(json), error, worst, deviation: error * line.size * line.unit[1]!,
     drawn: limited === null ? null : { json: limited, latex: latexOf(limited) },
-    isClose: error <= Math.max(CLOSE, allowance) && worst <= Math.max(WORST, allowance * 3),
+    isClose: error <= Math.max(CLOSE, ease * 0.7, allowance) && worst <= Math.max(WORST, allowance * 3),
+    trace: traced(Array.from(line.xs, (x, i) => (line.axis === 0 ? [x, line.ys[i]!] : [line.ys[i]!, x])), ([x, y]) => (line.axis === 0 ? [x!, f(x!)] : [f(y!), y!])),
   };
 }
 
@@ -200,7 +229,7 @@ function formulasFor(line: Line, allowance: number): { candidate: Candidate; cos
     if (!fitted || !fitted.parameters.every((p) => Number.isFinite(p.value))) return [];
     const values = tidied(fitted.parameters.map((p) => p.value), (p) => measure(line, fitted.f(p)).error);
     const found = candidate(line, {
-      id: family.id, name: name(line, family.name), form: "formula", right: fitted.json(values, variableOf(line)), ends: false, allowance,
+      id: family.id, name: name(line, family.name), form: "formula", right: fitted.json(values, variableOf(line)), ends: false, allowance, ease: family.ease,
       parameters: values.map((value, i) => ({ symbol: fitted.parameters[i]!.symbol, value })),
     });
     // A smooth formula rounds off the corners of a drawing. Where it passes well clear of one, it isn’t what was meant.
@@ -208,13 +237,13 @@ function formulasFor(line: Line, allowance: number): { candidate: Candidate; cos
     const up = line.unit[line.axis === 0 ? 1 : 0]!;
     const missed = line.corners.filter((at) => {
       const i = line.xs.findIndex((x) => x >= at);
-      return i >= 0 && (Math.abs(f(line.xs[i]!) - line.ys[i]!) / up) * Math.sqrt(line.weights[i]!) > line.size * CLOSE;
+      return i >= 0 && (Math.abs(f(line.xs[i]!) - line.ys[i]!) / up) * Math.sqrt(line.weights[i]!) > line.size * (family.ease ?? CLOSE);
     }).length * 2;
-    return found ? [{ candidate: found, cost: costOf(found, family.count + (family.caution ?? 0) + missed) }] : [];
+    return found ? [{ candidate: found, cost: costOf(found, family.count + (family.caution ?? 0) + missed, family.ease) }] : [];
   });
 }
 /** Simplicity against closeness. Being right at the edge of close enough costs as much as three more numbers. */
-const costOf = (c: Candidate, count: number) => count + 3 * (c.error / CLOSE) ** 2;
+const costOf = (c: Candidate, count: number, ease = CLOSE) => count + 3 * (c.error / ease) ** 2;
 
 /** A few polynomials that meet at the corners. */
 function cornersFor(line: Line, allowance: number): { candidate: Candidate; cost: number } | null {
@@ -328,10 +357,10 @@ function single(prepared: Prepared, unit: Dot): Candidate[] {
   // A tight bend can look like a corner. If a smooth curve follows it as well, it was a bend.
   const isBend = corners !== null && corners.candidate.name.endsWith("ieces that meet") && spline !== null && spline.error <= corners.candidate.error * 1.15;
   if (corners && !isBend) found.push(corners);
-  const ranked = found.filter((f) => f.candidate.isClose).sort((a, b) => a.cost - b.cost).map((f) => f.candidate);
   // Whatever else there is, the drawing can always be followed as it is.
-  const followed = corners && !isBend && (!spline || corners.candidate.error < spline.error) ? [corners.candidate, spline] : [spline];
-  for (const c of followed) if (c && !ranked.includes(c)) ranked.push({ ...c, isClose: true });
+  const followed = (corners && !isBend && (!spline || corners.candidate.error < spline.error) ? [corners.candidate, spline] : [spline]).filter((c) => c !== null);
+  const ranked = found.filter((f) => f.candidate.isClose).sort((a, b) => a.cost - b.cost).map((f) => f.candidate).slice(0, MOST_CANDIDATES - followed.length);
+  for (const c of followed) if (!ranked.includes(c)) ranked.push({ ...c, isClose: true });
   // A few that come near are worth offering, so that someone who meant one of them can say so.
   const near = found.filter((f) => !f.candidate.isClose && f.candidate.error < CLOSE * 4).sort((a, b) => a.cost - b.cost).map((f) => f.candidate);
   return [...ranked, ...near].slice(0, MOST_CANDIDATES);
@@ -350,15 +379,19 @@ function pathsFor({ dots, corners, isClosed, tremble }: Prepared, unit: Dot): { 
     const json: MathJson = ["Path", ["Tuple", ...path.parts], ["LessEqual", path.from, "t", path.to]];
     const c: Candidate = {
       id: path.id, name: path.name, form: "path", json, latex: latexOf(json), drawn: null, parameters: [], error: typical / size, worst: worst / size, deviation: typical * unit[1]!,
-      isClose: typical / size <= Math.max(CLOSE, allowance) && worst / size <= Math.max(WORST, allowance * 3), ...extra,
+      isClose: typical / size <= Math.max(CLOSE, allowance) && worst / size <= Math.max(WORST, allowance * 3), trace: traced(real, (_, i) => path.at(path.ts[i]!)), ...extra,
     };
     found.push({ candidate: c, cost: costOf(c, path.count) });
     return c;
   };
 
   if (isClosed) {
-    if (unit.length === 2) for (const isCircle of [true, false]) offerRound(real, unit, size, allowance, isCircle, found);
-    if (corners.length >= 3) offerPolygon(real, corners, unit, offer);
+    if (unit.length === 2) {
+      for (const isCircle of [true, false]) offerRound(real, unit, size, allowance, isCircle, found);
+      offerLeaning(real, unit, size, allowance, found);
+      for (const sides of [3, 4] as const) offerSides(real, unit, size, allowance, sides, found);
+    }
+    if (corners.length > 4 || (corners.length > 2 && unit.length === 3)) offerPolygon(real, corners, unit, offer);
     for (let waves = 1; waves <= 9; waves += 1) {
       const c = offer(closedPath(real, waves, unit));
       if (c.error <= FOLLOWS) break;
@@ -400,39 +433,109 @@ function offerRound(real: Stroke, unit: Dot, size: number, allowance: number, is
   const c: Candidate = {
     id: isCircle ? "circle" : "ellipse", name: isCircle ? "Circle" : "Ellipse", form: "equation", json, latex: latexOf(json), drawn: null,
     parameters: isCircle ? [{ symbol: "h", value: h }, { symbol: "k", value: k }, { symbol: "r", value: rx }] : [{ symbol: "h", value: h }, { symbol: "k", value: k }, { symbol: "a", value: rx }, { symbol: "b", value: ry }],
-    error, worst, deviation: error * size * unit[1]!, isClose: error <= Math.max(CLOSE * 1.4, allowance) && worst <= Math.max(WORST, allowance * 3), outline: { kind: "round", ...tidy },
+    error, worst, deviation: error * size * unit[1]!, isClose: error <= Math.max(NAMED * 0.86, allowance) && worst <= Math.max(WORST * 1.2, allowance * 3), outline: { kind: "round", ...tidy },
+    trace: traced(real, (dot) => onLeaning(dot, { ...tidy, tilt: 0 })),
   };
-  found.push({ candidate: c, cost: costOf(c, isCircle ? 2 : 3.5) });
+  found.push({ candidate: c, cost: costOf(c, isCircle ? 2 : 3.5, NAMED) });
 }
 
+/**
+ * How far off a shape with a name may be drawn before something else is thought
+ * of. Nobody draws a square with four equal sides, and everybody means one.
+ */
+const NAMED = 0.028;
+
+interface Named {
+  id: string;
+  name: string;
+  count: number;
+  path: { parts: MathJson[]; from: number; to: MathJson };
+  parameters: Candidate["parameters"];
+  outline?: Outline;
+  /** The place on it for a dot of the drawing. */
+  on(dot: Dot): Dot;
+}
+function offerNamed(real: Stroke, unit: Dot, size: number, allowance: number, { path, on, count, ...rest }: Named, found: { candidate: Candidate; cost: number }[]): void {
+  const json: MathJson = ["Path", ["Tuple", ...path.parts], ["LessEqual", path.from, "t", path.to]];
+  const away = real.map((dot) => apart(dot.map((v, axis) => v / unit[axis]!), on(dot).map((v, axis) => v / unit[axis]!)));
+  const [error, worst] = [Math.sqrt(away.reduce((sum, a) => sum + a * a, 0) / away.length) / size, Math.max(...away) / size];
+  const c: Candidate = {
+    ...rest, form: "path", json, latex: latexOf(json), drawn: null, error, worst, deviation: error * size * unit[1]!,
+    isClose: error <= Math.max(rest.id === "ellipse-leaning" ? NAMED * 0.86 : NAMED, allowance) && worst <= Math.max(WORST * 1.6, allowance * 3), trace: traced(real, on),
+  };
+  found.push({ candidate: c, cost: costOf(c, count, NAMED) });
+}
+
+/** An ellipse that leans clearly. One that doesn’t is better written as an equation. */
+function offerLeaning(real: Stroke, unit: Dot, size: number, allowance: number, found: { candidate: Candidate; cost: number }[]): void {
+  const exact = leaningThrough(real);
+  if (!exact) return;
+  const [a, b] = exact.radii;
+  if (Math.abs(exact.tilt) < LEVEL_WITHIN || Math.abs(exact.tilt) > 90 - LEVEL_WITHIN || a < b * 1.08) return;
+  const round = (v: number) => toStep(v, unit[0]! * 0.5);
+  const leaning = { center: [round(exact.center[0]), round(exact.center[1])] as [number, number], radii: [round(a), round(b)] as [number, number], tilt: Math.round(exact.tilt) };
+  if (!(leaning.radii[1] > 0)) return;
+  offerNamed(real, unit, size, allowance, {
+    id: "ellipse-leaning", name: "Ellipse", count: 4.2, path: leaningPath(leaning, unit), on: (dot) => onLeaning(dot, leaning),
+    parameters: [{ symbol: "h", value: leaning.center[0] }, { symbol: "k", value: leaning.center[1] }, { symbol: "a", value: leaning.radii[0] }, { symbol: "b", value: leaning.radii[1] }, { symbol: "θ", value: leaning.tilt }],
+  }, found);
+}
+
+/** Triangles and four-sided shapes, both as they were drawn and as the more regular ones they may have been meant as. */
+function offerSides(real: Stroke, unit: Dot, size: number, allowance: number, count: 3 | 4, found: { candidate: Candidate; cost: number }[]): void {
+  const sides = straightSides(real.map((dot) => dot.map((v, axis) => v / unit[axis]!)), count);
+  if (!sides || sides.typical > size * NAMED * 1.3) return;
+  const corners = sides.corners.map((dot) => dot.map((v, axis) => v * unit[axis]!));
+  const offer = (name: string, cost: number, points: readonly Dot[], extra: Partial<Named> = {}) => {
+    const { path, fixed } = outlinePath(points, unit);
+    offerNamed(real, unit, size, allowance, { id: name.toLowerCase(), name, count: cost, path, parameters: [], on: (dot) => onPolygon(dot, fixed, unit), ...extra }, found);
+  };
+  offer(count === 3 ? "Triangle" : "Four-sided shape", count === 3 ? 4 : 6, levelled(corners));
+  const box = count === 4 ? boxFrom(corners) : null;
+  if (!box) return;
+  for (const { name, box: made, count } of boxesFrom(box, unit)) offer(name, count, cornersOfBox(made), boxFacts(made));
+}
+
+/** The boxes that a box may have been meant as, tidied. */
+function boxesFrom(box: Box, unit: Dot): { name: string; box: Box; count: number }[] {
+  const round = (v: number, axis = 0) => toStep(v, unit[axis]! * 0.5);
+  const tidy = ({ center, width, height, tilt }: Box): Box => ({ center: [round(center[0]), round(center[1], 1)], width: 2 * round(width / 2), height: 2 * round(height / 2, 1), tilt });
+  const isLevel = Math.abs(box.tilt) < LEVEL_WITHIN;
+  const tilt = isLevel ? 0 : Math.round(box.tilt);
+  const isEven = Math.abs(box.width - box.height) < EVEN_WITHIN * Math.max(box.width, box.height);
+  const side = (box.width + box.height) / 2;
+  return [
+    { name: "Rectangle", box: tidy({ ...box, tilt }), count: isLevel ? 3 : 3.8 },
+    ...(isEven ? [{ name: "Square", box: { ...tidy({ ...box, width: side, height: side, tilt }), height: 2 * round(side / 2) }, count: isLevel ? 1.6 : 2.4 }] : []),
+  ];
+}
+const boxFacts = (box: Box): Pick<Named, "outline" | "parameters"> => ({
+  outline: { kind: "rectangle", ...box },
+  parameters: [...(box.width === box.height ? [{ symbol: "side", value: box.width }] : [{ symbol: "width", value: box.width }, { symbol: "height", value: box.height }]), ...(box.tilt === 0 ? [] : [{ symbol: "turned", value: box.tilt }])],
+});
+/** Distances are judged by eye, so the nearest place is looked for in pixels. */
+const onPolygon = (dot: Dot, corners: readonly Dot[], unit: Dot): Dot => {
+  const pixels = (p: Dot) => p.map((v, axis) => v / unit[axis]!);
+  return onSides(pixels(dot), corners.map(pixels)).map((v, axis) => v * unit[axis]!);
+};
+/** Round some corners and back to the first of them. */
+function outlinePath(corners: readonly Dot[], unit: Dot): { path: Named["path"]; fixed: Dot[] } {
+  const round = [...corners, corners[0]!];
+  const path = cornerPath(round, round, round.map((_, i) => i), "", unit);
+  return { path, fixed: corners.map((_, i) => path.at(i)) };
+}
+
+/** Five corners and more, each of them seen in the drawing. */
 function offerPolygon(real: Stroke, corners: number[], unit: Dot, offer: (path: Path, extra?: Partial<Candidate>) => Candidate): void {
   const first = corners[0]!;
   const n = real.length - 1;
   // Starting at a corner, instead of wherever the finger happened to.
   const turned: Stroke = [...real.slice(first, n), ...real.slice(0, first + 1)];
   const places = [...corners.map((c) => c - first), n];
-  const points = [...corners.map((c) => real[c]!), real[first]!];
-  const upright = corners.length === 4 ? uprightBox(points, unit) : null;
-  const path = cornerPath(upright?.points ?? points, turned, places, upright ? "Rectangle" : corners.length === 3 ? "Triangle" : "Polygon", unit);
+  const path = cornerPath([...corners.map((c) => real[c]!), real[first]!], turned, places, corners.length === 3 ? "Triangle" : "Polygon", unit);
   const { typical, worst } = worstOf(turned, path, unit);
   const size = sizeOf(real.map((dot) => dot.map((v, axis) => v / unit[axis]!)));
-  offer(path, { error: typical / size, worst: worst / size, deviation: typical * unit[1]!, isClose: typical / size <= CLOSE * 1.6 && worst / size <= WORST * 1.2, ...(upright ? { outline: upright.outline } : {}) });
-}
-
-/** Four corners that are nearly a rectangle with level sides are meant as one. */
-function uprightBox(points: Dot[], unit: Dot): { points: Dot[]; outline: Outline } | null {
-  const four = points.slice(0, 4);
-  const [cx, cy] = [0, 1].map((axis) => four.reduce((sum, p) => sum + p[axis]!, 0) / 4) as [number, number];
-  const signs = four.map((p) => [Math.sign(p[0]! - cx), Math.sign(p[1]! - cy)] as const);
-  if (new Set(signs.map(String)).size !== 4) return null;
-  const half = [0, 1].map((axis) => four.reduce((sum, p) => sum + Math.abs(p[axis]! - [cx, cy][axis]!), 0) / 4) as [number, number];
-  const tilt = Math.max(...four.map((p, i) => Math.hypot((p[0]! - cx - signs[i]![0] * half[0]) / unit[0]!, (p[1]! - cy - signs[i]![1] * half[1]) / unit[1]!)));
-  if (tilt > Math.hypot(half[0] / unit[0]!, half[1] / unit[1]!) * 0.16) return null;
-  const round = (v: number, axis: number) => toStep(v, unit[axis]! * 0.5);
-  const box = { center: [round(cx, 0), round(cy, 1)] as [number, number], width: 2 * round(half[0], 0), height: 2 * round(half[1], 1) };
-  const corner = (s: readonly [number, number]): Dot => [box.center[0] + (s[0] * box.width) / 2, box.center[1] + (s[1] * box.height) / 2];
-  const placed = signs.map(corner);
-  return { points: [...placed, placed[0]!], outline: { kind: "rectangle", ...box } };
+  offer(path, { error: typical / size, worst: worst / size, deviation: typical * unit[1]!, isClose: typical / size <= CLOSE * 1.6 && worst / size <= WORST * 1.2, trace: traced(turned, (_, i) => path.at(path.ts[i]!)) });
 }
 
 /** Strokes from left to right that don’t overlap, or null if they do. */
@@ -447,6 +550,7 @@ function severalPieces(prepared: Prepared[], unit: Dot): Candidate | null {
   const inline = inOrder(prepared);
   if (!inline) return null;
   const rules: MathJson[] = [];
+  const trace: Candidate["trace"] = { from: [], to: [] };
   let [total, dots, worst, end] = [0, 0, 0, -Infinity];
   const sizes = inline.map((p) => sizeOf(p.dots));
   const size = sizeOf(inline.flatMap((p) => p.dots));
@@ -462,11 +566,13 @@ function severalPieces(prepared: Prepared[], unit: Dot): Candidate | null {
     if (best.form === "pieces") rules.push(...(right as MathJson[]).slice(1));
     else rules.push(between(low, "x", high, i === inline.length - 1 || extent(inline[i + 1]!.dots, 0)[0] * unit[0]! > high + step), right);
     end = high;
+    trace.from.push(...best.trace.from);
+    trace.to.push(...best.trace.to);
     total += (best.error * sizes[i]!) ** 2 * p.dots.length;
     dots += p.dots.length;
     worst = Math.max(worst, best.worst * sizes[i]!);
   }
   const json: MathJson = ["Equal", "y", ["Which", ...rules]];
   const error = Math.sqrt(total / dots) / size;
-  return { id: "pieces", name: `${inline.length} pieces`, form: "pieces", json, latex: latexOf(json), drawn: null, parameters: [], error, worst: worst / size, deviation: error * size * unit[1]!, isClose: true };
+  return { id: "pieces", name: `${inline.length} pieces`, form: "pieces", json, latex: latexOf(json), drawn: null, parameters: [], error, worst: worst / size, deviation: error * size * unit[1]!, isClose: true, trace };
 }

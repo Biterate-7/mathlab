@@ -52,7 +52,7 @@ test("a curve is moved by its vertex, its equation goes with it, and each move i
   await expect.poll(async () => (await curvePath(graph, COLORS.blue)).some((d) => d.length > 200)).toBe(true);
   const typed = await latexIn(graph);
   await takeUp(page, graph);
-  await mode(page, "Manipulate");
+  await mode(page, "Deform");
   await drag(page, "Vertex", 120, -60);
   const moved = await latexIn(graph);
   expect(moved).not.toEqual(typed);
@@ -76,34 +76,66 @@ test("a curve is moved by its vertex, its equation goes with it, and each move i
   expect(errors).toEqual([]);
 });
 
-test("a drawn curve is read, decided on, and only then put on the graph", async ({ page }) => {
+const written = async (block: Locator) => (await latexIn(block)).filter(Boolean);
+const named = (page: Page) => page.getByTestId("reading-name");
+
+test("a drawn curve goes on the graph as what was meant, and can be read another way or given back", async ({ page }) => {
   const errors = watchForErrors(page);
   await start(page);
   const graph = await add(page, "Graph");
   await takeUp(page, graph);
   await mode(page, "Draw");
   const [x, y] = await middle(graph.getByTestId("graph-plot"));
-  await draw(page, curve(70, (s) => [x - 160 + 320 * s, y + 90 - 320 * (s - 0.5) ** 2 * 1.5]));
-  await page.getByRole("button", { name: "Done drawing" }).click();
-  await expect(page.getByTestId("reading-name")).toHaveText("Parabola");
-  await expect(page.getByTestId("reading-accuracy")).toContainText("Off by");
-  expect((await latexIn(graph)).filter(Boolean)).toEqual([]);
-  // Another reading of the same line, and back.
+  await draw(page, curve(70, (s) => [x - 160 + 320 * s, y + 90 - 320 * (s - 0.5) ** 2 * 1.5 + 2 * Math.sin(37 * s)]));
+  // Nobody has to say that it is finished.
+  await expect(named(page)).toHaveText("Parabola");
+  await expect.poll(() => written(graph)).toEqual([expect.stringMatching(/^y=.*x.*\^\{2\}/)]);
+  const [parabola] = await written(graph);
+  // Another reading of the same line takes its place, and back.
   await page.getByRole("button", { name: "Next reading" }).click();
-  await expect(page.getByTestId("reading-name")).not.toHaveText("Parabola");
+  await expect(named(page)).not.toHaveText("Parabola");
+  await expect.poll(async () => (await written(graph))[0]).not.toBe(parabola);
+  expect(await written(graph)).toHaveLength(1);
   await page.getByRole("button", { name: "Previous reading" }).click();
-  await page.getByRole("button", { name: "Keep", exact: true }).click();
-  await expect.poll(async () => (await latexIn(graph)).filter(Boolean)).toEqual([expect.stringMatching(/^y=/)]);
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(async () => (await latexIn(graph)).filter(Boolean)).toEqual([]);
+  await expect.poll(() => written(graph)).toEqual([parabola]);
+  // The line as it was drawn, which can then be kept as it is.
+  await page.getByRole("button", { name: "Original" }).click();
+  await expect.poll(() => written(graph)).toEqual([]);
+  await page.getByRole("button", { name: "Keep as drawn" }).click();
+  await expect(named(page)).toHaveText("Freeform curve");
+  await expect.poll(async () => (await written(graph)).length).toBe(1);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(() => written(graph)).toEqual([]);
+  expect(errors).toEqual([]);
+});
 
-  // What is thrown away leaves nothing.
-  await draw(page, curve(30, (s) => [x - 100 + 200 * s, y - 60 * s]));
-  await page.getByRole("button", { name: "Done drawing" }).click();
-  await expect(page.getByTestId("reading-name")).toHaveText("Straight line");
-  await page.getByRole("button", { name: "Discard" }).click();
-  await expect(page.getByTestId("reading-name")).toHaveCount(0);
-  expect((await latexIn(graph)).filter(Boolean)).toEqual([]);
+test("rough shapes are put right, and what is no shape stays as it was drawn", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const graph = await add(page, "Graph");
+  await takeUp(page, graph);
+  await mode(page, "Draw");
+  const [x, y] = await middle(graph.getByTestId("graph-plot"));
+  const wobble = (s: number, by = 3) => by * (Math.sin(41 * s) + 0.6 * Math.sin(67 * s + 1));
+  const along = (corners: Place[], by = 3) => curve(26 * (corners.length - 1), (s): Place => {
+    const at = Math.min(corners.length - 1.0001, s * (corners.length - 1));
+    const [a, b] = [corners[Math.floor(at)]!, corners[Math.floor(at) + 1]!];
+    return [a[0] + (b[0] - a[0]) * (at % 1) + wobble(s, by), a[1] + (b[1] - a[1]) * (at % 1) + wobble(s + 0.3, by)];
+  });
+  const shapes: [string, Place[]][] = [
+    ["Straight line", along([[x - 170, y + 60], [x + 150, y - 90]])],
+    ["Circle", curve(90, (s) => { const [r, a] = [105 + wobble(s), 0.4 + 2 * Math.PI * s]; return [x + r * Math.cos(a), y + 0.97 * r * Math.sin(a)]; })],
+    ["Rectangle", along([[x - 150, y - 70], [x + 146, y - 76], [x + 152, y + 72], [x - 147, y + 77], [x - 151, y - 66]])],
+    ["Triangle", along([[x - 130, y + 80], [x + 140, y + 84], [x + 20, y - 110], [x - 127, y + 77]])],
+    ["Freeform curve", curve(90, (s) => [x - 180 + 360 * s, y - 80 * Math.sin(2 + 7 * s ** 2) * (0.3 + s) - 40 * Math.sin(17 * s) * s])],
+  ];
+  for (const [name, places] of shapes) {
+    await draw(page, places);
+    await expect(named(page), name).toHaveText(name);
+    await expect.poll(async () => (await written(graph)).length, { message: name }).toBeGreaterThan(0);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(() => written(graph), { message: name }).toEqual([]);
+  }
   expect(errors).toEqual([]);
 });
 
@@ -120,7 +152,7 @@ test("a profile is turned into a solid with slices, and undoing it goes back to 
   await page.getByRole("button", { name: "Turn about x" }).click();
   await expect(reading(page)).toContainText("Volume");
   await expect(handle(page, "Slice")).toBeAttached();
-  await expect(page.getByRole("radio", { name: "Manipulate" })).toBeChecked();
+  await expect(page.getByRole("radio", { name: "Deform" })).toBeChecked();
   expect(await blockIds(page)).toHaveLength(before.length + 1);
 
   await page.getByRole("button", { name: "Undo" }).click();
@@ -144,7 +176,7 @@ test("the slice, the limits and the turn of a solid of revolution follow the han
   expect(await slice.inputValue()).not.toBe(typed);
 
   await takeUp(page, block);
-  await mode(page, "Manipulate");
+  await mode(page, "Deform");
   await expect(reading(page)).toContainText("Slice");
   const text = () => reading(page).innerText();
   const [first] = [await text()];
@@ -173,7 +205,7 @@ test("solids, surfaces and integrals are changed by hand, and say what they have
     const skip = page.getByRole("button", { name: "Skip introduction" });
     await expect(skip.or(page.getByRole("radiogroup", { name: "What hands do" })).first()).toBeVisible();
     if (await skip.isVisible()) await skip.click();
-    await mode(page, "Manipulate");
+    await mode(page, "Deform");
     // Once the engine is ready, so that what it says is the same before and after.
     await expect(reading(page), name).toContainText(before);
     const was = await reading(page).innerText();
@@ -205,5 +237,62 @@ test("a line drawn in space becomes a curve of its own, and is still there after
   await reload(page);
   await expect(page.locator("[data-block-type=visualisation]")).toHaveCount(2);
   await expect(page.locator("[data-block-type=visualisation]").nth(1).getByRole("application")).toHaveAttribute("data-engine", "ready");
+  expect(errors).toEqual([]);
+});
+
+/** What the panel says of where an object is: the three numbers, and how far it is turned. */
+async function lying(page: Page): Promise<{ at: number[]; turned: string }> {
+  const text = (await reading(page).innerText()).replace(/\s+/g, " ").replaceAll("−", "-");
+  return { at: /Moved by \(([^)]*)\)/.exec(text)![1]!.split(",").map(Number), turned: /Turned by (.*?)(?: Put back|$)/.exec(text)![1]! };
+}
+
+test("an object is grabbed, turned and put back, and what it is stays the same", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const block = await visualise(page, "Solid of revolution");
+  await expect(block.getByRole("application")).toHaveAttribute("data-engine", "ready");
+  const maths = await latexIn(block);
+  await takeUp(page, block);
+  await mode(page, "Grab");
+  const [x, y] = await middle(page.getByRole("application").first());
+  await expect.poll(() => lying(page)).toEqual({ at: [0, 0, 0], turned: "0°" });
+
+  // Sideways and up, and towards the person with the wheel.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, y - 60, { steps: 8 });
+  const flat = await lying(page);
+  await page.mouse.wheel(0, -200);
+  await expect.poll(async () => (await lying(page)).at).not.toEqual(flat.at);
+  await page.mouse.up();
+  const moved = await lying(page);
+  expect(moved.at.every((v) => Math.abs(v) > 0.01)).toBe(true);
+  expect(moved.turned).toBe("0°");
+
+  // Taken hold of again, it starts from where it is.
+  await page.mouse.move(x + 120, y - 60);
+  await page.mouse.down();
+  await page.mouse.move(x + 121, y - 60);
+  const again = await lying(page);
+  expect(Math.hypot(...again.at.map((v, i) => v - moved.at[i]!))).toBeLessThan(0.1);
+  await page.mouse.up();
+
+  await mode(page, "Rotate");
+  await page.mouse.move(x + 120, y - 60);
+  await page.mouse.down();
+  await page.mouse.move(x + 190, y - 10, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => (await lying(page)).turned).toMatch(/\d+(\.\d+)?° about \(/);
+  expect(await latexIn(block)).toEqual(maths);
+
+  // It is kept, and can be taken back or put back.
+  const turned = (await lying(page)).turned;
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(async () => (await lying(page)).turned).toBe("0°");
+  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await expect.poll(async () => (await lying(page)).turned).toBe(turned);
+  await page.getByRole("button", { name: "Put back" }).click();
+  await expect.poll(() => lying(page)).toEqual({ at: [0, 0, 0], turned: "0°" });
+  await expect(page.getByRole("button", { name: "Put back" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });

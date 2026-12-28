@@ -18,7 +18,7 @@ function scene(change: Partial<Stage>) {
   const modes: Mode[] = [];
   let state!: EngineState;
   const performer = new Performer((raw, time) => {
-    const result = engine.update({ hands: tracker.update({ time, aspect: ASPECT, hands: raw }, smoothingFor(DEFAULT_SETTINGS.smoothing)), time, aspect: ASPECT, stage, settings: DEFAULT_SETTINGS });
+    const result = engine.update({ hands: tracker.update({ time, aspect: ASPECT, hands: raw }, () => smoothingFor(DEFAULT_SETTINGS.smoothing)), time, aspect: ASPECT, stage, settings: DEFAULT_SETTINGS });
     state = result.state;
     commands.push(...result.commands.map((c) => ({ ...c, time })));
     if (modes.at(-1) !== state.mode) modes.push(state.mode);

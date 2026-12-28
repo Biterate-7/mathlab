@@ -55,9 +55,17 @@ export function zoomAsked(start: number, now: number, sensitivity: number): numb
   return Math.sign(change) * Math.max(0, Math.abs(change) - DEAD_ZONE) * sensitivity * 1.5;
 }
 
+/** The same for a thing held in both hands. It keeps to the hands: twice as far apart is twice as large. */
+export function stretchAsked(start: number, now: number): number {
+  if (!(start > 0) || !(now > 0)) return 0;
+  const change = Math.log(now / start);
+  return Math.sign(change) * Math.max(0, Math.abs(change) - DEAD_ZONE);
+}
+
 /** The fastest a graph may be magnified: about nine times in a second. */
 const FASTEST = 2.2;
-const SETTLE_SECONDS = 0.07;
+/** Short, since the hands have been steadied already and `Glide` smooths what is shown. */
+const SETTLE_SECONDS = 0.03;
 /** The next step from the magnification shown towards the one asked for. Both are logarithms. */
 export function zoomStep(shown: number, asked: number, seconds: number): number {
   const step = (asked - shown) * (1 - Math.exp(-seconds / SETTLE_SECONDS));

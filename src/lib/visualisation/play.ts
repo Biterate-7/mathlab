@@ -8,7 +8,7 @@ export const figureIn = (blockId: string): Figure | null => {
   return block?.type === "visualisation" ? block.content.figure : null;
 };
 
-const prefersCalm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const prefersCalm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** The figure each animation started from. */
 const startedFrom = new Map<string, Figure>();

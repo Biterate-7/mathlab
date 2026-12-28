@@ -10,12 +10,13 @@ import { INSIDE } from "@/lib/space/hull";
 import type { Sight } from "@/lib/space/sight";
 import type { Hold } from "./change";
 import { writtenAs } from "./profile";
-import { pulledFrom } from "./pull";
+import { pulledAlong, pulledFrom, pulledRound, type Hands } from "./pull";
 import { PALETTE, label as short } from "./scene";
+import { stretchedSurface } from "./stretch";
 
 /** What a surface becomes while something of it is held. */
 export interface SurfaceChange {
-  patch: Partial<Pick<Surface, "expression" | "xRange" | "yRange" | "slice">>;
+  patch: Partial<Pick<Surface, "expression" | "xRange" | "yRange" | "slice" | "placement">>;
   /** The right-hand side, to draw it from until what was saved has been read. */
   json: MathJson;
   /** Heights stay drawn at the same multiple of their size while a hand holds one of them. */
@@ -237,12 +238,18 @@ function tallest(form: SurfaceForm, { xRange: [x0, x1], yRange: [y0, y1] }: Surf
   return most > 1e-6 ? best : null;
 }
 
-/** Both hands make the surface taller or flatter. */
-export const gatherSurface = (figure: Surface, { json, stretch }: Pick<SurfaceNow, "json" | "stretch">, hold: Hold<SurfaceChange>): Grip => {
-  const form = readSurfaceForm(json);
-  return hold("Height changed", () => null, (by) => {
-    const round = (v: number) => significant(v, 3);
-    const made = surfaceJson(form.plane ? { ...form, plane: { p: round(form.plane.p * by), q: round(form.plane.q * by) } } : { ...form, a: round(form.a * by) });
-    return { patch: { expression: writtenAs(figure.expression, made) }, json: made, stretch };
+/** Both hands draw the surface out: upwards, along x, along y, or, held level but across both, along the two together. */
+export function gatherSurface(figure: Surface, now: Pick<SurfaceNow, "json" | "stretch">, sight: Sight, hands: Hands, hold: Hold<SurfaceChange>): Grip {
+  const { xRange: [x0, x1], yRange: [y0, y1] } = figure;
+  const [x, y] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const z = compile(now.json, ["x", "y"])(x, y);
+  const middle: Vector = [x, y, (Number.isFinite(z) ? z : 0) * now.stretch];
+  const upwards = pulledRound(sight, hands, middle, UP) === "along";
+  const way = upwards ? "z" : pulledAlong(sight, hands, middle, [{ what: "x", way: EAST }, { what: "y", way: NORTH }] as const);
+  return hold(upwards ? "Height changed" : way ? `Drawn out along ${way}` : "Drawn out", () => null, ({ factor }) => {
+    const by = significant(factor, 3);
+    const change = upwards ? stretchedSurface(figure, now, [1, 1], by) : stretchedSurface(figure, now, [way === "y" ? 1 : by, way === "x" ? 1 : by], 1);
+    const { xRange = figure.xRange, yRange = figure.yRange } = change.patch;
+    return [...xRange, ...yRange].every((v) => Math.abs(v) <= LIMIT) ? change : null;
   });
-};
+}

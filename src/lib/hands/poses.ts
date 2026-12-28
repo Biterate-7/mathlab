@@ -12,7 +12,11 @@ export interface PoseLimits {
 
 /** However loosely someone pinches, it ends by the time the tips are this many times further apart than where one can begin. */
 export const PINCH_RELEASE = 1.28;
-const OPENED_BY = 0.12;
+/**
+ * In palm lengths. The model puts touching tips up to 0.17 further apart from one
+ * moment to the next while a hand starts to move, and that isn't letting go.
+ */
+const OPENED_BY = 0.18;
 /**
  * Where a pinch ends, given how tight it has been. Someone who held on tightly
  * has let go when the tips are apart at all, even if the hand then goes limp

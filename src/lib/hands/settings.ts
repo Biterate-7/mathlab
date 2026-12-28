@@ -29,6 +29,8 @@ const settingsSchema = z.object({
   pinch: between(RANGES.pinch.min, RANGES.pinch.max, 0.32),
   /** Which hand points, moves and turns. Zooming always takes both. */
   hand: z.enum(["either", "left", "right"]).catch("either"),
+  /** What becomes of a drawing: what was meant by it, the drawing itself without its tremble, or what was meant on round numbers. */
+  drawing: z.enum(["smart", "smooth", "precise"]).catch("smart"),
   preview: z.enum(["small", "large", "hidden"]).catch("small"),
   /** The introduction has been finished or skipped. */
   introduced: z.boolean().catch(false),

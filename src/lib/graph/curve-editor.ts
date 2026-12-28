@@ -1,5 +1,5 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { REACH, between, type Grip, type Handle } from "@/lib/hands/handles";
+import { REACH, between, type Grip, type Handle, type Pull } from "@/lib/hands/handles";
 import type { Spot } from "@/lib/hands/types";
 import { createPlot, type Plot } from "@/lib/math/plot";
 import type { MathJson } from "@/lib/math/types";
@@ -140,26 +140,31 @@ export class CurveEditor {
     return handles;
   }
 
-  /** Both hands change the size of a curve that has one, such as a circle or a path. */
-  gather(v: Viewport): Grip | null {
+  /** Both hands change the size of a curve that has one, such as a circle or a path, and carry it along. */
+  gather(v: Viewport, size: Size): Grip | null {
     const window = windowOf(v);
     const { selected } = this;
     const shape = selected && this.shape(selected, window);
     const controls = shape?.controls(window) ?? [];
     const [centre, edge] = [controls.find((c) => c.id === "centre"), controls.find((c) => c.id === "right" || c.id === "size")];
     if (!selected || !shape || !edge || shape.name === "Ellipse") return null;
-    let factor = 1;
+    let by: Pull = { factor: 1, dx: 0, dy: 0, twist: 0 };
     let grip: Grip | null = null;
-    const take = () => (grip ??= this.hold(selected, shape, "Size changed", () => {
+    const sized = (factor: number): Shape => {
       if (centre) return shape.drag(edge.id, { x: centre.x + (edge.x - centre.x) * factor, y: edge.y }, window);
       // The corner of a path’s box moves away from the middle of the box.
       const middle = middleOf(shape, window);
       return shape.drag(edge.id, { x: middle.x + (edge.x - middle.x) * factor, y: middle.y + (edge.y - middle.y) * factor }, window);
+    };
+    const [across, up] = [(v.xMax - v.xMin) / size.width, (v.yMax - v.yMin) / size.height];
+    const take = () => (grip ??= this.hold(selected, shape, "Size changed", () => {
+      const larger = sized(by.factor);
+      return by.dx === 0 && by.dy === 0 ? larger : larger.shift(by.dx * across, -by.dy * up, window);
     }));
     return {
       move: () => undefined,
-      stretch: (by) => {
-        factor = by;
+      stretch: (pull) => {
+        by = pull;
         take().move({ left: 0, top: 0 });
       },
       drop: () => grip?.drop(),

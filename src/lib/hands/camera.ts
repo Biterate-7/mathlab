@@ -4,7 +4,7 @@ import { isProblem, problem, type HandProblem } from "./problems";
 export interface Camera {
   /** For the preview on the page. */
   stream: MediaStream;
-  /** Calls back for each new picture until the returned function is called. */
+  /** Calls back for each new picture until the returned function is called, with when it was taken. */
   watch(onPicture: (time: number) => void): () => void;
   /** The current picture, for the tracker. Null if there is none yet. */
   grab(): Promise<ImageBitmap | null>;
@@ -86,8 +86,8 @@ export const openCamera: OpenCamera = async (onLost) => {
         if (!isWatching) return;
         // Called once for each new picture where the browser can. Elsewhere the screen's own rhythm is used, skipping repeats.
         request = byFrame
-          ? video.requestVideoFrameCallback((now) => {
-              onPicture(now);
+          ? video.requestVideoFrameCallback((now, { captureTime }) => {
+              onPicture(takenAt(now, captureTime));
               next();
             })
           : requestAnimationFrame((now) => {
@@ -122,6 +122,10 @@ export const openCamera: OpenCamera = async (onLost) => {
     close,
   };
 };
+
+/** Not every browser says when a picture was taken, and not every camera is right about it. Then it counts as taken when it came. */
+const OLDEST_MS = 400;
+export const takenAt = (now: number, captured: number | undefined): number => (captured !== undefined && captured <= now && now - captured < OLDEST_MS ? captured : now);
 
 export function problemFrom(error: unknown): HandProblem {
   if (isProblem(error)) return error;

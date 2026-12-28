@@ -6,7 +6,7 @@ import type { RawHand } from "@/lib/hands/types";
 import { ASPECT, Performer, rawHand, type Acted } from "../hands/performer";
 import { noise } from "../hands/hand-model";
 
-const smoothing = smoothingFor(0.5);
+const smoothing = () => smoothingFor(0.5);
 
 describe("reading reported landmarks", () => {
   it("mirrors them and measures both ways in heights of the picture", () => {
@@ -68,9 +68,9 @@ describe("smoothing", () => {
   });
   it("starts afresh after a gap, and ignores a repeated time", () => {
     const filter = new PointFilter();
-    filter.next({ x: 0, y: 0, z: 0 }, 1000, 0.25, smoothing);
-    expect(filter.next({ x: 1, y: 0, z: 0 }, 1000, 0.25, smoothing).x).toBe(0);
-    expect(filter.next({ x: 1, y: 0, z: 0 }, 2000, 0.25, smoothing).x).toBe(1);
+    filter.next({ x: 0, y: 0, z: 0 }, 1000, 0.25, smoothing());
+    expect(filter.next({ x: 1, y: 0, z: 0 }, 1000, 0.25, smoothing()).x).toBe(0);
+    expect(filter.next({ x: 1, y: 0, z: 0 }, 2000, 0.25, smoothing()).x).toBe(1);
   });
 });
 

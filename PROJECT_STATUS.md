@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 26 December 2026, at the end of Phase 4 (mathematics in words).
+Last updated 27 December 2026, after the second version of hand interaction.
 
 **Mathematics can be written in words.** Commands have still not run with the real Claude, because this computer has no Claude
 credentials. The new visualisation tools are tested against a scripted stand-in, so how well Claude chooses them is
@@ -16,6 +16,7 @@ unproven. Once access is set up, `npm run test:live` checks it.
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
 | 3D | Cube, cuboid, sphere, cylinder, cone, plane, and surfaces z = f(x, y). Measurements, cross-sections, camera. |
+| Hands | Optional, with the camera, read on this computer. Navigate, grab, rotate and deform; drawing that is put right into lines, shapes, functions or a smooth curve; two hands. The mouse does all of it too. See `src/lib/hands/README.md`. |
 | Commands on figures | Create, change, play and read figures. A follow-up such as "make it 100 rectangles" changes the figure that is there. |
 | Version history | Named commits, comparison of any two versions, restore. A commit of the current state is made before a restore. |
 | PDF export | Full notebook, clean notes and study edition, on A4 or Letter, for a notebook or one page, with a preview. |
@@ -49,7 +50,9 @@ areas, volumes of revolution, measurements of standard solids.
 
 - Words are understood in English only, from a written grammar. A phrase it doesn't know is refused, not guessed.
 - Reloading the page discards entries still waiting to be accepted. Equation names are shown, but can only be given in words.
-- Not tried with the real Claude, or any browser but Chromium. 3D was checked with software rendering, not a graphics card.
+- Not tried with the real Claude, or any browser but Chromium. 3D is tested with software rendering, and was measured with a graphics card too.
+- Hand tracking has been tested with drawn hands in front of the real model, and not yet with people. Its README lists what to try.
+- Without a graphics card hands are read about ten times a second in 3D, so objects follow a fifth of a second or more behind.
 - Mathematics in a PDF is drawn as outlines. It prints sharply but can't be selected, searched or read by a screen reader.
 - PDF text covers Latin, Greek and Cyrillic. Other scripts are left out, with a warning before the export.
 - A figure that doesn't fit moves to the next page, which can leave white space above it.
@@ -65,8 +68,8 @@ areas, volumes of revolution, measurements of standard solids.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | 627 pass |
-| Browser, production build, a stand-in for Claude | 54 pass |
+| Unit and integration | 1243 pass |
+| Browser, production build, a stand-in for Claude | 76 pass, 12 of them with drawn hands in front of a stand-in camera |
 | Live, real Claude | **Not run: no credentials** |
 
 Before Phase 3 changed anything, 31 of the 39 browser tests passed on this computer. The rest timed out while the maths engine

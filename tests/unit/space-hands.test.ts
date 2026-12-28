@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { readPaths } from "@/lib/form/read";
-import type { Grip, Handle } from "@/lib/hands/handles";
+import type { Grip, Handle, Pull } from "@/lib/hands/handles";
 import type { Spot } from "@/lib/hands/types";
 import { compile } from "@/lib/math/compile";
 import { parseExpression } from "@/lib/math/evaluate";
@@ -13,6 +13,7 @@ import { homeCamera } from "@/lib/space/camera";
 import { placed, size, subtract } from "@/lib/space/geometry";
 import { formScene } from "@/lib/space/form-scene";
 import { FlatSheet, inTheAir } from "@/lib/space/sheet";
+import { anglesOf } from "@/lib/space/placement";
 import { Sight } from "@/lib/space/sight";
 import { revolutionScene, solidScene, surfaceScene } from "@/lib/space/space-scene";
 import { areaHandles, gatherArea, regionNow, type AreaChange } from "@/lib/visualisation/area-handles";
@@ -20,7 +21,7 @@ import { Change } from "@/lib/visualisation/change";
 import { formHandles, gatherForm, type FormChange } from "@/lib/visualisation/form-handles";
 import { gatherRevolution, revolutionHandles, type RevolutionChange, type Turned } from "@/lib/visualisation/revolution-handles";
 import { regionWithoutArea } from "@/lib/visualisation/profile";
-import { anglesOf, gatherSolid, quickSolid, solidHandles, type SolidChange } from "@/lib/visualisation/solid-handles";
+import { gatherSolid, quickSolid, solidHandles, type SolidChange } from "@/lib/visualisation/solid-handles";
 import { gatherSurface, surfaceHandles, type SurfaceChange } from "@/lib/visualisation/surface-handles";
 
 const L = String.raw;
@@ -48,6 +49,12 @@ function carry(handle: Handle & { spot: Spot }, left: number, top: number): void
   for (let i = 1; i <= 5; i += 1) grip.move(offset(handle.spot, (left * i) / 5, (top * i) / 5));
   grip.drop();
 }
+/** Two hands so many times as far apart as they were. */
+const apart = (factor: number): Pull => ({ factor, dx: 0, dy: 0, twist: 0 });
+/** Where the two hands are, either side of the middle of the picture. */
+const LEVEL: [Spot, Spot] = [{ left: 540, top: 380 }, { left: 740, top: 380 }];
+const UPRIGHT: [Spot, Spot] = [{ left: 640, top: 280 }, { left: 640, top: 480 }];
+const SLANTED: [Spot, Spot] = [{ left: 560, top: 460 }, { left: 720, top: 300 }];
 const last = <T,>() => commits.at(-1)![1] as T;
 
 describe("seeing where things are", () => {
@@ -144,11 +151,24 @@ describe("a solid of revolution", () => {
       for (const x of [0.5, 1, 2, 3.7]) expect(saved(x)).toBeCloseTo(shown(x), 8);
     }
   });
-  it("grows with both hands", () => {
-    const grip = gatherRevolution(figure, region, changing<RevolutionChange>().hold) as Grip;
-    grip.stretch!(2);
-    grip.drop();
-    expect(compile(last<RevolutionChange>().region.json, ["x"])(4)).toBeCloseTo(4, 6);
+  it("grows out from its axis, along it, or both ways, as the hands lie", () => {
+    // Seen from the front, with the x-axis running across the picture.
+    const front = new Sight({ ...CAMERA, azimuth: -90, elevation: 10 }, 1280, 760);
+    const pulled = (hands: [Spot, Spot]) => {
+      const grip = gatherRevolution(figure, region, front, hands, changing<RevolutionChange>().hold) as Grip;
+      grip.stretch!(apart(2));
+      grip.drop();
+      const { region: { json, low, high }, patch } = last<RevolutionChange>();
+      // What is saved is what is drawn.
+      for (const x of [0.5, 1, 3]) expect(compile(parse(patch.expression!), ["x"])(x)).toBeCloseTo(compile(json, ["x"])(x), 8);
+      return { f: compile(json, ["x"]), low, high };
+    };
+    const taller = pulled(UPRIGHT);
+    expect([taller.f(4), taller.high]).toEqual([expect.closeTo(4, 6), 4]);
+    const longer = pulled(LEVEL);
+    expect([longer.f(8), longer.high]).toEqual([expect.closeTo(2, 3), 8]);
+    const larger = pulled(SLANTED);
+    expect([larger.f(8), larger.high]).toEqual([expect.closeTo(4, 2), 8]);
   });
 });
 
@@ -194,11 +214,24 @@ describe("solids", () => {
   it("grows with both hands, whatever its shape, and can still be drawn", () => {
     for (const shape of ["cube", "cuboid", "sphere", "cylinder", "cone", "plane"] as const) {
       const s = solid({ shape });
-      const grip = gatherSolid(s, changing<SolidChange>().hold) as Grip;
-      grip.stretch!(1.5);
+      const grip = gatherSolid(s, sight, SLANTED, changing<SolidChange>().hold) as Grip;
+      grip.stretch!(apart(1.5));
       grip.drop();
       expect(solidScene({ ...s, ...last<SolidChange>() }).bounds.radius).toBeGreaterThan(solidScene(s).bounds.radius * 1.05);
     }
+  });
+  it("is drawn out only the way both hands lie", () => {
+    const keysOf = (s: Solid, hands: [Spot, Spot]) => {
+      const grip = gatherSolid(s, sight, hands, changing<SolidChange>().hold) as Grip;
+      grip.stretch!(apart(1.5));
+      grip.drop();
+      return Object.keys(last<SolidChange>());
+    };
+    expect(keysOf(solid({ shape: "cylinder" }), UPRIGHT)).toEqual(["height"]);
+    expect(keysOf(solid({ shape: "cylinder" }), LEVEL)).toEqual(["radius"]);
+    expect(keysOf(solid({ shape: "cuboid" }), UPRIGHT)).toEqual(["height"]);
+    // Turned on its side, the same cylinder is as long as the hands across the picture are apart.
+    expect(keysOf(solid({ shape: "cylinder", rotation: anglesOf([[0, 0, -1], [0, 1, 0], sight.right]) }), LEVEL)).toEqual(["height"]);
   });
 });
 
@@ -296,10 +329,17 @@ describe("surfaces", () => {
   });
   it("grows with both hands", () => {
     const figure = surface(L`x^2+y^2`);
-    const grip = gatherSurface(figure, { json: parse(figure.expression), stretch: 1 }, changing<SurfaceChange>().hold) as Grip;
-    grip.stretch!(0.5);
-    grip.drop();
-    expect(xy(last<SurfaceChange>().json)(2, 0)).toBeCloseTo(2, 9);
+    const pulled = (hands: [Spot, Spot], by: number) => {
+      const grip = gatherSurface(figure, { json: parse(figure.expression), stretch: 1 }, sight, hands, changing<SurfaceChange>().hold) as Grip;
+      grip.stretch!(apart(by));
+      grip.drop();
+      return last<SurfaceChange>();
+    };
+    expect(xy(pulled(UPRIGHT, 0.5).json)(2, 0)).toBeCloseTo(2, 9);
+    // Across both x and y at once, it gets wider with the same heights at its edges.
+    const wider = pulled(LEVEL, 2);
+    expect(wider.patch).toMatchObject({ xRange: [-6, 6], yRange: [-6, 6] });
+    expect(xy(wider.json)(4, 2)).toBeCloseTo(5, 9);
   });
 });
 
@@ -331,7 +371,7 @@ describe("the area under a curve", () => {
   });
   it("makes the curve taller with both hands", () => {
     const grip = gatherArea("x^2", region, changing<AreaChange>().hold) as Grip;
-    grip.stretch!(3);
+    grip.stretch!(apart(3));
     grip.drop();
     expect(compile(last<AreaChange>().region.json, ["x"])(1)).toBeCloseTo(3, 9);
   });
@@ -377,10 +417,18 @@ describe("drawn shapes", () => {
   });
   it("grows with both hands", () => {
     const figure = form({ made: "extrude", paths: [CIRCLE] });
-    const grip = gatherForm(figure, held(figure).paths, changing<FormChange>().hold) as Grip;
-    grip.stretch!(2);
-    grip.drop();
-    expect(last<FormChange>().patch.height).toBe(4);
+    const pulled = (hands: [Spot, Spot]) => {
+      const grip = gatherForm(figure, held(figure).paths, sight, hands, changing<FormChange>().hold) as Grip;
+      grip.stretch!(apart(2));
+      grip.drop();
+      return last<FormChange>();
+    };
+    expect(pulled(UPRIGHT).patch).toEqual({ height: 4 });
+    expect(pulled(LEVEL).patch.height).toBeUndefined();
+    // Towards the right and up is the way that y goes from here.
+    const [before, after] = [held(figure).paths[0]!, pulled(SLANTED).paths[0]!].map((path) => path.parts.map((part) => compile(part, [path.parameter])));
+    expect(after![0]!(0.5)).toBeCloseTo(before![0]!(0.5), 8);
+    expect(after![1]!(0.5)).toBeCloseTo(2 * before![1]!(0.5), 8);
   });
 });
 

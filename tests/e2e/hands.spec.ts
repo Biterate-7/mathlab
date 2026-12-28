@@ -252,7 +252,7 @@ async function bring(page: Page, camera: Awaited<ReturnType<typeof fakeCamera>>,
   throw new Error("The hand never got there");
 }
 
-test("a finger draws a curve, and a fist finishes it and then keeps it", async ({ page }) => {
+test("a finger draws a line, and it is on the graph as soon as the finger is lifted", async ({ page }) => {
   const errors = watchForErrors(page);
   await start(page);
   const camera = await fakeCamera(page);
@@ -266,23 +266,11 @@ test("a finger draws a curve, and a fist finishes it and then keeps it", async (
   await camera.show({ pose: "point", x: 0.35, y: 0.82, size: 0.2 });
   await expect(mode).toHaveAttribute("data-mode", "draw");
   await camera.move(1600, { x: 0.65, y: 0.68 });
-  await camera.show(relaxed);
-  await expect(mode).toHaveAttribute("data-mode", "idle");
-  await expect(mode).toContainText("Make a fist to finish");
-  // An open hand on its way to a fist adds nothing and takes nothing away.
-  await camera.show({ pose: "fist", x: 0.5, y: 0.5 });
-  await expect(page.getByTestId("reading-name")).toHaveText("Straight line");
   expect(await written()).toEqual([]);
-  // Held on, the same fist doesn’t also keep it.
-  await page.waitForTimeout(1500);
-  await expect(page.getByTestId("reading-name")).toBeVisible();
-  await camera.show(relaxed);
-  // The hand has been seen open again.
-  await expect(mode).toContainText("Make a fist to keep it");
-  await camera.show({ pose: "fist", x: 0.5, y: 0.5 });
-  await expect.poll(written).toHaveLength(1);
   await camera.show(relaxed);
   await expect(mode).toHaveAttribute("data-mode", "idle");
+  await expect(page.getByTestId("reading-name")).toHaveText("Straight line");
+  await expect.poll(written).toEqual([expect.stringMatching(/^y=[^^]*x/)]);
 
   // Turning about while navigating never draws.
   await page.getByRole("radio", { name: "Navigate" }).click();
@@ -303,7 +291,7 @@ test("a pinch takes hold of a point of a curve, and its equation follows the han
   await camera.show(relaxed);
   const panel = await takeUp(page, graph);
   const mode = overlayOf(graph);
-  await page.getByRole("radio", { name: "Manipulate" }).click();
+  await page.getByRole("radio", { name: "Deform" }).click();
   const vertex = page.locator('[data-handle="Vertex"]');
   const place = async () => { const box = (await vertex.boundingBox())!; return { x: box.x, y: box.y }; };
 
@@ -342,7 +330,7 @@ test("a hand moves the slice through a solid of revolution, and turns the solid 
   await camera.show(relaxed);
   await takeUp(page, solid);
   const mode = overlayOf(solid);
-  await page.getByRole("radio", { name: "Manipulate" }).click();
+  await page.getByRole("radio", { name: "Deform" }).click();
   const slice = page.locator('[data-handle="Slice"]');
   const place = async () => { const box = (await slice.boundingBox())!; return { x: box.x, y: box.y }; };
   const says = async () => Number(/Slice\s*x = ([\d.]+)/.exec(await page.getByTestId("live-equation").innerText())![1]);
@@ -366,6 +354,68 @@ test("a hand moves the slice through a solid of revolution, and turns the solid 
   await camera.move(700, { x: 0.58 });
   await expect.poll(async () => Math.hypot((await place()).x - was.x, (await place()).y - was.y)).toBeGreaterThan(15);
   expect(await says()).toBe(after);
+  expect(errors).toEqual([]);
+});
+
+test("one hand moves and turns an object, and two hands resize it", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const camera = await fakeCamera(page);
+  const id = await newBlockId(page, async () => {
+    await page.getByRole("group", { name: "Add a block" }).getByRole("button", { name: "Visualise" }).click();
+    await page.getByRole("menuitem", { name: "Solid of revolution", exact: true }).click();
+  });
+  const solid = page.locator(`[data-block-id="${id}"]`);
+  await expect(solid.getByRole("application")).toHaveAttribute("data-engine", "ready");
+  await camera.show(relaxed);
+  await takeUp(page, solid);
+  const mode = overlayOf(solid);
+  const says = async () => (await page.getByTestId("live-equation").innerText()).replace(/\s+/g, " ").replaceAll("−", "-");
+  const place = async () => /Moved by \(([^)]*)\)/.exec(await says())![1]!.split(",").map(Number);
+  const apart = (a: number[], b: number[]) => Math.hypot(...a.map((v, i) => v - b[i]!));
+  const middle = async () => { const box = (await solid.getByRole("application").boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+  const maths = await latexIn(solid);
+
+  await page.getByRole("radio", { name: "Grab" }).click();
+  const at = await bring(page, camera, solid, middle);
+  await expect(mode).toContainText("Pinch and move: Move the object");
+  await camera.show({ pose: "pinch", ...at });
+  await expect(mode).toHaveAttribute("data-mode", "grab");
+  // Taking hold of it doesn’t make it jump.
+  expect(apart(await place(), [0, 0, 0])).toBeLessThan(0.5);
+  await camera.move(900, { x: at.x + 0.1, y: at.y - 0.05 });
+  await expect.poll(async () => apart(await place(), [0, 0, 0])).toBeGreaterThan(0.8);
+  // Out of sight for a moment, it isn’t dropped somewhere else.
+  await camera.show(relaxed);
+  await expect(mode).toHaveAttribute("data-mode", "idle");
+  const moved = await place();
+  await page.waitForTimeout(600);
+  expect(await place()).toEqual(moved);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(place).toEqual([0, 0, 0]);
+
+  await page.getByRole("radio", { name: "Rotate" }).click();
+  const on = await bring(page, camera, solid, middle);
+  await camera.show({ pose: "pinch", ...on });
+  await expect(mode).toHaveAttribute("data-mode", "grab");
+  await camera.move(900, { x: on.x + 0.1, y: on.y + 0.05 });
+  await expect.poll(says).toMatch(/Turned by [\d.]+° about/);
+  await camera.show(relaxed);
+  await expect(mode).toHaveAttribute("data-mode", "idle");
+  // Only where it lies has changed so far.
+  expect(await latexIn(solid)).toEqual(maths);
+
+  const both = (pose: Shown["pose"], gap: number): Shown[] => [{ pose, side: "left", x: 0.5 - gap / 2, y: 0.5, size: 0.2 }, { pose, side: "right", x: 0.5 + gap / 2, y: 0.5, size: 0.2 }];
+  await camera.show(...both("relaxed", 0.4));
+  await page.waitForTimeout(700);
+  await camera.show(...both("pinch", 0.4));
+  await expect(mode).toHaveAttribute("data-mode", "stretch");
+  await camera.move(1000, { x: 0.22 }, { x: 0.78 });
+  await expect(mode).toHaveAttribute("data-mode", "stretch");
+  await camera.show(...both("relaxed", 0.56));
+  await expect(mode).toHaveAttribute("data-mode", "idle");
+  // Larger, and so is its equation: that isn’t a zoom.
+  await expect.poll(() => latexIn(solid)).not.toEqual(maths);
   expect(errors).toEqual([]);
 });
 

@@ -28,12 +28,30 @@ export interface Handle {
   grab(at: Spot): Grip | null;
 }
 
+/** What a hand does besides moving across the picture, since it took hold. A mouse does neither. */
+export interface Wrist {
+  /** The logarithm of how much larger the hand looks, which it does as it comes nearer. */
+  nearer: number;
+  /** Degrees it has turned in the picture, clockwise. */
+  twist: number;
+}
+/** Where two hands have got to since they took hold. */
+export interface Pull {
+  /** How many times as far apart they are. */
+  factor: number;
+  /** Pixels that the middle between them has moved. */
+  dx: number;
+  dy: number;
+  /** Degrees the line between them has turned, clockwise. */
+  twist: number;
+}
+
 /** Something being held. */
 export interface Grip {
   /** To where the hand has got to, in the same pixels as `at` was. */
-  move(to: Spot): void;
-  /** Makes it larger or smaller, since it was taken hold of. */
-  stretch?(factor: number): void;
+  move(to: Spot, wrist?: Wrist): void;
+  /** Follows both hands. Only what was taken with both has this. */
+  stretch?(pull: Pull): void;
   /** Lets go. Everything since `grab` is one change, and can be undone as one. */
   drop(): void;
 }
@@ -77,6 +95,8 @@ export function handleAt(handles: readonly Handle[], at: Spot, held: string | nu
 /** Where drawing goes. */
 export interface SketchPad {
   readonly state: "none" | "inked" | "waiting";
+  /** Whether a drawing is read as soon as the finger has been lifted, without anyone saying so. */
+  readonly isQuick?: boolean;
   /** `reach` is the length of the palm in the picture, which grows as the hand comes nearer. */
   ink(at: Spot, time: number, reach: number): void;
   /** The finger has been lifted. What was drawn after `from` was the hand folding away, and isn’t part of it. */
@@ -85,4 +105,6 @@ export interface SketchPad {
   finish(): void;
   /** Throws away what is drawn. */
   clear(): void;
+  /** Has the same drawing read once more, in the manner that is chosen now. */
+  readAgain?(): void;
 }

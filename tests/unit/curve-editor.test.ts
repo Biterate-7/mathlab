@@ -111,12 +111,12 @@ describe("editing curves on a graph", () => {
   it("makes a circle larger with both hands", () => {
     const p = page("x^2+y^2=4", "y=x");
     p.editor.select("e0");
-    const grip = p.editor.gather(VIEW)!;
-    grip.stretch!(1.5);
+    const grip = p.editor.gather(VIEW, SIZE)!;
+    grip.stretch!({ factor: 1.5, dx: 0, dy: 0, twist: 0 });
     grip.drop();
     expect(p.latex()[0]).toBe("x^{2}+y^{2}=9");
     p.editor.select("e1");
-    expect(p.editor.gather(VIEW)).toBeNull();
+    expect(p.editor.gather(VIEW, SIZE)).toBeNull();
   });
   it("lets go of a curve that has gone, and of one that was changed meanwhile", () => {
     const p = page("y=x^2");

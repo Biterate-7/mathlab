@@ -10,8 +10,8 @@ export function formScene(figure: Form, paths: FormPath[]): { scene: SpaceScene;
   const built = build(figure, paths);
   const { mesh, lines } = built;
   const drawn: Mesh = mesh ?? { points: lines.flat(), triangles: [], wires: [] };
-  const around = surroundings(figure, [drawn], { turnedUp: figure.made === "revolve" });
-  const scene: SpaceScene = { bodies: mesh ? [{ id: "form", mesh, color: PALETTE.blue, opacity: figure.made === "tube" ? 1 : 0.86 }] : [], ...around, lines: [...around.lines] };
+  const around = surroundings(figure, drawn, { turnedUp: figure.made === "revolve", placement: figure.placement });
+  const scene: SpaceScene = { bodies: mesh ? [{ id: "form", mesh, color: PALETTE.blue, opacity: figure.made === "tube" ? 1 : 0.86 }] : [], ...around, lines: [...around.lines], whole: drawn, placement: figure.placement };
   if (mesh) scene.lines.push(...edgesOf(mesh, figure.showEdges, "#0f3a6b"));
   // Drawn over the shape, since they are what it is made from.
   if (figure.made !== "tube") scene.lines.push(...lines.map((points) => ({ points, color: PALETTE.green, width: 3, onTop: true })));

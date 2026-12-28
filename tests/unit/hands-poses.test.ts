@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFeatures } from "@/lib/hands/features";
-import { classifyPose, PINCH_RELEASE, type Pose } from "@/lib/hands/poses";
+import { classifyPose, PINCH_RELEASE, releaseOf, type Pose } from "@/lib/hands/poses";
 import { DEFAULT_SETTINGS, caution } from "@/lib/hands/settings";
 import { smoothingFor } from "@/lib/hands/smoothing";
 import { HandTracker } from "@/lib/hands/tracker";
@@ -10,7 +10,7 @@ import { ASPECT, rawHand } from "../hands/performer";
 import recorded from "../hands/recorded.json";
 
 const { pinch } = caution(DEFAULT_SETTINGS);
-const featuresOf = (raw: RawHand) => readFeatures(new HandTracker().update({ time: 1, aspect: ASPECT, hands: [raw] }, smoothingFor(0))[0]!);
+const featuresOf = (raw: RawHand) => readFeatures(new HandTracker().update({ time: 1, aspect: ASPECT, hands: [raw] }, () => smoothingFor(0))[0]!);
 const poseOf = (raw: RawHand, held: Pose = "none") => classifyPose(featuresOf(raw), held, { pinch });
 
 /** The shape each posed hand stands for. */
@@ -63,6 +63,19 @@ describe("naming shapes", () => {
     expect(featuresOf(rawHand({ pose: "palm" })).pinch).toBeGreaterThan(0.9);
     const { indexTip, centre } = featuresOf(rawHand({ pose: "point" }));
     expect(indexTip.y).toBeLessThan(centre.y);
+  });
+});
+
+describe("a pinch that is held", () => {
+  it("isn't ended by the model's own unsteadiness", () => {
+    // Tips that never parted, as the model reported them while two hands began to move, and what had been their closest.
+    const reported = [0.25, 0.25, 0.32, 0.36, 0.36, 0.42, 0.41, 0.41, 0.42, 0.41, 0.39];
+    const second = pinch * 1.25;
+    expect(Math.max(...reported)).toBeLessThan(releaseOf(second, Math.min(...reported)));
+  });
+  it("ends with the tips no further apart, however loose it was", () => {
+    expect(releaseOf(pinch, 0.05)).toBeCloseTo(pinch, 5);
+    expect(releaseOf(pinch, pinch)).toBeCloseTo(pinch * PINCH_RELEASE, 5);
   });
 });
 

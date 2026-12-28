@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import type { Activity } from "@/lib/hands/engine";
 import { FigurePanel } from "@/components/hands/figure-panel";
 import { HandPress } from "@/components/hands/hand-press";
 import type { SpaceEditing } from "@/components/hands/space-hands";
 import { useCreation } from "@/components/hands/use-creation";
+import { WholePanel } from "@/components/hands/whole-panel";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
 import { registerFocus } from "@/lib/store/ui";
 import { label as short } from "@/lib/visualisation/scene";
@@ -16,17 +18,20 @@ import type { Surface } from "@/lib/notebook/figures";
 import { substituted } from "@/lib/shape/read";
 import { readSurface } from "@/lib/visualisation/figure-scenes";
 import { gatherSurface, surfaceHandles, type SurfaceChange } from "@/lib/visualisation/surface-handles";
+import { IN_PLACE } from "@/lib/space/placement";
+import type { Thing } from "@/lib/space/placing";
 import { surfaceScene } from "@/lib/space/space-scene";
+import { placementNote, placementRows, wholeSurface } from "@/lib/visualisation/whole";
 import { MathStatic } from "@/components/math/math-static";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { useMath } from "@/components/math/use-math";
 import { Choice, NumberBox, Options, Parameters, Problem, Slider, Toggle } from "./controls";
 import { SpaceViewport } from "./space-viewport";
-import { useChange, type FigureViewProps } from "./use-figure";
+import { useChange, usePlacing, type FigureViewProps } from "./use-figure";
 
-const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
+const ACTIVITIES = ["navigate", "grab", "rotate", "manipulate", "draw", "create"] as const;
 /** For a surface with parts that can’t be written as an equation again. */
-const WITHOUT_HANDLES = ["navigate", "draw", "create"] as const;
+const WITHOUT_HANDLES = ["navigate", "grab", "rotate", "draw", "create"] as const;
 const patchOf = (change: SurfaceChange) => change.patch;
 type Slice = NonNullable<Surface["slice"]>;
 const SLICES = [{ value: "none", label: "None" }, { value: "x", label: "Across x" }, { value: "y", label: "Across y" }, { value: "z", label: "Level" }] as const;
@@ -36,17 +41,17 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
   const field = useRef<MathFieldHandle>(null);
   useEffect(() => registerFocus(block.id, (edge) => field.current?.focus(edge)), [block.id]);
 
-  const { expression, parameters } = live;
+  const { parameters } = live;
   const read = useMemo(() => result && readSurface(result, parameters), [result, parameters]);
   const { change, now } = useChange<SurfaceChange, "surface">(block.id, patchOf, pending);
-  const { xRange, yRange, slice, showAxes, showGrid, showEdges } = { ...live, ...now?.patch };
+  const { xRange, yRange, slice, placement, expression, showAxes, showGrid, showEdges } = { ...live, ...now?.patch };
   const json = now?.json ?? (read?.status === "done" ? read.json : null);
   // Turning the picture doesn't build the surface again.
-  const drawn = useMemo(() => {
-    if (json === null) return null;
-    const figure: Surface = { kind: "surface", expression, xRange, yRange, slice, parameters, showAxes, showGrid, showEdges, camera: null };
-    return surfaceScene(figure, compile(json, ["x", "y"]), now?.stretch);
-  }, [json, now?.stretch, expression, xRange, yRange, slice, parameters, showAxes, showGrid, showEdges]);
+  const shown = useMemo<Surface>(
+    () => ({ kind: "surface", expression, xRange, yRange, slice, placement, parameters, showAxes, showGrid, showEdges, camera: null }),
+    [expression, xRange, yRange, slice, placement, parameters, showAxes, showGrid, showEdges],
+  );
+  const drawn = useMemo(() => (json === null ? null : surfaceScene(shown, compile(json, ["x", "y"]), now?.stretch)), [json, now?.stretch, shown]);
   const [low, high] = drawn ? [drawn.facts.low, drawn.facts.high] : [0, 0];
   const sliceBy = (axis: (typeof SLICES)[number]["value"]) => {
     const [least, most] = axis === "x" ? xRange : axis === "y" ? yRange : [low, high];
@@ -54,23 +59,41 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
     update({ slice: axis === "none" ? null : { axis, at: middle } });
   };
   const creation = useCreation(block.id);
+  const placing = usePlacing(block.id, drawn);
+  const thing = useMemo<Thing | null>(() => {
+    if (!drawn || json === null) return null;
+    const { stretch } = drawn.facts;
+    return { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, grows: canWrite(json), settle: (lying, label) => change.make(label, wholeSurface(shown, { json, stretch }, lying)) };
+  }, [change, drawn, shown, json]);
   const editing = useMemo<SpaceEditing | undefined>(() => {
-    if (!drawn || json === null) return undefined;
-    // A surface with something in it that can’t be written again is only looked at, or drawn beside.
-    if (!canWrite(json)) return { activities: WITHOUT_HANDLES, paper: creation.paper, panel: creation.panel };
-    const figure: Surface = { kind: "surface", expression, xRange, yRange, slice, parameters, showAxes, showGrid, showEdges, camera: null };
-    const surface = { json, stretch: drawn.facts.stretch, mesh: drawn.scene.bodies[0]!.mesh };
+    if (!drawn || !thing || json === null) return undefined;
+    const now = { json, stretch: drawn.facts.stretch };
+    const whole = (
+      <WholePanel
+        placing={placing}
+        thing={thing}
+        rows={(lying) => {
+          const { patch } = wholeSurface(shown, now, lying);
+          return [...madeOf({ ...shown, ...patch }), ...placementRows(lying, { stretch: now.stretch })];
+        }}
+        onReturn={() => change.make("Surface put back", { patch: { placement: null }, ...now })}
+      />
+    );
+    const others = (activity: Activity) => (activity === "grab" || activity === "rotate" ? whole : creation.panel(activity));
+    // A surface with something in it that can’t be written again is only looked at, moved, or drawn beside.
+    if (!canWrite(json)) return { activities: WITHOUT_HANDLES, whole: { placing, thing }, paper: creation.paper, panel: others };
+    const surface = { ...now, mesh: drawn.scene.whole };
     return {
       activities: ACTIVITIES,
-      handles: (sight) => surfaceHandles(figure, surface, sight, change.hold),
-      gather: () => gatherSurface(figure, surface, change.hold),
+      whole: { placing, thing },
+      handles: (sight) => surfaceHandles(shown, surface, sight.within(shown.placement), change.hold),
+      gather: (sight, hands) => gatherSurface(shown, surface, sight.within(shown.placement), hands, change.hold),
       paper: creation.paper,
       panel: (activity) =>
-        activity !== "manipulate" ? creation.panel(activity) : (
+        activity !== "manipulate" ? others(activity) : (
           <FigurePanel
             rows={[
-              { name: "Surface", latex: `z=${now?.patch.expression ? formulaOf(now.patch.expression) : formulaOf(expression)}` },
-              { name: "Drawn", latex: `${short(xRange[0]).replace("−", "-")}\\le x\\le ${short(xRange[1]).replace("−", "-")},\\quad ${short(yRange[0]).replace("−", "-")}\\le y\\le ${short(yRange[1]).replace("−", "-")}` },
+              ...madeOf(shown),
               ...(slice ? [{ name: "Slice", latex: sliceLatex(slice, json) }] : []),
             ]}
           >
@@ -78,7 +101,7 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
           </FigurePanel>
         ),
     };
-  }, [change, creation, drawn, json, now, expression, xRange, yRange, slice, parameters, showAxes, showGrid, showEdges]);
+  }, [change, creation, placing, thing, drawn, json, shown, slice]);
   const sliceRef = useRef(sliceBy);
   useEffect(() => {
     sliceRef.current = sliceBy;
@@ -124,6 +147,7 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
       {drawn && (
         <p className="rounded-b-[5px] border-t border-line bg-panel px-4 py-2 text-muted" aria-label="Results">
           Heights sampled here run from {short(drawn.facts.low)} to {short(drawn.facts.high)}.
+          {placementNote(figure.placement, { stretch: drawn.facts.stretch }) && ` ${placementNote(figure.placement, { stretch: drawn.facts.stretch })}`}
           {drawn.facts.cropped && " Much taller parts are cut off."}
           {drawn.facts.stretch !== 1 && ` Heights are drawn at ${short(drawn.facts.stretch)} times their size, and the axis shows the true values.`}
         </p>
@@ -131,6 +155,12 @@ export function SurfaceView({ block, figure, live, update }: FigureViewProps<"su
     </>
   );
 }
+
+const plain = (v: number) => short(v).replace("−", "-");
+const madeOf = ({ expression, xRange, yRange }: Surface) => [
+  { name: "Surface", latex: `z=${formulaOf(expression)}` },
+  { name: "Drawn", latex: `${plain(xRange[0])}\\le x\\le ${plain(xRange[1])},\\quad ${plain(yRange[0])}\\le y\\le ${plain(yRange[1])}` },
+];
 
 /** The curve where a surface meets its slice, as an equation. */
 function sliceLatex({ axis, at }: Slice, json: MathJson): string {

@@ -2,13 +2,14 @@ import type { Camera, Vector } from "@/lib/notebook/figures";
 import type { Scene, SceneItem, Spot } from "@/lib/visualisation/scene";
 import { lightFrom, projector } from "./camera";
 import { cross, dot, subtract, unit } from "./geometry";
-import type { SpaceScene } from "./space-scene";
+import { settled, settledLabels, type SpaceScene } from "./space-scene";
 
 /**
  * Draws a three-dimensional scene flat, far things first. Used where WebGL
  * isn't available, for earlier versions, and to put labels on any picture.
  */
-export function flatten(space: SpaceScene, camera: Camera, width: number, height: number, label: string): Scene {
+export function flatten(scene: SpaceScene, camera: Camera, width: number, height: number, label: string): Scene {
+  const space = settled(scene);
   const project = projector(camera, width, height);
   const light = lightFrom(camera);
   const pieces: { depth: number; item: SceneItem }[] = [];
@@ -45,7 +46,7 @@ export function flatten(space: SpaceScene, camera: Camera, width: number, height
 
 export function labelItems(space: SpaceScene, camera: Camera, width: number, height: number): SceneItem[] {
   const project = projector(camera, width, height);
-  return space.labels.flatMap(({ at, text, color }): SceneItem[] => {
+  return settledLabels(space).flatMap(({ at, text, color }): SceneItem[] => {
     const { x, y } = project(at);
     // Left out if it would be cut off at the edge.
     return x < 0 || y < 12 || x + 6 + text.length * 6 > width || y > height ? [] : [{ kind: "text", x: x + 4, y: y - 4, text, size: 11, color, halo: true }];

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { FigurePanel } from "@/components/hands/figure-panel";
 import type { SpaceEditing } from "@/components/hands/space-hands";
 import { useCreation } from "@/components/hands/use-creation";
+import { WholePanel } from "@/components/hands/whole-panel";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
@@ -16,17 +17,27 @@ import { pathLatex } from "@/lib/form/from-drawing";
 import { unsuitedTo } from "@/lib/form/read";
 import { heldPath } from "@/lib/form/shape";
 import { MOST_PATHS, SIZE, type Form } from "@/lib/notebook/figures";
+import { canWrite } from "@/lib/math/formula";
 import { formScene } from "@/lib/space/form-scene";
+import { IN_PLACE } from "@/lib/space/placement";
+import type { Thing } from "@/lib/space/placing";
+import type { FormPath } from "@/lib/form/read";
+import { placementNote, placementRows, wholeForm } from "@/lib/visualisation/whole";
 import { registerFocus } from "@/lib/store/ui";
 import { formHandles, gatherForm, type FormChange } from "@/lib/visualisation/form-handles";
 import { label as short } from "@/lib/visualisation/scene";
 import { Choice, Fact, NumberBox, Options, Problem, Slider, Toggle, Transport } from "./controls";
 import { SpaceViewport } from "./space-viewport";
-import { useChange, type FigureViewProps } from "./use-figure";
+import { useChange, usePlacing, type FigureViewProps } from "./use-figure";
 
-const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
+const ACTIVITIES = ["navigate", "grab", "rotate", "manipulate", "draw", "create"] as const;
 const patchOf = (change: FormChange) => change.patch;
 const MADE: Record<Form["made"], string> = { curve: "Curve", tube: "Tube", extrude: "Raised", revolve: "Turned", blend: "Blended" };
+
+const madeOf = (figure: Form, paths: FormPath[]) => [
+  { name: MADE[figure.made], latex: equationOf(figure, paths, "panel").latex },
+  ...(figure.made === "curve" && !onlyNames(figure, paths, "panel") ? [] : figure.paths.slice(0, 3).map((latex, i) => ({ name: pathName(figure.made, i, figure.paths.length), latex }))),
+];
 
 /** A shape made from paths: a curve in space, a tube, or a solid from an outline or a profile. */
 export function FormView({ block, figure, live, playing, update, play, pause }: FigureViewProps<"form">) {
@@ -44,30 +55,48 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
   const shown = useMemo<Form>(() => (now ? { ...live, ...now.patch } : live), [live, now]);
   const drawn = useMemo(() => (isDrawn ? formScene(shown, read) : null), [shown, read, isDrawn]);
   const equation = useMemo(() => (isDrawn ? equationOf(shown, read) : null), [shown, read, isDrawn]);
+  const placing = usePlacing(block.id, drawn);
+  const thing = useMemo<Thing | null>(
+    () =>
+      drawn && read
+        ? { placement: shown.placement ?? IN_PLACE, mesh: drawn.scene.whole, grows: read.every((path) => path.parts.every(canWrite)), settle: (lying, label) => change.make(label, wholeForm(shown, read, lying)) }
+        : null,
+    [change, drawn, shown, read],
+  );
   const editing = useMemo<SpaceEditing | undefined>(
     () =>
-      drawn && equation && read
+      drawn && equation && read && thing
         ? {
             activities: ACTIVITIES,
-            handles: (sight) => (shown.paths.length === read.length ? formHandles(shown, read, drawn.built.mesh, sight, change.hold) : []),
-            gather: () => gatherForm(shown, read, change.hold),
+            whole: { placing, thing },
+            handles: (sight) => (shown.paths.length === read.length ? formHandles(shown, read, drawn.built.mesh, sight.within(shown.placement), change.hold) : []),
+            gather: (sight, hands) => gatherForm(shown, read, sight.within(shown.placement), hands, change.hold),
             paper: creation.paper,
             panel: (activity) =>
               activity === "manipulate" ? (
                 <FigurePanel
                   rows={[
-                    { name: MADE[shown.made], latex: equationOf(shown, read, "panel").latex },
-                    ...(shown.made === "curve" && !onlyNames(shown, read, "panel") ? [] : shown.paths.slice(0, 3).map((latex, i) => ({ name: pathName(shown.made, i, shown.paths.length), latex }))),
+                    ...madeOf(shown, read),
                     ...drawn.built.measures.map((m) => ({ name: m.name, text: `≈ ${short(m.value, 5)}` })),
                   ]}
                   note={drawn.built.note}
+                />
+              ) : activity === "grab" || activity === "rotate" ? (
+                <WholePanel
+                  placing={placing}
+                  thing={thing}
+                  rows={(lying) => {
+                    const { patch, paths } = wholeForm(shown, read, lying);
+                    return [...madeOf({ ...shown, ...patch }, paths), ...placementRows(lying, { isTurnedUp: made === "revolve" })];
+                  }}
+                  onReturn={() => change.make("Shape put back", { patch: { placement: null }, paths: read })}
                 />
               ) : (
                 creation.panel(activity)
               ),
           }
         : undefined,
-    [change, creation, drawn, equation, read, shown],
+    [change, creation, placing, thing, drawn, equation, read, shown, made],
   );
 
   const isFlat = result?.status === "done" && result.value.every((path) => path.parts.length === 2);
@@ -146,7 +175,7 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
           </Options>
         </span>
       </div>
-      {drawn && equation && <Findings latex={equation.latex} where={equation.where} note={drawn.built.note} measures={drawn.built.measures} />}
+      {drawn && equation && <Findings latex={equation.latex} where={equation.where} note={[drawn.built.note, placementNote(figure.placement, { isTurnedUp: made === "revolve" })].filter(Boolean).join(" ") || null} measures={drawn.built.measures} />}
     </>
   );
 }

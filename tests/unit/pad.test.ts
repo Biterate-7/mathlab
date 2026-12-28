@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { shortened } from "@/lib/sketch/describe";
 import { Pad, type Paper } from "@/lib/sketch/pad";
-import { readDrawing } from "@/lib/sketch/propose";
-import type { Candidate } from "@/lib/sketch/reconstruct";
+import { readDrawing, type DrawingResult } from "@/lib/sketch/propose";
+import type { Candidate, Drawing, Manner } from "@/lib/sketch/reconstruct";
 
 const L = String.raw;
 /** Two hundred pixels to four units, and how near the hand is for the third. */
@@ -87,6 +87,99 @@ describe("a drawing until it is decided on", () => {
     answer(readDrawing(drawing));
     await Promise.resolve();
     expect(pad.store.getState()).toMatchObject({ phase: "none", curves: [] });
+  });
+});
+
+describe("a drawing that goes straight on the graph", () => {
+  function quickPad(read = (drawing: Drawing) => Promise.resolve(readDrawing(drawing))) {
+    const put: { latex: string[]; isAgain: boolean }[] = [];
+    const takeBack = vi.fn();
+    let manner: Manner = "smart";
+    const pad = new Pad(read, () => {}, { manner: () => manner, quick: { isOn: () => true, put: (curves, isAgain) => void put.push({ latex: curves.map((c) => c.latex), isAgain }), takeBack } });
+    pad.attach(flat);
+    return { pad, put, takeBack, choose: (next: Manner) => { manner = next; pad.readAgain(); } };
+  }
+  const kept = (pad: Pad) => vi.waitFor(() => expect(pad.store.getState().phase).toBe("kept"));
+
+  it("is read by itself once the finger has been lifted for a moment", async () => {
+    const { pad, put } = quickPad();
+    line(pad);
+    expect(pad.isQuick).toBe(true);
+    pad.lift();
+    expect(put).toEqual([]);
+    await kept(pad);
+    expect(put).toEqual([{ latex: [expect.stringContaining("0.5x")], isAgain: false }]);
+    expect(pad.strokes).toEqual([]);
+    // The next line can be drawn at once.
+    expect(pad.state).toBe("none");
+  });
+  it("shows a straight line only as far as it was drawn, and all of it when asked", async () => {
+    const { pad, put } = quickPad();
+    line(pad);
+    pad.finish();
+    await kept(pad);
+    expect(put[0]!.latex[0]).toContain("cases");
+    pad.cut(false);
+    expect(put[1]).toEqual({ latex: ["y=0.5x"], isAgain: true });
+  });
+  it("goes on as one line if the finger is lost and found again", async () => {
+    const { pad, put } = quickPad();
+    for (let left = 0; left <= 200; left += 5) {
+      pad.ink({ left, top: left / 2 }, left * 5);
+      if (left === 100) pad.lift();
+    }
+    expect(pad.strokes).toHaveLength(1);
+    pad.lift();
+    await kept(pad);
+    expect(put).toHaveLength(1);
+  });
+  it("gives back the drawing as it was, and then waits to be told", async () => {
+    const { pad, put, takeBack } = quickPad();
+    for (let left = 0; left <= 200; left += 5) pad.ink({ left, top: left / 2 + 6 * Math.sin(left / 25) }, left);
+    const drawn = pad.strokes;
+    pad.finish();
+    await kept(pad);
+    pad.revert();
+    expect(takeBack).toHaveBeenCalledOnce();
+    expect(pad.strokes).toEqual(drawn);
+    expect(pad).toMatchObject({ state: "inked", isQuick: false });
+    pad.finish("smooth");
+    await kept(pad);
+    expect(put).toHaveLength(2);
+    expect(pad.shown[0]!.id).toBe("spline");
+  });
+  it("is read again when another manner is chosen, in the same place", async () => {
+    const { pad, put, choose } = quickPad();
+    line(pad);
+    pad.finish();
+    await kept(pad);
+    choose("smooth");
+    await vi.waitFor(() => expect(put).toHaveLength(2));
+    expect(put[1]!.isAgain).toBe(true);
+    pad.choose(0, 1);
+    expect(put[2]).toMatchObject({ isAgain: true });
+  });
+  it("loses neither of two lines drawn right after one another", async () => {
+    const answers: (() => void)[] = [];
+    const { pad, put } = quickPad((drawing) => new Promise((resolve) => answers.push(() => resolve(readDrawing(drawing)))));
+    line(pad);
+    pad.finish();
+    line(pad, 120);
+    pad.finish();
+    answers.forEach((answer) => answer());
+    await kept(pad);
+    expect(put.map((p) => p.isAgain)).toEqual([false, false]);
+  });
+  it("forgets a slip of the finger", async () => {
+    const { pad, put } = quickPad(() => Promise.resolve({ status: "issue", issue: { code: "unsupported", message: "Too short" } } as DrawingResult));
+    line(pad, 10);
+    pad.finish();
+    await vi.waitFor(() => expect(pad.store.getState().phase).toBe("none"));
+    line(pad, 200);
+    pad.finish();
+    // What was drawn on purpose isn’t thrown away.
+    await vi.waitFor(() => expect(pad.store.getState()).toMatchObject({ phase: "inked", problem: "Too short" }));
+    expect(put).toEqual([]);
   });
 });
 

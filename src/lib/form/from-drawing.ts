@@ -107,9 +107,9 @@ export function makingsFrom(curves: Candidate[]): Making[] {
       { id: "cone", name: "Cone", hint: "Raise the circle to a point", figure: { ...solid, shape: "cone", radius, height, position: [h, k, height / 2] } },
     );
   } else if (outline?.kind === "rectangle") {
-    const { center: [h, k], width, height: depth } = outline;
+    const { center: [h, k], width, height: depth, tilt } = outline;
     const height = significant(Math.max(width, depth) * 0.6, 1);
-    makings.push({ id: "cuboid", name: "Cuboid", hint: "Raise the rectangle into a box", figure: { ...solid, shape: "cuboid", length: width, width: depth, height, position: [h, k, height / 2] } });
+    makings.push({ id: "cuboid", name: "Cuboid", hint: "Raise the rectangle into a box", figure: { ...solid, shape: "cuboid", length: width, width: depth, height, position: [h, k, height / 2], rotation: [0, 0, tilt] } });
   } else if (isRound) {
     makings.push({ id: "extrude", name: "Raise into a solid", hint: "Carry the outline straight up", figure: form("extrude", [path], { height: tall }) });
   }

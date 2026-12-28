@@ -5,6 +5,7 @@ import { useStore } from "zustand";
 import { mathClient } from "@/lib/math/client";
 import { makingsFrom, pathFrom, spaceMakingsFrom, type Making } from "@/lib/form/from-drawing";
 import { placesAlong, pointsOf } from "@/lib/form/read";
+import { hands } from "@/lib/hands";
 import type { Activity } from "@/lib/hands/engine";
 import { Pad, shownIn } from "@/lib/sketch/pad";
 import type { Candidate } from "@/lib/sketch/reconstruct";
@@ -39,6 +40,7 @@ export function useCreation(blockId: string): { paper(activity: Activity): Space
           // The drawing stays until the figure is there.
           return false;
         },
+        { manner: () => hands.state.settings.drawing },
       );
       return { pad, makes };
     };

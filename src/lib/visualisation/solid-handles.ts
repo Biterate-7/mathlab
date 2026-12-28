@@ -4,9 +4,10 @@ import { DIMENSIONS, topOf, type Dimension } from "@/lib/math/solids";
 import { SIZE, type Solid, type Vector } from "@/lib/notebook/figures";
 import { snap } from "@/lib/shape";
 import { add, cross, dot, placed, scaled, size, solidMesh, subtract, unit } from "@/lib/space/geometry";
+import { anglesOf } from "@/lib/space/placement";
 import type { Sight } from "@/lib/space/sight";
 import type { Hold } from "./change";
-import { pulledFrom } from "./pull";
+import { pulledAlong, pulledFrom, pulledRound, type Hands } from "./pull";
 import { PALETTE, label as short } from "./scene";
 
 /** What a solid becomes while something of it is held. */
@@ -141,9 +142,16 @@ export function solidHandles(solid: Solid, sight: Sight, hold: Hold<SolidChange>
 }
 type Spotted = Parameters<Handle["grab"]>[0];
 
-/** Both hands make the whole solid larger or smaller. */
-export const gatherSolid = (solid: Solid, hold: Hold<SolidChange>): Grip =>
-  hold("Size changed", () => null, (by) => resized(solid, Object.fromEntries(DIMENSIONS[solid.shape].map(({ key }) => [key, legal(Number((solid[key] * by).toPrecision(3)))]))));
+/** Both hands draw it out the way they lie: along one of its sides, along its axis, or out from that. In between, all of it grows. */
+export function gatherSolid(solid: Solid, sight: Sight, hands: Hands, hold: Hold<SolidChange>): Grip {
+  const all = DIMENSIONS[solid.shape];
+  const own = AXES.map(placed([0, 0, 0], solid.rotation));
+  let only: Dimension | null = null;
+  if (solid.shape === "cylinder" || solid.shape === "cone") only = { along: "height" as const, out: "radius" as const, none: null }[pulledRound(sight, hands, solid.position, own[2]!) ?? "none"];
+  else if (all.length > 1) only = pulledAlong(sight, hands, solid.position, all.map(({ key }) => ({ what: key, way: own[ALONG[key]!]! })));
+  const pulled = all.filter(({ key }) => only === null || key === only);
+  return hold(only ? `${pulled[0]!.label} changed` : "Size changed", () => null, ({ factor: by }) => resized(solid, Object.fromEntries(pulled.map(({ key }) => [key, legal(Number((solid[key] * by).toPrecision(3)))]))));
+}
 
 /** The volume and the area of its surface, by the usual formulas. */
 export function quickSolid({ shape, radius: r, height: h, width: w, length: l }: Solid): { volume: number | null; surface: number } {
@@ -184,13 +192,4 @@ function turning(from: Vector, to: Vector): (p: Vector) => Vector {
   }
   const k = scaled(axis, 1 / s);
   return (p) => add(add(scaled(p, c), scaled(cross(k, p), s)), scaled(k, dot(k, p) * (1 - c)));
-}
-
-/** The turns about x, then y, then z that bring the axes to these three directions. */
-export function anglesOf([x, y, z]: [Vector, Vector, Vector]): Vector {
-  const degrees = (v: number) => { const d = Number(((v * 180) / Math.PI).toFixed(1)); return d === 0 ? 0 : d; };
-  const down = -x[2];
-  // Turned a quarter about y, the turns about x and z are the same turn.
-  if (Math.abs(down) > 1 - 1e-9) return [degrees(Math.atan2(-z[1], y[1])), degrees(Math.asin(Math.sign(down))), 0];
-  return [degrees(Math.atan2(y[2], z[2])), degrees(Math.asin(down)), degrees(Math.atan2(x[1], x[0]))];
 }

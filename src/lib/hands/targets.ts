@@ -31,10 +31,12 @@ export interface GraphTarget {
   focus?(): Spot | null;
   /** What it can be used for besides looking at it. Only `navigate`, if left out. The same list each time, until `changed` is called. */
   activities?(): readonly Activity[];
-  /** What can be taken hold of now. */
-  handles?(): readonly Handle[];
-  /** Takes the whole thing with both hands. Null if it has no size to change. Nothing happens to it before the grip is used. */
-  gather?(): Grip | null;
+  /** What can be taken hold of now, for what hands are doing. */
+  handles?(activity: Activity): readonly Handle[];
+  /** Whether both hands can take hold of the whole thing. */
+  gathers?(activity: Activity): boolean;
+  /** Takes it with both hands, which are at two spots. Null if it has no size to change. Nothing happens to it before the grip is used. */
+  gather?(activity: Activity, between: [Spot, Spot]): Grip | null;
   sketch?(): SketchPad | null;
 }
 

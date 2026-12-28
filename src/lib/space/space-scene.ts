@@ -1,13 +1,14 @@
 import type { FunctionValue } from "@/lib/math/area";
 import { compile } from "@/lib/math/compile";
 import { DIMENSIONS, topOf } from "@/lib/math/solids";
-import type { Revolution, Solid, Surface, Vector } from "@/lib/notebook/figures";
+import type { Placement, Revolution, Solid, Surface, Vector } from "@/lib/notebook/figures";
 import { PALETTE, label, ticks } from "@/lib/visualisation/scene";
 import type { Bounds } from "./camera";
 import { crossSection } from "./section";
 import {
-  add, areaOf, baseBelow, creases, cutAcross, mapped, placed, revolved, scaled, size, solidMesh, subtract, surfaceMesh, sweptSlice, upright, type Mesh,
+  add, areaOf, baseBelow, creases, cutAcross, mapped, revolved, scaled, size, solidMesh, subtract, surfaceMesh, sweptSlice, upright, type Mesh,
 } from "./geometry";
+import { fromAngles, isInPlace, placer } from "./placement";
 
 /** A three-dimensional picture as data. A WebGL view and a flat drawing are both made from it. */
 export interface Body {
@@ -22,31 +23,65 @@ export interface SpaceLine {
   width: number;
   /** Drawn even where something is in front of it. */
   onTop?: boolean;
+  /** Part of the axes or the grid, which stay where they are when the object is moved. */
+  isGround?: true;
 }
 export interface SpaceLabel {
   at: Vector;
   text: string;
   color: string;
+  isGround?: true;
 }
 export interface SpaceScene {
   bodies: Body[];
   lines: SpaceLine[];
   labels: SpaceLabel[];
   bounds: Bounds;
+  /** The object’s surface, whole even where it is cut open. In its own coordinates. */
+  whole: Mesh;
+  /** Where the object lies. Everything but the ground is in its own coordinates, so that moving it changes nothing else. */
+  placement?: Placement | null;
 }
-
-function boundsOf(meshes: Mesh[], more: Vector[] = []): Bounds {
-  const [low, high]: [Vector, Vector] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
-  const include = (p: Vector) => {
-    for (const i of [0, 1, 2] as const) {
-      low[i] = Math.min(low[i], p[i]);
-      high[i] = Math.max(high[i], p[i]);
-    }
+/** The scene with everything where it is seen, for what can’t place things itself. */
+export function settled(scene: SpaceScene, placement: (Placement & { scale?: number }) | null | undefined = scene.placement): SpaceScene {
+  if (!placement || (isInPlace(placement) && (placement.scale ?? 1) === 1)) return scene;
+  const move = placer(placement);
+  return {
+    bodies: scene.bodies.map((body) => ({ ...body, mesh: mapped(body.mesh, move) })),
+    lines: scene.lines.map((line) => (line.isGround ? line : { ...line, points: line.points.map(move) })),
+    labels: settledLabels(scene, placement),
+    bounds: scene.bounds,
+    whole: scene.whole,
   };
-  for (const mesh of meshes) mesh.points.forEach(include);
-  more.forEach(include);
-  const center = scaled(add(low, high), 0.5);
-  return { center, radius: Math.max(size(subtract(high, low)) / 2, 1e-3) };
+}
+export const settledLabels = ({ labels, placement: own }: Pick<SpaceScene, "labels" | "placement">, placement: (Placement & { scale?: number }) | null | undefined = own): SpaceLabel[] =>
+  placement ? labels.map((label) => (label.isGround ? label : { ...label, at: placer(placement)(label.at) })) : labels;
+
+type Extent = [Vector, Vector];
+function extentOf(points: Iterable<Vector>, [low, high]: Extent = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]]): Extent {
+  const [least, most]: Extent = [[...low], [...high]];
+  for (const p of points) {
+    for (let i = 0; i < 3; i += 1) {
+      const v = p[i]!;
+      if (v < least[i]!) least[i] = v;
+      if (v > most[i]!) most[i] = v;
+    }
+  }
+  return [least, most];
+}
+const boundsOf = ([low, high]: Extent): Bounds => ({ center: scaled(add(low, high), 0.5), radius: Math.max(size(subtract(high, low)) / 2, 1e-3) });
+
+/** What was made for the last few questions. Dragging asks for the same thing over and over. */
+function remembering<T>(most: number): (key: string, make: () => T) => T {
+  const known = new Map<string, T>();
+  return (key, make) => {
+    const found = known.get(key) ?? make();
+    // Taken out and put back, so that the oldest is always the one longest unused.
+    known.delete(key);
+    known.set(key, found);
+    if (known.size > most) known.delete(known.keys().next().value!);
+    return found;
+  };
 }
 
 interface Frame {
@@ -58,11 +93,21 @@ interface Frame {
  * its edges, where the solid doesn't hide them. `stretch` is how far heights
  * are drawn from their true size.
  */
-export function surroundings({ showAxes, showGrid }: Frame, meshes: Mesh[], { turnedUp = false, stretch = 1 } = {}): Pick<SpaceScene, "lines" | "labels" | "bounds"> {
-  const extent = boundsOf(meshes, showAxes ? [[0, 0, 0]] : []);
-  const all = [...meshes.flatMap((m) => m.points), [0, 0, 0] as Vector];
-  const reach = (i: 0 | 1 | 2) => [Math.min(...all.map((p) => p[i])), Math.max(...all.map((p) => p[i]))] as const;
-  const [[x0, x1], [y0, y1], [floor, top]] = [reach(0), reach(1), reach(2)];
+export function surroundings(frame: Frame, mesh: Mesh, { turnedUp = false, stretch = 1, placement = null as Placement | null } = {}): Pick<SpaceScene, "lines" | "labels" | "bounds"> {
+  const known = grounds.get(mesh);
+  const key = JSON.stringify([frame.showAxes, frame.showGrid, turnedUp, stretch, placement]);
+  if (known?.key === key) return known.ground;
+  const ground = groundFor(frame, extentOf(isInPlace(placement) ? mesh.points : mesh.points.map(placer(placement!))), turnedUp, stretch);
+  grounds.set(mesh, { key, ground });
+  return ground;
+}
+/** Moving a slice through a shape changes nothing around it. */
+const grounds = new WeakMap<Mesh, { key: string; ground: Pick<SpaceScene, "lines" | "labels" | "bounds"> }>();
+
+function groundFor({ showAxes, showGrid }: Frame, own: Extent, turnedUp: boolean, stretch: number): Pick<SpaceScene, "lines" | "labels" | "bounds"> {
+  const whole = extentOf([[0, 0, 0]], own);
+  const extent = boundsOf(showAxes ? whole : own);
+  const [[x0, y0, floor], [x1, y1, top]] = whole;
   const steps = ticks(0, Math.max(x1 - x0, y1 - y0) || 1, 6);
   const step = (steps[1] ?? 1) - (steps[0] ?? 0);
   // Whole squares, with some ground showing on every side.
@@ -98,7 +143,8 @@ export function surroundings({ showAxes, showGrid }: Frame, meshes: Mesh[], { tu
       if (z - floor > (top - floor) * 0.04) labels.push({ at: [west - out, south - out, z], text: label(t), color: PALETTE.muted });
     }
   }
-  const ground = showGrid || showAxes ? boundsOf(meshes, [[west, south, floor], [east, north, floor]]) : extent;
+  const ground = showGrid || showAxes ? boundsOf(extentOf([[west, south, floor], [east, north, floor]], own)) : extent;
+  for (const part of [...lines, ...labels]) part.isGround = true;
   // The far corners of the ground may run off the edge a little: the solid is what matters.
   return { lines, labels, bounds: { center: ground.center, radius: Math.max(extent.radius, ground.radius * 0.8) } };
 }
@@ -108,30 +154,38 @@ export const edgesOf = (mesh: Mesh, wires: boolean, color: string): SpaceLine[] 
   ...(wires ? mesh.wires.map((points) => ({ points, color, width: 0.8 })) : []),
 ];
 
+type Look = Omit<SpaceScene, "bounds" | "placement">;
+const lookOf = remembering<Look>(8);
+
 export function solidScene(solid: Solid): SpaceScene {
-  const move = placed(solid.position, solid.rotation);
-  const local = solidMesh(solid);
-  const whole = mapped(local, move);
-  const { lines, labels, bounds } = surroundings(solid, [whole]);
+  const { shape, radius, height, width, length, section, showEdges } = solid;
+  const { whole, bodies, lines, labels } = lookOf(JSON.stringify([shape, radius, height, width, length, section, showEdges]), () => solidLook(solid));
+  const placement: Placement = { position: solid.position, turn: fromAngles(solid.rotation) };
+  const ground = surroundings(solid, whole, { placement });
+  return { bodies, lines: [...ground.lines, ...lines], labels: [...ground.labels, ...labels], bounds: ground.bounds, whole, placement };
+}
+
+/** A solid by itself, as if it lay at the origin. */
+function solidLook(solid: Solid): Look {
+  const whole = solidMesh(solid);
   const below = baseBelow(solid);
-  const cut = solid.section !== null && solid.shape !== "plane" && solid.section > 0 && solid.section < topOf(solid) ? cutAcross(local, solid.section - below) : null;
+  const cut = solid.section !== null && solid.shape !== "plane" && solid.section > 0 && solid.section < topOf(solid) ? cutAcross(whole, solid.section - below) : null;
   const bodies: Body[] = [];
+  const lines: SpaceLine[] = [];
+  const labels: SpaceLabel[] = [];
   if (cut) {
-    const [lower, upper, face] = [mapped(cut.below, move), mapped(cut.above, move), mapped(cut.face, move)];
-    bodies.push({ id: "body", mesh: lower, color: PALETTE.blue, opacity: 1 }, { id: "face", mesh: face, color: PALETTE.ochre, opacity: 1 }, { id: "rest", mesh: upper, color: PALETTE.blue, opacity: 0.13 });
-    const outline = cut.outline.map(move);
-    lines.push({ points: [...outline, outline[0]!], color: PALETTE.ochre, width: 2 });
-    lines.push(...edgesOf(lower, solid.showEdges, "#0f3a6b"), ...edgesOf(upper, false, "#8fa9c8"));
+    bodies.push({ id: "body", mesh: cut.below, color: PALETTE.blue, opacity: 1 }, { id: "face", mesh: cut.face, color: PALETTE.ochre, opacity: 1 }, { id: "rest", mesh: cut.above, color: PALETTE.blue, opacity: 0.13 });
+    lines.push({ points: [...cut.outline, cut.outline[0]!], color: PALETTE.ochre, width: 2 });
+    lines.push(...edgesOf(cut.below, solid.showEdges, "#0f3a6b"), ...edgesOf(cut.above, false, "#8fa9c8"));
   } else {
     bodies.push({ id: "body", mesh: whole, color: PALETTE.blue, opacity: solid.shape === "plane" ? 0.75 : 1 });
     lines.push(...edgesOf(whole, solid.showEdges, "#0f3a6b"));
   }
   for (const { from, to, text } of measures(solid, below)) {
-    const [a, b] = [move(from), move(to)];
-    lines.push({ points: [a, b], color: PALETTE.red, width: 1.8, onTop: true });
-    labels.push({ at: scaled(add(a, b), 0.5), text, color: PALETTE.red });
+    lines.push({ points: [from, to], color: PALETTE.red, width: 1.8, onTop: true });
+    labels.push({ at: scaled(add(from, to), 0.5), text, color: PALETTE.red });
   }
-  return { bodies, lines, labels, bounds };
+  return { whole, bodies, lines, labels };
 }
 
 /** Lines that mark the dimensions on the solid itself. */
@@ -160,40 +214,41 @@ function measures(s: Solid, below: number): { from: Vector; to: Vector; text: st
 
 type Turning = Partial<FunctionValue> & Pick<FunctionValue, "json" | "variable"> & { low: number; high: number };
 /** Solids made lately. Moving a slice through one, or turning it, needn’t build it again. */
-const made = new Map<string, { mesh: Mesh; edges: SpaceLine[] }>();
-const MOST_MADE = 6;
-function solidOf({ json, variable, low, high }: Turning, axis: Revolution["axis"], angle: number): { mesh: Mesh; edges: SpaceLine[] } {
-  const key = JSON.stringify([json, variable, low, high, axis, angle]);
-  const known = made.get(key);
-  // Taken out and put back, so that the oldest is always the one longest unused.
-  made.delete(key);
-  const mesh = known?.mesh ?? revolved(compile(json, [variable]), low, high, axis, angle);
-  const solid = known ?? { mesh, edges: edgesOf(mesh, false, "#5f83b0") };
-  made.set(key, solid);
-  if (made.size > MOST_MADE) made.delete(made.keys().next().value!);
-  return solid;
-}
+const solids = remembering<{ mesh: Mesh; edges: SpaceLine[]; wires: SpaceLine[] }>(6);
+const solidOf = ({ json, variable, low, high }: Turning, axis: Revolution["axis"], angle: number) =>
+  solids(JSON.stringify([json, variable, low, high, axis, angle]), () => {
+    const mesh = revolved(compile(json, [variable]), low, high, axis, angle);
+    return { mesh, edges: edgesOf(mesh, false, "#5f83b0"), wires: mesh.wires.map((points) => ({ points, color: "#5f83b0", width: 0.8 })) };
+  });
+/** The flat region that a solid is turned from, and the lines round it. */
+const regions = remembering<{ mesh: Mesh; lines: SpaceLine[] }>(6);
+const regionOf = ({ json, variable, low, high }: Turning) =>
+  regions(JSON.stringify([json, variable, low, high]), () => {
+    const f = compile(json, [variable]);
+    const xs = Array.from({ length: 97 }, (_, i) => low + ((high - low) * i) / 96);
+    const curve = xs.map((x): Vector => upright([x, Number.isFinite(f(x)) ? f(x) : 0, 0]));
+    const mesh: Mesh = { points: [...curve, ...xs.map((x): Vector => upright([x, 0, 0]))], triangles: [], wires: [] };
+    for (let i = 0; i < 96; i += 1) mesh.triangles.push([i, 97 + i, i + 1], [i + 1, 97 + i, 98 + i]);
+    return { mesh, lines: [{ points: curve, color: PALETTE.green, width: 2.6 }, { points: [low, high].map((x): Vector => upright([x, 0, 0])), color: PALETTE.green, width: 1.6 }] };
+  });
 
 export function revolutionScene(figure: Revolution, value: Turning): SpaceScene {
   const f = compile(value.json, [value.variable]);
   const { low, high } = value;
   const heights = (x: number) => (Number.isFinite(f(x)) ? f(x) : 0);
   const { mesh: whole } = solidOf(value, figure.axis, 360);
-  const { lines, labels, bounds } = surroundings(figure, [whole], { turnedUp: true });
-  const xs = Array.from({ length: 97 }, (_, i) => low + ((high - low) * i) / 96);
-  const curve = xs.map((x): Vector => upright([x, heights(x), 0]));
+  const ground = surroundings(figure, whole, { turnedUp: true, placement: figure.placement });
+  const lines = [...ground.lines];
   const bodies: Body[] = [];
   if (figure.angle > 0) {
-    const { mesh, edges } = solidOf(value, figure.axis, Math.min(360, figure.angle));
+    const { mesh, edges, wires } = solidOf(value, figure.axis, Math.min(360, figure.angle));
     bodies.push({ id: "solid", mesh, color: PALETTE.blue, opacity: figure.slice === null ? 0.92 : 0.34 });
-    lines.push(...edges, ...(figure.showEdges ? mesh.wires.map((points) => ({ points, color: "#5f83b0", width: 0.8 })) : []));
+    lines.push(...edges, ...(figure.showEdges ? wires : []));
   }
   // The flat region the solid is made from, where the turn starts.
-  const strips: Mesh = { points: [...curve, ...xs.map((x): Vector => upright([x, 0, 0]))], triangles: [], wires: [] };
-  for (let i = 0; i < 96; i += 1) strips.triangles.push([i, 97 + i, i + 1], [i + 1, 97 + i, 98 + i]);
-  bodies.push({ id: "region", mesh: strips, color: PALETTE.green, opacity: 0.55 });
-  lines.push({ points: curve, color: PALETTE.green, width: 2.6 });
-  lines.push({ points: [low, high].map((x): Vector => upright([x, 0, 0])), color: PALETTE.green, width: 1.6 });
+  const region = regionOf(value);
+  bodies.push({ id: "region", mesh: region.mesh, color: PALETTE.green, opacity: 0.55 });
+  lines.push(...region.lines);
   if (figure.slice !== null) {
     const x = low + (high - low) * figure.slice;
     const y = heights(x);
@@ -206,7 +261,7 @@ export function revolutionScene(figure: Revolution, value: Turning): SpaceScene 
     }
     lines.push({ points: [upright([x, 0, 0]), upright([x, y, 0])], color: PALETTE.ochre, width: 3, onTop: true });
   }
-  return { bodies, lines, labels, bounds };
+  return { bodies, lines, labels: ground.labels, bounds: ground.bounds, whole, placement: figure.placement };
 }
 
 export interface SurfaceFacts {
@@ -226,13 +281,16 @@ export function surfaceScene(figure: Surface, f: (x: number, y: number) => numbe
   const ratio = tall > 0 ? tall / across : 1;
   const stretch = held !== undefined ? held : ratio > 1.2 ? 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) * (ratio * 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) < 0.5 ? 2 : 1) : ratio < 0.02 && tall > 0 ? 10 ** Math.round(Math.log10(0.2 / ratio)) : 1;
   const drawn = stretch === 1 ? mesh : mapped(mesh, ([x, y, z]) => [x, y, z * stretch]);
-  const { lines, labels, bounds } = surroundings(figure, [drawn], { stretch });
+  const ground = surroundings(figure, drawn, { stretch, placement: figure.placement });
+  const lines = [...ground.lines];
   if (figure.showEdges) lines.push(...drawn.wires.map((points) => ({ points, color: "#0f3a6b", width: 0.8 })));
   const scene: SpaceScene = {
     bodies: [{ id: "surface", mesh: drawn, color: PALETTE.blue, opacity: figure.slice ? 0.72 : 0.94 }],
     lines,
-    labels,
-    bounds,
+    labels: ground.labels,
+    bounds: ground.bounds,
+    whole: drawn,
+    placement: figure.placement,
   };
   if (figure.slice) {
     const { plane, meets } = sliceOf(figure, figure.slice, drawn, stretch);

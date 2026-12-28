@@ -11,7 +11,7 @@ import { createPlot } from "@/lib/math/plot";
 import type { MathJson } from "@/lib/math/types";
 import { createGraphExpression } from "@/lib/notebook/block-definitions";
 import type { GraphExpression } from "@/lib/notebook/model";
-import { Pad, shownIn } from "@/lib/sketch/pad";
+import { Pad, shownIn, type QuickKeep } from "@/lib/sketch/pad";
 import type { Candidate } from "@/lib/sketch/reconstruct";
 import { steps, workspace } from "@/lib/store";
 import type { PlaneEditing } from "@/components/hands/plane-hands";
@@ -44,37 +44,53 @@ function withNew(existing: GraphExpression[], latex: string[]): GraphExpression[
 export function useCurveEditing(blockId: string, expressions: GraphExpression[], plots: Record<string, Plotted>): { curves: Curve[]; editing: PlaneEditing } {
   /** What new equations were written from, until the page has read them itself. */
   const [seeds, setSeeds] = useState<Record<string, MathJson>>({});
-  const [{ editor, pad, makes, solids }] = useState(() => {
+  const [{ editor, pad, makes, solids, isPut }] = useState(() => {
     const editor = new CurveEditor((id, latex, label) =>
       steps.change(blockId, label, () => saveExpressions(blockId, expressionsOf(blockId).map((e) => (e.id === id ? { ...e, latex } : e)))),
     );
-    const add = (curves: Candidate[]) => {
+    /** The expressions that the last drawing became: what each says, by its name. */
+    let put = new Map<string, string>();
+    const isPut = () => put.size > 0 && [...put].every(([id, latex]) => expressionsOf(blockId).some((e) => e.id === id && e.latex === latex));
+    const add = (curves: Candidate[], isAgain: boolean) => {
       setSeeds(Object.fromEntries(curves.map((c) => [c.latex, c.json])));
-      steps.change(blockId, curves.length === 1 ? "Curve drawn" : `${curves.length} curves drawn`, () => saveExpressions(blockId, withNew(expressionsOf(blockId), curves.map((c) => c.latex))));
-      editor.select(expressionsOf(blockId).at(-1)?.id ?? null);
-      pad.clear();
+      const ids = [...put.keys()];
+      const isChange = isAgain && isPut() && ids.length === curves.length;
+      const kept = isAgain && !isChange ? expressionsOf(blockId).filter((e) => !put.has(e.id)) : expressionsOf(blockId);
+      const next = isChange ? kept.map((e) => (put.has(e.id) ? { ...e, latex: curves[ids.indexOf(e.id)]!.latex } : e)) : withNew(kept, curves.map((c) => c.latex));
+      steps.change(blockId, isAgain ? "Drawing read another way" : curves.length === 1 ? "Curve drawn" : `${curves.length} curves drawn`, () => saveExpressions(blockId, next));
+      put = new Map(isChange ? ids.map((id, i) => [id, curves[i]!.latex]) : next.slice(-curves.length).map((e) => [e.id, e.latex]));
+      editor.select([...put.keys()].at(-1) ?? null);
     };
-    const makes = (): Make[] => [
-      { id: "keep", name: "Keep", hint: "Add it to the graph", make: add },
-      { id: "adjust", name: "Keep and adjust", hint: "Add it to the graph and take hold of it", make: (curves) => { add(curves); hands.choose("manipulate"); } },
-    ];
+    const quick: QuickKeep = {
+      isOn: () => hands.state.activity !== "create",
+      put: add,
+      takeBack: () => steps.change(blockId, "Drawing taken back", () => saveExpressions(blockId, expressionsOf(blockId).filter((e) => !put.has(e.id)))),
+    };
+    const makes = (): Make[] => [{ id: "adjust", name: "Adjust", hint: "Take hold of its points", make: () => { pad.clear(); hands.choose("manipulate"); } }];
     const solids = (curves: Candidate[]) => makesOf(makingsFrom(curves), blockId, pad);
     const pad: Pad = new Pad(
-      (drawing) => mathClient.request(`${blockId}:drawing`, "reconstruct", drawing),
+      // Each drawing is asked about by itself, since a later one doesn’t take the place of an earlier one.
+      (drawing) => mathClient.request(`${blockId}:drawing:${(count += 1)}`, "reconstruct", drawing),
       (curves) => {
-        // The same drawing can be kept as a curve or made into a solid. What the hands are for decides.
-        const [first] = hands.state.activity === "create" ? solids(curves) : makes();
+        const [first] = solids(curves);
         if (!first) showToast(NOTHING_TO_MAKE);
         first?.make(curves);
         // Making a solid takes a moment, and the drawing stays until it is there.
-        return hands.state.activity !== "create" && first !== undefined;
+        return false;
       },
+      { quick, manner: () => hands.state.settings.drawing },
     );
-    return { editor, pad, makes, solids };
+    let count = 0;
+    return { editor, pad, makes, solids, isPut };
   });
 
   const { live, selectedId } = useStore(editor.store);
   const drawing = useStore(pad.store);
+
+  // What was drawn may have been undone, changed or deleted since. Then there is nothing left to say about it.
+  useEffect(() => {
+    if (drawing.phase === "kept" && !isPut()) pad.clear();
+  }, [drawing.phase, expressions, isPut, pad]);
 
   const editable = useMemo<EditableCurve[]>(
     () =>
@@ -100,7 +116,7 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
     [expressions, plots, live, held, seeds],
   );
   const proposed = useMemo<Curve[]>(() => {
-    const shown = shownIn(drawing);
+    const shown = drawing.phase === "waiting" ? shownIn(drawing) : [];
     if (shown.length === 0) return [];
     const colors = withNew(expressions, shown.map((c) => c.latex)).slice(-shown.length).map((e) => graphColors[e.color].hex);
     return shown.flatMap((candidate, i) => {
@@ -114,7 +130,7 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
     () => ({
       activities: ACTIVITIES,
       handles: (viewport, size) => editor.handles(viewport, size),
-      gather: (viewport) => editor.gather(viewport),
+      gather: (viewport, size) => editor.gather(viewport, size),
       pad,
       panel: (activity) =>
         activity === "manipulate" ? <LiveEquation curves={editable} live={live} selectedId={selectedId} /> : activity === "navigate" ? null : activity === "create" ? (

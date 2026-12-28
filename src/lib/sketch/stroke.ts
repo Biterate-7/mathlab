@@ -129,14 +129,73 @@ export interface Prepared {
 
 const DOTS = 140;
 
+/** Degrees that a path turns in all, one way and the other, looked at in steps too long for a tremble to show. */
+function turning(even: Stroke): number {
+  const marks = resampled(even, 22);
+  let total = 0;
+  for (let i = 1; i + 1 < marks.length; i += 1) total += angleBetween(marks[i - 1]!, marks[i]!, marks[i + 1]!);
+  return (total * 180) / Math.PI;
+}
+
+/** A gap this wide, beside the length of the line, still closes. A wider one does too if the line has come most of the way round, unless it is long only from winding. */
+const CLOSES = { always: 0.09, round: 0.16, across: 0.34 };
+/** A triangle begun at one of its corners turns 240 degrees before it is back there, and a deep, narrow bend no more than 180. */
+const TURNS = { always: 205, round: 255 };
+
+/**
+ * The line without what lies past where it closed, or null if it didn’t. A hand
+ * seldom stops just where it began: it runs on over the start, or stops short.
+ */
+function closing(even: Stroke, size: number): Stroke | null {
+  const [n, long] = [even.length, lengthOf(even)];
+  if (long <= size * 1.8) return null;
+  const spare = Math.round(n * 0.16);
+  let [best, least, first, last] = [Infinity, 0, 0, n - 1];
+  for (let i = 0; i <= spare; i += 1) {
+    for (let j = n - 1; j >= n - 1 - (spare - i); j -= 1) {
+      const gap = apart(even[i]!, even[j]!);
+      // Leaving out a piece has to bring the ends together by more than its own length is worth.
+      const cost = gap + ((i + n - 1 - j) / n) * long * 0.3;
+      if (cost < best) [best, least, first, last] = [cost, gap, i, j];
+    }
+  }
+  // What runs on over the start lies beside it. Anything else belongs to the drawing.
+  const runsOn = [...even.slice(0, first), ...even.slice(last + 1)].every((dot) => even.slice(first, last + 1).some((other) => apart(dot, other) < size * 0.06));
+  if (!runsOn) [least, first, last] = [apart(even[0]!, even[n - 1]!), 0, n - 1];
+  const kept = even.slice(first, last + 1);
+  const [share, turned] = [least / lengthOf(kept), turning(kept)];
+  return (share < CLOSES.always && turned > TURNS.always) || (share < CLOSES.round && least < size * CLOSES.across && turned > TURNS.round) ? kept : null;
+}
+
+/** Without the small hooks a finger makes as it lands and lifts. */
+function withoutHooks(even: Stroke): Stroke {
+  const n = even.length;
+  const most = Math.round(n * 0.07);
+  const reach = 4;
+  const lightly = smoothed(even, 2);
+  const turns = lightly.map((dot, i) => (i < 2 || i > n - 3 ? 0 : angleBetween(lightly[Math.max(0, i - reach)]!, dot, lightly[Math.min(n - 1, i + reach)]!)));
+  // In a drawing that turns as sharply elsewhere, a turn near its end was meant as well.
+  const elsewhere = Math.max(...turns.slice(most + reach, n - most - reach));
+  const sharpest = Math.max((50 * Math.PI) / 180, elsewhere * 1.8);
+  /** How many dots from an end belong to a hook. The whole of it has to point another way than the line, or it is only a tremble. */
+  const hook = (dots: Stroke, near: number[]): number => {
+    const turn = Math.max(...near);
+    const at = near.indexOf(turn);
+    return turn > sharpest && angleBetween(dots[0]!, dots[at]!, dots[at + most]!) > sharpest ? at : 0;
+  };
+  const [start, end] = [hook(lightly, turns.slice(0, most + 1)), hook(lightly.toReversed(), turns.slice(n - most - 1).toReversed())];
+  return even.slice(start, n - end);
+}
+
 /** Everything done to a stroke before it is measured. `null` if it is too small to mean anything. */
 export function prepare(raw: Stroke, least: number): Prepared | null {
   const clean = cleaned(raw);
   const size = sizeOf(clean);
   if (clean.length < 4 || size < least) return null;
-  const even = resampled(clean, DOTS);
-  const gap = apart(even[0]!, even.at(-1)!);
-  const isClosed = gap < lengthOf(even) * 0.09 && lengthOf(even) > size * 1.8;
+  const marked = resampled(clean, DOTS);
+  const closed = marked[0]!.length === 2 ? closing(marked, size) : null;
+  const isClosed = closed !== null || (marked[0]!.length > 2 && apart(marked[0]!, marked.at(-1)!) < lengthOf(marked) * CLOSES.always && lengthOf(marked) > size * 1.8);
+  const even = resampled(closed ?? (isClosed ? marked : withoutHooks(marked)), DOTS);
   const lightly = smoothed(even, 3);
   const corners = cornersOf(isClosed ? [...lightly.slice(0, -1), lightly[0]!] : lightly, isClosed);
   const dots = smoothed(even, 6, corners.filter((c) => c > 0 && c < DOTS - 1));

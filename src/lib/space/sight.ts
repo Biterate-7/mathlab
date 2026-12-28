@@ -1,7 +1,8 @@
 import type { Spot } from "@/lib/hands/types";
-import type { Camera, Vector } from "@/lib/notebook/figures";
-import { FIELD_OF_VIEW, basis, eyeOf, projector } from "./camera";
+import type { Camera, Placement, Vector } from "@/lib/notebook/figures";
+import { FIELD_OF_VIEW, basis, eyeOf } from "./camera";
 import { add, cross, dot, scaled, size, subtract, unit, type Mesh } from "./geometry";
+import { isInPlace, returner, turnedBy, undone } from "./placement";
 
 /** A line or plane seen more nearly end-on than this can't be aimed at: a pixel would be a mile. */
 const TOO_FLAT = 0.1;
@@ -15,17 +16,25 @@ export class Sight {
   private readonly eye: Vector;
   private readonly axes: ReturnType<typeof basis>;
   private readonly focal: number;
-  private readonly project: ReturnType<typeof projector>;
 
+  /** With a placement, everything is said in the coordinates of the object that lies there. */
   constructor(
     readonly camera: Camera,
     readonly width: number,
     readonly height: number,
+    placement: Placement | null = null,
   ) {
-    this.eye = eyeOf(camera);
-    this.axes = basis(camera);
+    const [eye, { right, up, back }] = [eyeOf(camera), basis(camera)];
+    if (placement && !isInPlace(placement)) {
+      const turn = undone(placement.turn);
+      this.eye = returner({ position: placement.position, turn: placement.turn })(eye);
+      this.axes = { right: turnedBy(turn, right), up: turnedBy(turn, up), back: turnedBy(turn, back) };
+    } else [this.eye, this.axes] = [eye, { right, up, back }];
     this.focal = height / 2 / Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
-    this.project = projector(camera, width, height);
+  }
+  /** The same view, said in the coordinates of an object that lies somewhere else. */
+  within(placement: Placement | null): Sight {
+    return isInPlace(placement) ? this : new Sight(this.camera, this.width, this.height, placement);
   }
 
   get right(): Vector { return this.axes.right; }
@@ -34,8 +43,17 @@ export class Sight {
   get back(): Vector { return this.axes.back; }
 
   spot(place: Vector): Spot {
-    const { x, y } = this.project(place);
-    return { left: x, top: y };
+    const depth = this.depthOf(place);
+    const from = subtract(place, this.eye);
+    return { left: this.width / 2 + (this.focal * dot(from, this.axes.right)) / depth, top: this.height / 2 - (this.focal * dot(from, this.axes.up)) / depth };
+  }
+  /** How far in front of the eye a place is. */
+  depthOf(place: Vector): number {
+    return Math.max(1e-6, -dot(subtract(place, this.eye), this.axes.back));
+  }
+  /** The place seen at a spot that is that far in front of the eye. */
+  atDepth(at: Spot, depth: number): Vector {
+    return add(this.eye, scaled(this.towards(at), depth));
   }
   /** Where to draw a mark, or null if that is off the picture. */
   shown(place: Vector): Spot | null {

@@ -24,15 +24,19 @@ function Live({ id }: { id: string }) {
   const focus = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
 
-  // Moves with every picture, so it goes around React.
+  // Moves with every frame of the screen, so it goes around React.
+  useEffect(
+    () =>
+      hands.onCursor((at) => {
+        if (!cursor.current) return;
+        cursor.current.style.opacity = at ? "1" : "0";
+        if (at) cursor.current.style.transform = `translate(${at.left}px, ${at.top}px)`;
+      }),
+    [],
+  );
   useEffect(
     () =>
       hands.onPicture((frame) => {
-        const at = frame?.engine.cursor ?? null;
-        if (cursor.current) {
-          cursor.current.style.opacity = at ? "1" : "0";
-          if (at) cursor.current.style.transform = `translate(${at.left}px, ${at.top}px)`;
-        }
         layer.current?.style.setProperty("--progress", String(frame?.engine.progress ?? 0));
         const about = targets.active?.focus?.();
         if (focus.current) focus.current.style.transform = about ? `translate(${about.left}px, ${about.top}px)` : "";
@@ -40,14 +44,16 @@ function Live({ id }: { id: string }) {
     [],
   );
 
-  const sketch = targets.active?.sketch?.()?.state ?? "none";
-  const note = noteFor({ mode, held, letGo, isOff, trend }, { missed, over: over?.label ?? null, activity, sketch });
+  const pad = targets.active?.sketch?.();
+  const sketch = pad?.state ?? "none";
+  // What is read by itself needs nobody to finish it.
+  const note = noteFor({ mode, held, letGo, isOff, trend }, { missed, over: over?.label ?? null, activity, sketch: pad?.isQuick ? "none" : sketch });
   const holding = HOLDING[mode]?.[sketch === "waiting" ? 1 : 0];
   const isZooming = mode === "zoom";
   return (
     <div ref={layer} aria-hidden data-testid="hand-overlay" data-mode={mode} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
       <div ref={cursor} className="absolute top-0 left-0 opacity-0">
-        <Cursor mode={mode} held={held} />
+        <Cursor mode={mode} held={held} isOver={over !== null} />
       </div>
       {isZooming && (
         <div className="absolute top-1/2 left-1/2">
@@ -102,11 +108,12 @@ function noteFor({ mode, held, letGo, isOff, trend }: Pick<EngineState, "mode" |
     case "select": return missed ? { icon: CircleAlert, text: "Nothing to select here" } : null;
     case "grab": return over ? { icon: Move, text: over } : null;
     case "draw": return isOff ? { icon: CircleAlert, text: "Your finger is past the edge of the graph. Bring it back to draw." } : null;
-    case "stretch": return { icon: Scaling, text: "Move your hands apart or together to change its size" };
+    case "stretch": return { icon: Scaling, text: activity === "manipulate" ? "Move your hands apart or together to stretch it" : "Move, turn or spread your hands" };
     case "idle":
     case "point":
       if (letGo) return { icon: Hand, text: "Open your hand to start again" };
       if (activity === "manipulate") return { icon: Hand, text: over ? `Pinch to take hold: ${over}` : "Point at a handle or a curve, then pinch and move" };
+      if (activity === "grab" || activity === "rotate") return { icon: Hand, text: over ? `Pinch and move: ${over}` : "Point at the object, then pinch and move" };
       if (activity === "navigate") return null;
       if (sketch === "waiting") return { icon: Hand, text: "Make a fist to keep it, or hold up your palm to discard it" };
       if (sketch === "inked") return { icon: Eraser, text: "Make a fist to finish, or hold up your palm to clear" };
@@ -115,15 +122,17 @@ function noteFor({ mode, held, letGo, isOff, trend }: Pick<EngineState, "mode" |
   }
 }
 
-function Cursor({ mode, held }: { mode: EngineState["mode"]; held: boolean }) {
+/** A ring to point with. Over what can be taken hold of it is blue, on a light ground that shows on anything, and it fills once the hand has hold. */
+function Cursor({ mode, held, isOver }: { mode: EngineState["mode"]; held: boolean; isOver: boolean }) {
   const hasHold = mode === "pan" || mode === "rotate" || mode === "grab";
   if (mode === "draw") return <Pen held={held} />;
+  const [line, fill] = isOver ? ["stroke-accent", "fill-accent"] : ["stroke-ink", "fill-ink"];
   return (
     <svg width={36} height={36} viewBox="-18 -18 36 36" fill="none" className={`absolute -translate-1/2 ${held ? "opacity-40" : ""}`}>
       <circle r={hasHold ? 6 : 8} className="stroke-canvas" strokeWidth={4.5} />
-      <circle r={hasHold ? 6 : 8} className={`stroke-ink ${hasHold ? "fill-ink/25" : ""}`} strokeWidth={1.75} />
+      <circle r={hasHold ? 6 : 8} className={`${line} ${hasHold ? (isOver ? "fill-accent" : "fill-ink/25") : isOver ? "fill-canvas/75" : ""}`} strokeWidth={isOver ? 2.25 : 1.75} />
       {mode === "select" && <Progress radius={13} />}
-      {!hasHold && <circle r={1.6} className="fill-ink" />}
+      {!hasHold && <circle r={1.6} className={fill} />}
     </svg>
   );
 }

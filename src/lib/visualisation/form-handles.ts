@@ -8,17 +8,20 @@ import { significant } from "@/lib/math/formula";
 import { SIZE, type Form, type Vector } from "@/lib/notebook/figures";
 import { snap } from "@/lib/shape";
 import { INSIDE } from "@/lib/space/hull";
-import { subtract, type Mesh } from "@/lib/space/geometry";
+import { subtract, upright, type Mesh } from "@/lib/space/geometry";
 import type { Sight } from "@/lib/space/sight";
 import type { Hold } from "./change";
-import { pulledFrom } from "./pull";
+import { pulledAlong, pulledFrom, pulledRound, type Hands } from "./pull";
 import { PALETTE, label as short } from "./scene";
+import { formChange, legal, middleOfPaths, stretchedPaths } from "./stretch";
 
 /** What a drawn shape becomes while something of it is held. */
 export interface FormChange {
-  patch: Partial<Pick<Form, "paths" | "height" | "radius" | "angle">>;
+  patch: Partial<Pick<Form, "paths" | "height" | "radius" | "angle" | "placement">>;
   paths: FormPath[];
 }
+const EAST: Vector = [1, 0, 0];
+const NORTH: Vector = [0, 1, 0];
 const UP: Vector = [0, 0, 1];
 const sized = (v: number, span: number) => Math.min(SIZE.max, Math.max(span * 0.01, SIZE.min, snap(v, span)));
 
@@ -181,16 +184,25 @@ export function formHandles(figure: Form, paths: FormPath[], mesh: Mesh | null, 
   }
 }
 
-/** Both hands make a shape larger: its height, its thickness, or the curve itself. */
-export function gatherForm(figure: Form, paths: FormPath[], hold: Hold<FormChange>): Grip {
-  const size = (v: number) => Math.min(SIZE.max, Math.max(SIZE.min, significant(v, 3)));
-  if (figure.made === "extrude" || figure.made === "blend") return hold("Height changed", () => null, (by) => ({ patch: { height: size(figure.height * by) }, paths }));
-  if (figure.made === "tube") return hold("Radius changed", () => null, (by) => ({ patch: { radius: size(figure.radius * by) }, paths }));
-  const dots = paths.map((path) => placesAlong(path, 60).map(pointsOf(path)));
-  const spans = [0, 1, 2].map((i) => { const c = dots.flat().map((p) => p[i] ?? 0); return (Math.max(...c) - Math.min(...c)) * 2 || 1; });
-  const held = paths.map((path) => heldPath(path, spans));
-  return hold("Size changed", () => null, (by) => {
-    const next = held.map((h) => h.scale(by));
-    return { patch: { paths: next.map(pathLatex) }, paths: next };
-  });
+/** Both hands draw a shape out the way they lie: its height, its length, or its outline along either axis. In between, all of it grows. */
+export function gatherForm(figure: Form, paths: FormPath[], sight: Sight, hands: Hands, hold: Hold<FormChange>): Grip {
+  const { made, height } = figure;
+  const middle = middleOfPaths(paths);
+  const [x = 0, y = 0, z = 0] = middle;
+  const size = (by: number) => legal(height * by, 3);
+  const pull = (label: string, next: (by: number) => FormChange) => hold(label, () => null, ({ factor }) => next(significant(factor, 3)));
+  if (made === "revolve") {
+    const way = pulledRound(sight, hands, figure.axis === "x" ? upright([x, 0, 0]) : upright([0, y, 0]), figure.axis === "x" ? EAST : UP);
+    const [isAcross, isUp] = way === null ? [true, true] : (way === "along") === (figure.axis === "x") ? [true, false] : [false, true];
+    // The axis it is turned about has to stay where it is.
+    return pull(way === null ? "Size changed" : way === "along" ? "Length changed" : "Radius changed", (by) => formChange(stretchedPaths(paths, [isAcross ? by : 1, isUp ? by : 1], figure.axis === "x" ? [x, 0] : [0, y])));
+  }
+  const isRaised = made === "extrude" || made === "blend";
+  const heart: Vector = [x, y, isRaised ? height / 2 : z];
+  const lie = pulledRound(sight, hands, heart, UP);
+  const upwards = lie === "along";
+  if (isRaised && upwards) return pull("Height changed", (by) => ({ patch: { height: size(by) }, paths }));
+  const isFlat = paths[0]!.parts.length === 2;
+  const way = upwards ? (isFlat ? null : 2) : pulledAlong(sight, hands, heart, [{ what: 0, way: EAST }, { what: 1, way: NORTH }]);
+  return pull(way === null ? "Size changed" : `Drawn out along ${"xyz"[way]}`, (by) => formChange(stretchedPaths(paths, [0, 1, 2].map((i) => (way === null || way === i ? by : 1)), middle), isRaised && way === null && lie === null ? { height: size(by) } : {}));
 }

@@ -5,6 +5,8 @@ import { targets, useActiveTarget, useActivity } from "@/lib/hands";
 import type { Activity } from "@/lib/hands/engine";
 import type { Grip, Handle } from "@/lib/hands/handles";
 import { ONLY_LOOKING, type GraphTarget } from "@/lib/hands/targets";
+import type { Hands } from "@/lib/visualisation/pull";
+import type { Placing, Thing } from "@/lib/space/placing";
 import type { Spot } from "@/lib/hands/types";
 import type { Camera, Vector } from "@/lib/notebook/figures";
 import type { Pad } from "@/lib/sketch/pad";
@@ -33,8 +35,11 @@ export interface SpacePaper {
 /** What can be done to the mathematics of a figure in space, besides looking at it. */
 export interface SpaceEditing {
   activities: readonly Activity[];
+  /** What of its mathematics can be taken hold of. */
   handles?(sight: Sight): Handle[];
-  gather?(): Grip | null;
+  gather?(sight: Sight, hands: Hands): Grip | null;
+  /** The object as a whole, to be moved and turned. */
+  whole?: { placing: Placing; thing: Thing };
   paper?(activity: Activity): SpacePaper | null;
   /** What to show over the figure while it is changed or drawn on. */
   panel?(activity: Activity): ReactNode;
@@ -58,15 +63,21 @@ export function SpaceHands({ id, frame, camera, ...props }: SpaceHandsProps) {
   const sight = useMemo(() => new Sight(camera, size.width, size.height), [camera, size]);
   const paper = isActive ? (editing?.paper?.(activity) ?? null) : null;
 
-  const handles = (): Handle[] =>
-    editing?.handles?.(sight).map((handle) => ({
+  /** What can be taken hold of, for what hands are doing. */
+  const offered = (doing: Activity): Handle[] => {
+    if (doing === "manipulate") return editing?.handles?.(sight) ?? NO_HANDLES;
+    if ((doing === "grab" || doing === "rotate") && editing?.whole) return editing.whole.placing.handles(doing, editing.whole.thing, sight);
+    return NO_HANDLES;
+  };
+  const handles = (doing: Activity = activity): Handle[] =>
+    offered(doing).map((handle) => ({
       ...handle,
       grab(at) {
         // The usual view fits the figure, and would move while its size does.
         steady();
         return handle.grab(at);
       },
-    })) ?? NO_HANDLES;
+    }));
   const latest = useRef({ ...props, handles, paper, sight });
   useEffect(() => {
     latest.current = { ...props, handles, paper, sight };
@@ -99,30 +110,22 @@ export function SpaceHands({ id, frame, camera, ...props }: SpaceHandsProps) {
       rotate: (dx, dy) => latest.current.rotate(dx, dy),
       reset: () => latest.current.reset(),
       activities: () => latest.current.editing?.activities ?? ONLY_LOOKING,
-      handles: () => latest.current.handles(),
-      gather: () => {
-        const grip = latest.current.editing?.gather?.() ?? null;
-        if (!grip) return null;
-        const { stretch } = grip;
-        let isSteady = false;
-        return {
-          ...grip,
-          stretch(factor) {
-            if (!isSteady) latest.current.steady();
-            isSteady = true;
-            stretch?.(factor);
-          },
-        };
+      handles: (doing) => latest.current.handles(doing),
+      gathers: (doing) => (doing === "manipulate" ? latest.current.editing?.gather !== undefined : latest.current.editing?.whole !== undefined),
+      gather: (doing, between) => {
+        const { editing, sight, steady } = latest.current;
+        steady();
+        return doing === "manipulate" ? (editing?.gather?.(sight, between) ?? null) : (editing?.whole?.placing.gather(editing.whole.thing, sight, between) ?? null);
       },
       sketch: () => latest.current.paper?.pad ?? null,
     });
   }, [id, frame]);
-  const offered = editing?.activities;
-  useEffect(() => targets.changed(), [offered]);
+  const activities = editing?.activities;
+  useEffect(() => targets.changed(), [activities]);
 
   return (
     <>
-      {isActive && activity === "manipulate" && <HandleLayer handles={editing?.handles?.(sight) ?? NO_HANDLES} at={at} width={size.width} />}
+      {isActive && activity === "manipulate" && <HandleLayer handles={offered(activity)} at={at} width={size.width} />}
       {paper && <Ink pad={paper.pad} toSpot={(dot) => sight.spot(paper.toSpace(sight, dot))} />}
       {paper && <Proposed paper={paper} toSpot={(dot) => sight.spot(paper.toSpace(sight, dot))} />}
       {isActive && editing?.panel?.(activity)}

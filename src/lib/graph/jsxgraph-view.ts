@@ -13,7 +13,12 @@ type Element = JXG.GeometryElement;
 interface Drawn {
   curve: Curve;
   element: Element;
+  /** What the element is drawn from. It can be exchanged for another of its kind, so that a curve that is dragged is never made anew. */
+  now: { plot: Curve["plot"] };
 }
+
+/** Works one element out again, and no others. */
+const redraw = (element: Element) => void (element as Element & { fullUpdate(): void }).fullUpdate();
 
 const toBox = (v: Viewport): [number, number, number, number] => [v.xMin, v.yMax, v.xMax, v.yMin];
 
@@ -79,25 +84,31 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
 
   return {
     setCurves(curves) {
-      board.suspendUpdate();
-      const kept: Drawn[] = [];
       const reusable = new Map(drawn.map((d) => [d.curve.id, d]));
-      for (const curve of curves) {
+      const isReused = (curve: Curve) => reusable.get(curve.id)?.curve.plot.kind === curve.plot.kind;
+      // Adding and removing things works everything out again, so it is only done for that.
+      const isAltered = curves.length !== drawn.length || !curves.every(isReused);
+      if (isAltered) board.suspendUpdate();
+      drawn = curves.map((curve) => {
         const existing = reusable.get(curve.id);
-        if (existing && existing.curve.plot === curve.plot) {
-          if (existing.curve.color !== curve.color || existing.curve.look !== curve.look) existing.element.setAttribute(curve.plot.kind === "point" ? { fillColor: curve.color } : styleOf(curve));
-          kept.push({ curve, element: existing.element });
-          reusable.delete(curve.id);
-        } else {
-          kept.push({ curve, element: drawCurve(board, curve) });
+        if (!existing || !isReused(curve)) return drawCurve(board, curve);
+        reusable.delete(curve.id);
+        const { element, now, curve: before } = existing;
+        const isRestyled = before.color !== curve.color || before.look !== curve.look;
+        if (isRestyled) element.setAttribute(curve.plot.kind === "point" ? { fillColor: curve.color } : styleOf(curve));
+        if (now.plot !== curve.plot) {
+          now.plot = curve.plot;
+          // Only this one. The others are as they were.
+          if (!isAltered) redraw(element);
         }
-      }
+        return { curve, element, now };
+      });
       for (const { element } of reusable.values()) board.removeObject(element);
-      drawn = kept;
-      board.unsuspendUpdate();
+      if (isAltered) board.unsuspendUpdate();
     },
     setRegions(regions) {
-      board.suspendUpdate();
+      const isAltered = regions.length !== filled.size || !regions.every((r) => filled.has(r.id));
+      if (isAltered) board.suspendUpdate();
       for (const [id, { element }] of filled) {
         if (regions.some((r) => r.id === id)) continue;
         board.removeObject(element);
@@ -106,12 +117,17 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
       for (const region of regions) {
         const style = { fillColor: region.color, fillOpacity: region.opacity, strokeColor: region.color, strokeWidth: region.outline ? 1 : 0 };
         const existing = filled.get(region.id);
-        if (existing) {
-          existing.outline = outlineOf(region);
-          existing.element.setAttribute(style);
-        } else filled.set(region.id, drawRegion(board, region, style));
+        if (!existing) {
+          filled.set(region.id, drawRegion(board, region, style));
+          continue;
+        }
+        existing.outline = outlineOf(region);
+        const look = JSON.stringify(style);
+        if (existing.look !== look) existing.element.setAttribute(style);
+        existing.look = look;
+        if (!isAltered) redraw(existing.element);
       }
-      board.unsuspendUpdate();
+      if (isAltered) board.unsuspendUpdate();
     },
     setDisplay(next) {
       const rescale = next.equalScale && !display.equalScale;
@@ -193,6 +209,8 @@ function createAxes(board: JXG.Board) {
 interface FilledCurve {
   element: JXG.Curve & { dataX: number[]; dataY: number[] };
   outline: [number[], number[]];
+  /** Its style, as text to compare. */
+  look: string;
 }
 
 function outlineOf({ polygons }: Region): [number[], number[]] {
@@ -211,7 +229,7 @@ function outlineOf({ polygons }: Region): [number[], number[]] {
 
 function drawRegion(board: JXG.Board, region: Region, style: object): FilledCurve {
   const element = board.create("curve", [[], []], { ...style, highlight: false, fixed: true, layer: 3, lineCap: "butt" }) as FilledCurve["element"];
-  const shape: FilledCurve = { element, outline: outlineOf(region) };
+  const shape: FilledCurve = { element, outline: outlineOf(region), look: JSON.stringify(style) };
   element.updateDataArray = () => {
     [element.dataX, element.dataY] = shape.outline;
   };
@@ -220,36 +238,43 @@ function drawRegion(board: JXG.Board, region: Region, style: object): FilledCurv
 
 const styleOf = ({ color, look }: Curve) => ({ strokeColor: color, strokeWidth: look === "chosen" ? 3.5 : 2.5, dash: look === "proposed" ? 2 : 0 });
 
-function drawCurve(board: JXG.Board, curve: Curve): Element {
-  const { plot, color } = curve;
+type PlotOf<K extends Curve["plot"]["kind"]> = Extract<Curve["plot"], { kind: K }>;
+
+function drawCurve(board: JXG.Board, curve: Curve): Drawn {
+  const now: Drawn["now"] = { plot: curve.plot };
+  /** What it is drawn from now, which is always of the kind it was made for. */
+  const of = <K extends Curve["plot"]["kind"]>() => now.plot as PlotOf<K>;
   const style = { ...styleOf(curve), highlight: false, fixed: true, lineCap: "round" };
-  switch (plot.kind) {
-    case "y-of-x":
-      return board.create("functiongraph", [plot.f], style) as Element;
-    case "x-of-y": {
-      const [bottom, top] = [() => board.getBoundingBox()[3]!, () => board.getBoundingBox()[1]!];
-      return board.create("curve", [plot.f, (t: number) => t, bottom, top], style) as Element;
+  const make = (): Element => {
+    switch (curve.plot.kind) {
+      case "y-of-x":
+        return board.create("functiongraph", [(x: number) => of<"y-of-x">().f(x)], style) as Element;
+      case "x-of-y": {
+        const [bottom, top] = [() => board.getBoundingBox()[3]!, () => board.getBoundingBox()[1]!];
+        return board.create("curve", [(t: number) => of<"x-of-y">().f(t), (t: number) => t, bottom, top], style) as Element;
+      }
+      case "implicit":
+        return board.create("implicitcurve", [(x: number, y: number) => of<"implicit">().f(x, y)], {
+          ...style,
+          resolution_outer: 8,
+          resolution_inner: 8,
+        }) as Element;
+      case "parametric":
+        return board.create("curve", [(t: number) => of<"parametric">().x(t), (t: number) => of<"parametric">().y(t), () => of<"parametric">().from, () => of<"parametric">().to], style) as Element;
+      case "point":
+        return board.create("point", [() => of<"point">().x, () => of<"point">().y], {
+          size: 4,
+          strokeColor: "#ffffff",
+          strokeWidth: 1.5,
+          fillColor: curve.color,
+          withLabel: false,
+          highlight: false,
+          fixed: true,
+          showInfobox: false,
+        }) as Element;
     }
-    case "implicit":
-      return board.create("implicitcurve", [plot.f], {
-        ...style,
-        resolution_outer: 8,
-        resolution_inner: 8,
-      }) as Element;
-    case "parametric":
-      return board.create("curve", [plot.x, plot.y, plot.from, plot.to], style) as Element;
-    case "point":
-      return board.create("point", [plot.x, plot.y], {
-        size: 4,
-        strokeColor: "#ffffff",
-        strokeWidth: 1.5,
-        fillColor: color,
-        withLabel: false,
-        highlight: false,
-        fixed: true,
-        showInfobox: false,
-      }) as Element;
-  }
+  };
+  return { curve, element: make(), now };
 }
 
 function tracePoint(drawn: Drawn[], v: Viewport, width: number, height: number, left: number, top: number): TracePoint | null {

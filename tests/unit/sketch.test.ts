@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { compile } from "@/lib/math/compile";
 import { parseExpression } from "@/lib/math/evaluate";
 import { createPlot, type Plot } from "@/lib/math/plot";
-import { CLOSE, isOneFunction, reconstruct, type Candidate } from "@/lib/sketch/reconstruct";
+import { CLOSE, isOneFunction, reconstruct, type Candidate, type Manner } from "@/lib/sketch/reconstruct";
 import { splineThrough, splineJson } from "@/lib/sketch/spline";
 import { cleaned, cornersOf, resampled, type Stroke } from "@/lib/sketch/stroke";
-import { UNIT, drawn, graphOf } from "../hands/drawing";
+import { UNIT, drawn, graphOf, randomness, type Hand } from "../hands/drawing";
 
 /** The plot the app itself makes of a formula: from its LaTeX, as if a person had typed it. */
 function plotOf(latex: string): Plot {
@@ -115,6 +115,169 @@ describe("recognising what was drawn", () => {
     expect(found).toMatchObject({ name: "Rectangle", form: "path", outline: { kind: "rectangle" } });
     expect(distance(box, found.latex)).toBeLessThan(18);
     expect(best(drawn(polygon([[-3, -2], [3, -2], [0, 3]]), 0, 3, { tremble: 0.8, drift: 1.5, pictures: 160 }))).toMatchObject({ name: "Triangle", form: "path" });
+  });
+});
+
+/** Round some corners and back, as many times as asked, with each corner out of place by up to `off`. */
+function outline(corners: number[][], { off = 0, tilt = 0, seed = 1, sides = corners.length }: { off?: number; tilt?: number; seed?: number; sides?: number } = {}, hand: Hand = {}): Stroke {
+  const random = randomness(seed * 31);
+  const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+  const placed = corners.map(([x, y]) => [x! + (random() - 0.5) * 2 * off, y! + (random() - 0.5) * 2 * off]).map(([x, y]) => [x! * c - y! * s, x! * s + y! * c]);
+  return drawn((t) => {
+    const i = Math.min(Math.ceil(sides) - 1, Math.floor(t));
+    const [a, b] = [placed[i % placed.length]!, placed[(i + 1) % placed.length]!];
+    return a.map((v, k) => v + (b[k]! - v) * (t - i));
+  }, 0, sides, { seed, pictures: 120, ...hand });
+}
+const box = (width: number, height: number) => [[-width / 2, -height / 2], [width / 2, -height / 2], [width / 2, height / 2], [-width / 2, height / 2]];
+const oval = (a: number, b: number, tilt: number, turns = 1, hand: Hand = {}) => {
+  const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+  return drawn((t) => [a * Math.cos(t) * c - b * Math.sin(t) * s, a * Math.cos(t) * s + b * Math.sin(t) * c], 0.5, 0.5 + 2 * Math.PI * turns, hand);
+};
+const cornersIn = (c: Candidate) => {
+  const plot = plotOf(c.latex);
+  if (plot.kind !== "parametric") throw new Error(plot.kind);
+  return Array.from({ length: Math.round(plot.to - plot.from) }, (_, i) => [plot.x(plot.from + i), plot.y(plot.from + i)] as const);
+};
+const cosines = (corners: (readonly [number, number])[]) =>
+  corners.map((b, i) => {
+    const [a, c] = [corners.at(i - 1)!, corners[(i + 1) % corners.length]!];
+    const [u, v] = [[a[0] - b[0], a[1] - b[1]], [c[0] - b[0], c[1] - b[1]]] as const;
+    return (u[0]! * v[0]! + u[1]! * v[1]!) / (Math.hypot(...u) * Math.hypot(...v));
+  });
+
+describe("putting right what was drawn unevenly", () => {
+  it("makes a crooked line straight, from where it began to where it ended", () => {
+    for (const seed of SEEDS) {
+      const stroke = drawn((t) => [t, -0.8 * t + 1 + 0.12 * Math.sin(1.7 * t)], -4, 4, { seed, drift: 5, tremble: 2.5 });
+      const found = best(stroke);
+      expect(found).toMatchObject({ id: "line", name: "Straight line" });
+      const plot = plotOf(found.drawn!.latex);
+      if (plot.kind !== "y-of-x") throw new Error(plot.kind);
+      // Straight, which a line of the same slope all the way along is.
+      expect(plot.f(1) - plot.f(0)).toBeCloseTo(plot.f(3) - plot.f(2), 9);
+      for (const [x, y] of [[-3.8, 4.04], [3.8, -2.04]]) expect(Math.abs(plot.f(x!) - y!)).toBeLessThan(0.45);
+      expect([plot.f(-4.4), plot.f(4.4)]).toEqual([NaN, NaN]);
+    }
+  });
+  it("straightens the bow that a wrist gives a line, but not a parabola that was meant", () => {
+    for (const seed of SEEDS) {
+      expect(best(drawn((t) => [t, 0.5 * t + 0.4 * (1 - (t / 5) ** 2)], -5, 5, { seed, drift: 2 })).id).toBe("line");
+      expect(best(drawn((t) => [t, 0.06 * t * t], -5, 5, { seed })).id).toBe("quadratic");
+    }
+  });
+  it("leaves out the hooks a finger makes as it lands and lifts", () => {
+    const found = best([[-5.25, -1.9], [-5.2, -2.05], [-5.1, -2.3], [-5, -2.5], ...drawn((t) => [t, 0.5 * t], -5, 5), [5.02, 2.35], [5.05, 2.15], [5, 1.95]]);
+    expect(found.id).toBe("line");
+    expect(Math.abs(numbers(found).m! - 0.5)).toBeLessThan(0.015);
+  });
+  it("fits a circle to an uneven one, to one that stops short and to one that runs on", () => {
+    for (const seed of SEEDS) {
+      for (const stroke of [oval(3, 2.75, 30, 1, { seed, drift: 4 }), oval(3, 3, 0, 0.9, { seed }), oval(3, 3, 0, 1.1, { seed })]) {
+        const found = best(stroke);
+        expect(found).toMatchObject({ id: "circle", form: "equation" });
+        expect(Math.abs(numbers(found).r! - 2.95)).toBeLessThan(0.2);
+      }
+    }
+  });
+  it("keeps the size of an ellipse and the way it leans", () => {
+    for (const seed of SEEDS) {
+      for (const tilt of [30, -55]) {
+        const stroke = oval(4, 2, tilt, 1, { seed });
+        const found = best(stroke);
+        expect(found).toMatchObject({ id: "ellipse-leaning", name: "Ellipse" });
+        const { a, b, θ } = numbers(found);
+        expect([Math.abs(a! - 4), Math.abs(b! - 2)].every((d) => d < 0.15)).toBe(true);
+        expect(Math.abs(θ! - tilt)).toBeLessThan(3);
+        expect(distance(stroke, found.latex)).toBeLessThan(12);
+      }
+    }
+  });
+  it("squares up an uneven rectangle, wherever the finger stopped", () => {
+    for (const seed of SEEDS) {
+      for (const sides of [4, 3.82, 4.15]) {
+        const found = best(outline(box(6, 4), { off: 0.25, seed, sides }));
+        expect(found).toMatchObject({ name: "Rectangle", outline: { kind: "rectangle", tilt: 0 } });
+        const corners = cornersIn(found);
+        expect(corners).toHaveLength(4);
+        for (const c of cosines(corners)) expect(Math.abs(c)).toBeLessThan(1e-9);
+        corners.forEach(([x, y]) => expect(Math.hypot(Math.abs(x) - 3, Math.abs(y) - 2)).toBeLessThan(0.45));
+      }
+    }
+  });
+  it("tells a square from a rectangle, and lets both lean", () => {
+    for (const seed of SEEDS) {
+      const square = best(outline(box(5, 5), { off: 0.2, seed }));
+      expect(square).toMatchObject({ name: "Square", outline: { kind: "rectangle", tilt: 0 } });
+      expect(numbers(square).side).toBeGreaterThan(4.5);
+      const [leaningSquare, leaning] = [best(outline(box(5, 5), { off: 0.2, tilt: 40, seed })), best(outline(box(6, 3.5), { off: 0.2, tilt: 25, seed }))];
+      expect(leaningSquare.name).toBe("Square");
+      expect(leaning.name).toBe("Rectangle");
+      expect(Math.abs(numbers(leaning).turned! - 25)).toBeLessThan(5);
+      for (const c of cosines(cornersIn(leaning))) expect(Math.abs(c)).toBeLessThan(0.02);
+    }
+  });
+  it("gives a triangle straight sides and three corners", () => {
+    for (const seed of SEEDS) {
+      const stroke = outline([[-3, -2], [3, -2], [0.5, 3]], { off: 0.3, seed });
+      const found = best(stroke);
+      expect(found.name).toBe("Triangle");
+      expect(cornersIn(found)).toHaveLength(3);
+      expect(distance(stroke, found.latex)).toBeLessThan(20);
+    }
+  });
+  it("tells half a circle from a parabola", () => {
+    const found = best(drawn((t) => [1 + 3 * Math.cos(t), 3 * Math.sin(t)], 0.02, Math.PI - 0.02, { tremble: 0.8, drift: 1 }));
+    expect(found.id).toBe("arc");
+    expect(Math.abs(numbers(found).r! - 3)).toBeLessThan(0.15);
+  });
+  it("loses nothing of a curve that is drawn fast", () => {
+    // Fourteen places, sixty pixels and more apart.
+    const stroke = drawn(graphOf((x) => 2 * Math.sin(x)), -6, 6, { pictures: 26 });
+    const found = best(stroke);
+    expect(found.id).toBe("sine");
+    expect(distance(stroke, found.latex)).toBeLessThan(18);
+  });
+  it("says for every curve where each part of the drawing went", () => {
+    for (const stroke of [outline(box(6, 4), { off: 0.2 }), oval(3, 3, 0), drawn(graphOf((x) => x * x), -2, 2)]) {
+      for (const { trace, latex } of reconstruct({ strokes: [stroke], unit: UNIT })) {
+        expect(trace.to).toHaveLength(trace.from.length);
+        expect(distance(trace.to as Stroke, latex), latex).toBeLessThan(3);
+      }
+    }
+  });
+});
+
+describe("what someone wants of a drawing", () => {
+  const read = (stroke: Stroke, manner: Manner) => reconstruct({ strokes: [stroke], unit: UNIT, manner })[0]!;
+  it("follows it as it is when it is to be smooth", () => {
+    const line = read(drawn((t) => [t, 0.5 * t + 0.4 * Math.sin(t)], -5, 5), "smooth");
+    expect(line).toMatchObject({ id: "spline", name: "Freeform curve" });
+    expect(read(outline(box(6, 4)), "smooth").name).toBe("Closed curve");
+    expect(read(drawn((t) => [3 * Math.sin(2 * t), 2.5 * Math.sin(3 * t + 0.6)], 0, 5.2, { pictures: 170 }), "smooth").id).toBe("spline-path");
+  });
+  it("puts it on round numbers when it is to be precise", () => {
+    const isOn = (v: number) => Math.abs(v * 2 - Math.round(v * 2)) < 1e-9;
+    for (const seed of SEEDS) {
+      const circle = numbers(read(oval(3.1, 2.9, 0, 1, { seed }), "precise"));
+      expect([circle.h, circle.k, circle.r].every((v) => isOn(v!)), JSON.stringify(circle)).toBe(true);
+      expect(circle).toEqual({ h: 0, k: 0, r: 3 });
+      const line = read(drawn((t) => [t, 0.5 * t + 1], -4, 4, { seed }), "precise");
+      expect(line.latex).toMatch(/^y=0\.5x\+1$/);
+      expect(line.drawn!.latex).toContain("-4\\le x\\le 4");
+      expect(read(drawn(graphOf((x) => 1.05 * (x - 1.03) ** 2 - 1.95), -1.2, 3.2, { seed }), "precise").latex).toBe("y=\\left(x-1\\right)^{2}-2");
+      const corners = cornersIn(read(outline(box(6, 4), { off: 0.15, seed }), "precise"));
+      expect(corners.flat().every(isOn), JSON.stringify(corners)).toBe(true);
+    }
+  });
+  it("keeps a slope between two round places as a fraction", () => {
+    const found = read(drawn((t) => [t, (2 / 3) * t], -3, 3), "precise");
+    expect(found.latex).toContain("\\frac{2}{3}");
+    expect(distance([[-3, -2], [0, 0], [3, 2]], found.latex)).toBeLessThan(0.01);
+  });
+  it("still says how far that took it from the drawing", () => {
+    const found = read(oval(3.2, 3.2, 0), "precise");
+    expect(found.error).toBeGreaterThan(0.01);
   });
 });
 

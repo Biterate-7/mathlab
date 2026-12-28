@@ -24,7 +24,7 @@ export const MODE_NAMES: Record<Mode, string> = {
   reset: "Resetting the view",
   paused: "Paused by a fist",
   grab: "Holding",
-  stretch: "Changing size",
+  stretch: "Holding with both hands",
   draw: "Drawing",
   finish: "Finishing",
   clear: "Clearing the drawing",
@@ -67,24 +67,54 @@ const NAVIGATING: Record<GraphTarget["kind"], Gesture[]> = {
   ],
 };
 
-const MOVE_VIEW: Record<GraphTarget["kind"], string> = { plane: "drags the graph", space: "turns the figure" };
+const MOVE_VIEW: Record<GraphTarget["kind"], string> = { plane: "drags the graph", space: "turns the view" };
+const POINT: Gesture = { pose: "point", name: "Point, or open your hand", does: "Moves the cursor. What it can take hold of lights up." };
+const PAUSE: Gesture = { pose: "fist", name: "Fist", does: "Pauses, until you open your hand." };
+const BOTH_ON_OBJECT: Gesture = { pose: "pinch", isBoth: true, name: "Pinch with both hands", does: "Carries, turns and resizes the object between your hands." };
+
 /** What each shape does, in what the person is doing. */
 export function gesturesFor(kind: GraphTarget["kind"], activity: Activity): Gesture[] {
-  if (activity === "navigate") return NAVIGATING[kind];
-  if (activity === "manipulate") {
-    return [
-      { pose: "point", name: "Point, or open your hand", does: "Moves the cursor. What it can take hold of lights up." },
-      { pose: "pinch", name: "Pinch and move", does: `Moves what is lit up. Where there is nothing, it ${MOVE_VIEW[kind]}.` },
-      { pose: "pinch", isBoth: true, name: "Pinch with both hands", does: "Makes the thing itself larger or smaller, or zooms if it has no size of its own." },
-      { pose: "fist", name: "Fist", does: "Pauses, until you open your hand." },
-    ];
+  switch (activity) {
+    case "navigate":
+      return NAVIGATING[kind];
+    case "grab":
+      return [
+        POINT,
+        { pose: "pinch", name: "Pinch the object and move", does: `Moves it with your hand, also nearer and further away. Beside the object, it ${MOVE_VIEW[kind]}.` },
+        BOTH_ON_OBJECT,
+        PAUSE,
+      ];
+    case "rotate":
+      return [
+        POINT,
+        { pose: "pinch", name: "Pinch anywhere and move", does: "Turns the object under your hand, any way round. Twist your wrist to turn it like a dial." },
+        BOTH_ON_OBJECT,
+        PAUSE,
+      ];
+    case "manipulate":
+      return [
+        POINT,
+        { pose: "pinch", name: "Pinch and move", does: `Moves what is lit up, and its equation with it. Where there is nothing, it ${MOVE_VIEW[kind]}.` },
+        {
+          pose: "pinch",
+          isBoth: true,
+          name: "Pinch with both hands",
+          does: kind === "space" ? "Stretches the object the way your hands are apart, or all of it if they are aslant." : "Makes the curve larger or smaller, or zooms if it has no size of its own.",
+        },
+        PAUSE,
+      ];
+    case "draw":
+    case "create": {
+      // On a graph a drawn curve is put there by itself. Anything else has to be told what to become.
+      const isQuick = activity === "draw" && kind === "plane";
+      return [
+        { pose: "point", name: "Point with one finger", does: isQuick ? "Draws. Stop pointing, and the curve is put on the graph." : "Draws." },
+        { pose: "two", name: "Two fingers", does: "Moves without drawing." },
+        ...(isQuick ? [] : [{ pose: "fist", name: "Fist, held for a moment", does: "Finishes the drawing. The next one keeps what was made of it." } as const]),
+        { pose: "palm", name: "Open palm, held still", does: "Clears the drawing." },
+        { pose: "pinch", name: "Pinch and move", does: `Presses a button you point at. Anywhere else it ${MOVE_VIEW[kind]}.` },
+        BOTH,
+      ];
+    }
   }
-  return [
-    { pose: "point", name: "Point with one finger", does: "Draws." },
-    { pose: "two", name: "Two fingers", does: "Moves without drawing." },
-    { pose: "fist", name: "Fist, held for a moment", does: "Finishes the drawing. The next one keeps what was made of it." },
-    { pose: "palm", name: "Open palm, held still", does: "Clears the drawing." },
-    { pose: "pinch", name: "Pinch and move", does: `Presses a button you point at. Anywhere else it ${MOVE_VIEW[kind]}.` },
-    BOTH,
-  ];
 }

@@ -1,12 +1,14 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Grip } from "@/lib/hands/handles";
+import type { Grip, Pull, Wrist } from "@/lib/hands/handles";
 import type { Spot } from "@/lib/hands/types";
 
 /**
  * Starts a change to a figure. `next` says what it becomes once the hand has got
  * to a spot, or null if it can’t go there, in which case it waits where it was.
+ * `stretch` says the same for both hands together.
  */
-export type Hold<T> = (label: string, next: (to: Spot) => T | null, stretch?: (factor: number) => T | null) => Grip;
+export type Hold<T> = (label: string, next: (to: Spot, wrist: Wrist) => T | null, stretch?: (pull: Pull) => T | null) => Grip;
+const AT_REST: Wrist = { nearer: 0, twist: 0 };
 
 interface ChangeState<T> {
   now: T | null;
@@ -36,8 +38,8 @@ export class Change<T> {
       this.store.setState({ now: change, isHeld: true });
     };
     return {
-      move: (to) => become(next(to)),
-      ...(stretch ? { stretch: (factor: number) => become(stretch(factor)) } : {}),
+      move: (to, wrist = AT_REST) => become(next(to, wrist)),
+      ...(stretch ? { stretch: (pull: Pull) => become(stretch(pull)) } : {}),
       drop: () => {
         if (last === null) return;
         const change = last;
@@ -47,6 +49,12 @@ export class Change<T> {
       },
     };
   };
+
+  /** Changes it at once, without a hand on it. */
+  make(label: string, change: T): void {
+    this.store.setState({ now: change, isHeld: false });
+    this.commit(label, change);
+  }
 
   /** The figure has been worked out again, so what was made of it by hand has become what it is. */
   settle(): void {

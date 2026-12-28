@@ -23,7 +23,7 @@ type Size = { width: number; height: number };
 export interface PlaneEditing {
   activities: readonly Activity[];
   handles?(viewport: Viewport, size: Size): Handle[];
-  gather?(viewport: Viewport): Grip | null;
+  gather?(viewport: Viewport, size: Size): Grip | null;
   pad?: Pad;
   /** What to show over the graph while it is changed or drawn on. */
   panel?(activity: Activity): ReactNode;
@@ -89,6 +89,7 @@ export function PlaneHands({
     const element = frame.current;
     if (!element) return;
     const size = () => ({ width: element.clientWidth || 1, height: element.clientHeight || 1 });
+    const gather = () => latest.current.editing?.gather?.(view.getViewport(), size()) ?? null;
     const find = (at: Spot) => pick(view, latest.current.curves, size(), at);
     return targets.add({
       id,
@@ -118,7 +119,8 @@ export function PlaneHands({
       },
       activities: () => latest.current.editing?.activities ?? ONLY_LOOKING,
       handles: () => latest.current.editing?.handles?.(view.getViewport(), size()) ?? NO_HANDLES,
-      gather: () => latest.current.editing?.gather?.(view.getViewport()) ?? null,
+      gathers: () => gather() !== null,
+      gather,
       sketch: () => latest.current.editing?.pad ?? null,
     });
   }, [id, frame, view]);

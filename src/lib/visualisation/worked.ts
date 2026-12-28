@@ -11,6 +11,7 @@ import { formScene } from "@/lib/space/form-scene";
 import { functionOf } from "./area-layers";
 import { readSurface, regionScene, spaceOf, staticArea, staticSpace, staticSum } from "./figure-scenes";
 import { label, type Scene } from "./scene";
+import { placementNote } from "./whole";
 
 /**
  * A figure with its mathematics worked out, apart from any interface. Commands
@@ -40,6 +41,7 @@ const NOTHING: WorkedFigure = { draw: null, space: null, facts: [], notes: [], i
 const failed = (issue: MathIssue, draw: WorkedFigure["draw"] = null): WorkedFigure => ({ ...NOTHING, issue, draw, data: { problem: issue.message } });
 const written = (m: Pick<Measured, "latex" | "exact" | "decimal">, before: string) =>
   `${before}${m.exact ? "=" : "\\approx "}${m.latex}${m.decimal ? `\\approx ${m.decimal}` : ""}`;
+const noted = (note: string | null) => (note === null ? [] : [note]);
 const told = (m: Measured) => ({ latex: m.latex, value: m.value, exact: m.exact, check: `${m.check.status}: ${m.check.how}` });
 const given = (parameters: { symbol: string; value: number }[]) => parameters.map(({ symbol, value }) => ({ symbol, value }));
 
@@ -142,7 +144,7 @@ export async function workOut(figure: Figure, calculate: Calculate): Promise<Wor
         ...NOTHING, space,
         draw: (w, h, drawSpace = staticSpace) => revolutionScenes(value, sliceAt(figure, value.low, value.high), w, h, (width, height) => drawSpace(figure, space, width, height, `Solid made by turning a region about the ${axis}-axis`)),
         facts: [{ name: "Volume", latex: written(value.volume, `V=${value.integral}`) }, { name: "Area of the region", latex: written(value.region, "A") }],
-        notes: [value.method, ...(figure.angle < 360 ? [`The volume is for the whole turn. ${Math.round(figure.angle)}° of it is drawn.`] : [])],
+        notes: [value.method, ...noted(placementNote(figure.placement, { isTurnedUp: true })), ...(figure.angle < 360 ? [`The volume is for the whole turn. ${Math.round(figure.angle)}° of it is drawn.`] : [])],
         data: { volume: told(value.volume), integral: value.integral, region_area: told(value.region), method: value.method },
       };
     }
@@ -156,6 +158,7 @@ export async function workOut(figure: Figure, calculate: Calculate): Promise<Wor
         ...NOTHING, space: drawn.scene,
         draw: (w, h, drawSpace = staticSpace) => [drawSpace(figure, drawn.scene, w, h, "A surface")],
         notes: [
+          ...noted(placementNote(figure.placement, { stretch })),
           `Heights sampled here run from ${label(low)} to ${label(high)}.`,
           ...(cropped ? ["Much taller parts are cut off."] : []),
           ...(stretch === 1 ? [] : [`Heights are drawn at ${label(stretch)} times their size.`]),
@@ -174,7 +177,7 @@ export async function workOut(figure: Figure, calculate: Calculate): Promise<Wor
         ...NOTHING, space: scene,
         draw: (w, h, drawSpace = staticSpace) => [drawSpace(figure, scene, w, h, "A drawn shape")],
         facts: [{ name: "Equation", latex: equation.latex }, ...(onlyNames(figure, result.value) ? figure.paths.map((latex, i) => ({ name: pathName(figure.made, i, figure.paths.length), latex })) : []), ...built.measures.map((m) => ({ name: m.name, latex: `${m.symbol}\\approx ${Number(m.value.toPrecision(6))}` }))],
-        notes: [...(equation.where ? [equation.where] : []), ...(built.note ? [built.note] : [])],
+        notes: [...noted(placementNote(figure.placement, { isTurnedUp: figure.made === "revolve" })), ...(equation.where ? [equation.where] : []), ...(built.note ? [built.note] : [])],
         data: { equation: equation.latex, ...Object.fromEntries(built.measures.map((m) => [m.name.toLowerCase().replace(" ", "_"), { value: m.value, exact: false }])) },
       };
     }

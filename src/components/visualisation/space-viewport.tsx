@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { useActiveTarget, useActivity } from "@/lib/hands";
+import { useStore } from "zustand";
+import { useActiveTarget, useActivity, useHands } from "@/lib/hands";
 import type { Camera } from "@/lib/notebook/figures";
 import { VIEWS, approach, homeCamera, orbit, projector, slide, type Bounds, type ViewName } from "@/lib/space/camera";
 import { flatten } from "@/lib/space/flatten";
-import type { SpaceScene } from "@/lib/space/space-scene";
+import { IN_PLACE } from "@/lib/space/placement";
+import { Placing } from "@/lib/space/placing";
+import { settled, settledLabels, type SpaceScene } from "@/lib/space/space-scene";
 import type { SpaceView } from "@/lib/space/three-view";
 import { GraphStage } from "@/components/graph/graph-stage";
 import { GraphTools } from "@/components/graph/graph-tools";
@@ -146,12 +149,26 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
   useEffect(() => {
     if (ready) view.current?.setCamera(camera);
   }, [ready, camera]);
+  const placing = editing?.whole?.placing ?? null;
+  const placed = useRef(scene.placement);
   useEffect(() => {
-    if (ready) view.current?.setScene(scene);
-  }, [ready, scene]);
+    placed.current = scene.placement;
+    if (!ready) return;
+    view.current?.setScene(scene);
+    // It is redrawn under a hand that still has it.
+    const { now, isHeld } = placing?.store.getState() ?? {};
+    if (now && isHeld) view.current?.place(now);
+  }, [ready, scene, placing]);
+  // Moved as a whole, only the picture of it moves. None of the page is drawn again for that.
+  useEffect(() => placing?.store.subscribe(({ now }) => view.current?.place(now ?? placed.current ?? IN_PLACE)), [placing]);
   useEffect(() => {
     if (ready) view.current?.resize(size.width, size.height);
   }, [ready, size]);
+
+  const isUnderHand = useHands((s) => s.over?.id === "object") && isActive;
+  useEffect(() => {
+    if (ready) view.current?.light(isUnderHand);
+  }, [ready, isUnderHand]);
 
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
@@ -192,8 +209,6 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
     action();
   };
 
-  const flat = engine === "flat" && hasSize ? flatten(scene, camera, size.width, size.height, label) : null;
-  const project = hasSize ? projector(camera, size.width, size.height) : null;
 
   return (
     <div
@@ -216,23 +231,7 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
       onContextMenu={(e) => e.preventDefault()}
     >
       <div ref={host} className="absolute inset-0" />
-      {flat ? (
-        <SceneSvg scene={flat} />
-      ) : (
-        ready &&
-        project && (
-          <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
-            {scene.labels.map((l, i) => {
-              const { x, y } = project(l.at);
-              return (
-                <text key={i} x={x + 5} y={y - 5} fontSize={12} fill={l.color} className="graph-label tabular-nums">
-                  {l.text}
-                </text>
-              );
-            })}
-          </svg>
-        )
-      )}
+      {hasSize && engine !== "loading" && <Drawn isFlat={engine === "flat"} scene={scene} placing={placing ?? NEVER} camera={camera} size={size} label={label} />}
       <GraphTools
         id={id}
         kind="space"
@@ -271,5 +270,28 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
         <p className="pointer-events-none absolute bottom-2 left-2 rounded bg-canvas/90 px-1.5 text-[12px] text-muted">Drawn without 3D graphics, which aren’t available here.</p>
       )}
     </div>
+  );
+}
+
+/** For a figure that can’t be moved. */
+const NEVER = new Placing();
+
+/** The labels over the picture, or without 3D graphics the picture itself. They go where the object is taken, without the rest of the page. */
+function Drawn({ isFlat, scene, placing, camera, size: { width, height }, label }: { isFlat: boolean; scene: SpaceScene; placing: Placing; camera: Camera; size: { width: number; height: number }; label: string }) {
+  const now = useStore(placing.store, (s) => s.now);
+  const placement = now ?? scene.placement;
+  if (isFlat) return <SceneSvg scene={flatten(now ? settled(scene, now) : scene, camera, width, height, label)} />;
+  const project = projector(camera, width, height);
+  return (
+    <svg aria-hidden className="pointer-events-none absolute inset-0 size-full">
+      {settledLabels(scene, placement).map((l, i) => {
+        const { x, y } = project(l.at);
+        return (
+          <text key={i} x={x + 5} y={y - 5} fontSize={12} fill={l.color} className="graph-label tabular-nums">
+            {l.text}
+          </text>
+        );
+      })}
+    </svg>
   );
 }
