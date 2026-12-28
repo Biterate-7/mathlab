@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { FigurePanel, measured } from "@/components/hands/figure-panel";
+import type { PlaneEditing } from "@/components/hands/plane-hands";
+import { areaHandles, gatherArea, regionNow, type AreaChange } from "@/lib/visualisation/area-handles";
+import { regionWithoutArea } from "@/lib/visualisation/profile";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
 import type { GraphView, Region } from "@/lib/graph/types";
+import { useActivity } from "@/lib/hands";
 import type { AreaValue } from "@/lib/math/area";
 import { SUM_METHODS, approximate, type SumMethod } from "@/lib/math/riemann";
-import { readIntegral } from "@/lib/notebook/figure-definitions";
+import { formulaOf, readIntegral } from "@/lib/notebook/figure-definitions";
 import { MOST_STRIPS, type AreaMethod } from "@/lib/notebook/figures";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/viewport";
 import { registerFocus } from "@/lib/store/ui";
@@ -16,7 +21,7 @@ import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
 import { Fact, NumberBox, Options, Parameters, Problem, Select, Slider, Toggle, Transport, Value } from "./controls";
-import type { FigureViewProps } from "./use-figure";
+import { useChange, type FigureViewProps } from "./use-figure";
 
 export const METHODS: { value: AreaMethod; label: string }[] = [
   { value: "none", label: "Exact area" },
@@ -25,6 +30,9 @@ export const METHODS: { value: AreaMethod; label: string }[] = [
   { value: "midpoint", label: "Midpoint rectangles" },
   { value: "trapezium", label: "Trapeziums" },
 ];
+
+const ACTIVITIES = ["navigate", "manipulate"] as const;
+const patchOf = (change: AreaChange) => change.patch;
 
 export function AreaView({ block, figure, live, playing, update, play, pause }: FigureViewProps<"area">) {
   const { expression, from, to, parameters } = figure;
@@ -36,14 +44,20 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
 
   const value = result?.status === "done" ? result.value : null;
   const curve = result?.status === "done" ? result.value : (result?.curve ?? null);
-  const f = useMemo(() => (curve ? functionOf(curve) : null), [curve]);
+  const { change, now, isHeld } = useChange<AreaChange, "area">(block.id, patchOf, pending);
+  // The region as it is drawn: the engine’s, or what the hand has made of it so far.
+  const rough = useMemo(() => regionWithoutArea(result, from, to), [result, from, to]);
+  const held = useMemo(() => { const region = now?.region ?? rough; return region && regionNow(region); }, [now, rough]);
+  const drawn = held ?? curve;
+  const f = useMemo(() => (drawn ? functionOf(drawn) : null), [drawn]);
   const { method, strips } = live;
-  const sum = useMemo(() => (f && value && method !== "none" ? approximate(f, value.low, value.high, strips, method) : null), [f, value, method, strips]);
+  const region = held ?? value;
+  const sum = useMemo(() => (f && region && method !== "none" ? approximate(f, region.low, region.high, strips, method) : null), [f, region, method, strips]);
   const regions = useMemo<Region[]>(
-    () => (f && value ? [...regionBetween(f, value, method !== "none"), ...(sum ? stripRegions(sum.strips) : [])] : []),
-    [f, value, method, sum],
+    () => (f && region ? [...regionBetween(f, region, method !== "none"), ...(sum ? stripRegions(sum.strips) : [])] : []),
+    [f, region, method, sum],
   );
-  const curves = useMemo(() => (f ? curvesOf(f, value) : []), [f, value]);
+  const curves = useMemo(() => (f ? curvesOf(f, region) : []), [f, region]);
   const fitted = useMemo(() => (f && value ? viewOf(f, value.low, value.high) : DEFAULT_VIEWPORT), [f, value]);
   const display = useMemo(() => ({ showAxes: true, showGrid: figure.showGrid, showLabels: true, equalScale: false }), [figure.showGrid]);
 
@@ -52,6 +66,31 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
     update(parts ? { ...parts, viewport: null } : { expression: latex });
   };
   const comparing = method !== "none";
+  // The limits are among the handles then, and a line down the graph would be in the way of the others.
+  const isManipulated = useActivity(block.id) === "manipulate";
+  const shown = useMemo(() => ({ expression, from, to, ...now?.patch }), [expression, from, to, now]);
+  const editing = useMemo<PlaneEditing | undefined>(
+    () =>
+      region
+        ? {
+            activities: ACTIVITIES,
+            handles: (viewport, size) => areaHandles(shown.expression, region, viewport, size, change.hold),
+            gather: () => gatherArea(shown.expression, region, change.hold),
+            panel: (activity) =>
+              activity === "manipulate" && (
+                <FigurePanel
+                  rows={[
+                    { name: "Curve", latex: `y=${formulaOf(shown.expression)}` },
+                    { name: "Region", latex: `${shown.from}\\le ${region.variable}\\le ${shown.to}` },
+                    held || isHeld || pending || !value ? { name: "Integral", text: `≈ ${short(held?.signed ?? value?.signed.value ?? 0, 5)}` } : { name: "Integral", latex: measured("\\int", value.signed) },
+                    ...(sum ? [{ name: "Strips", text: `${strips}, adding up to ${short(sum.sum, 5)}` }] : []),
+                  ]}
+                />
+              ),
+          }
+        : undefined,
+    [change, region, shown, held, isHeld, pending, value, sum, strips],
+  );
 
   return (
     <>
@@ -86,7 +125,8 @@ export function AreaView({ block, figure, live, playing, update, play, pause }: 
           onViewportChange={(viewport) => update({ viewport })}
           onReset={() => update({ viewport: null })}
           viewRef={plot}
-          overlay={value ? (shown) => <Limits value={value} shown={shown} onChange={update} /> : undefined}
+          editing={editing}
+          overlay={value && !isManipulated ? (shown) => <Limits value={value} shown={shown} onChange={update} /> : undefined}
         />
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-3 py-1.5">

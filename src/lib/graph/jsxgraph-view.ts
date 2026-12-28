@@ -1,6 +1,7 @@
 import JXG from "jsxgraph";
 import type { Viewport } from "@/lib/notebook/model";
 import type { Curve, GraphDisplay, GraphView, GraphViewOptions, Region, TracePoint } from "./types";
+import { nearestOnPath } from "./path";
 import { equalizeScale, panViewport, sameViewport, zoomViewport } from "./viewport";
 
 /** GraphView on top of JSXGraph (MIT licensed option). */
@@ -84,7 +85,7 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
       for (const curve of curves) {
         const existing = reusable.get(curve.id);
         if (existing && existing.curve.plot === curve.plot) {
-          if (existing.curve.color !== curve.color) existing.element.setAttribute({ strokeColor: curve.color });
+          if (existing.curve.color !== curve.color || existing.curve.look !== curve.look) existing.element.setAttribute(curve.plot.kind === "point" ? { fillColor: curve.color } : styleOf(curve));
           kept.push({ curve, element: existing.element });
           reusable.delete(curve.id);
         } else {
@@ -217,8 +218,11 @@ function drawRegion(board: JXG.Board, region: Region, style: object): FilledCurv
   return shape;
 }
 
-function drawCurve(board: JXG.Board, { plot, color }: Curve): Element {
-  const style = { strokeColor: color, strokeWidth: 2.5, highlight: false, fixed: true, lineCap: "round" };
+const styleOf = ({ color, look }: Curve) => ({ strokeColor: color, strokeWidth: look === "chosen" ? 3.5 : 2.5, dash: look === "proposed" ? 2 : 0 });
+
+function drawCurve(board: JXG.Board, curve: Curve): Element {
+  const { plot, color } = curve;
+  const style = { ...styleOf(curve), highlight: false, fixed: true, lineCap: "round" };
   switch (plot.kind) {
     case "y-of-x":
       return board.create("functiongraph", [plot.f], style) as Element;
@@ -232,6 +236,8 @@ function drawCurve(board: JXG.Board, { plot, color }: Curve): Element {
         resolution_outer: 8,
         resolution_inner: 8,
       }) as Element;
+    case "parametric":
+      return board.create("curve", [plot.x, plot.y, plot.from, plot.to], style) as Element;
     case "point":
       return board.create("point", [plot.x, plot.y], {
         size: 4,
@@ -257,6 +263,13 @@ function tracePoint(drawn: Drawn[], v: Viewport, width: number, height: number, 
   for (const { curve } of drawn) {
     const { plot } = curve;
     if (plot.kind === "implicit") continue;
+    if (plot.kind === "parametric") {
+      const near = nearestOnPath(plot, (x, y) => ({ left: fromX(x), top: fromY(y) }), { left, top });
+      if (!near || near.away >= distance) continue;
+      distance = near.away;
+      best = { curveId: curve.id, color: curve.color, x: near.x, y: near.y, left: near.left, top: near.top };
+      continue;
+    }
     if (plot.kind === "point") {
       // A marked point wins over a curve that passes through it.
       const [px, py] = [fromX(plot.x), fromY(plot.y)];

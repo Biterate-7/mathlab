@@ -1,18 +1,27 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { FigurePanel, measured } from "@/components/hands/figure-panel";
+import { HandPress } from "@/components/hands/hand-press";
+import type { SpaceEditing } from "@/components/hands/space-hands";
+import { useCreation } from "@/components/hands/use-creation";
 import { DIMENSIONS, equationOf, sectionArea, topOf } from "@/lib/math/solids";
-import { SHAPES, SIZE, type Shape, type Vector } from "@/lib/notebook/figures";
+import { SHAPES, SIZE, type Shape, type Solid, type Vector } from "@/lib/notebook/figures";
 import { registerFocus } from "@/lib/store/ui";
 import { label as short } from "@/lib/visualisation/scene";
 import { solidScene } from "@/lib/space/space-scene";
+import type { SolidValue } from "@/lib/math/solids";
+import { gatherSolid, quickSolid, solidHandles, type SolidChange } from "@/lib/visualisation/solid-handles";
 import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
 import { Fact, NumberBox, Options, Problem, Select, Slider, Toggle, Transport, Value } from "./controls";
 import { SpaceViewport } from "./space-viewport";
-import type { FigureViewProps } from "./use-figure";
+import { useChange, type FigureViewProps } from "./use-figure";
 
 const SHAPE_NAMES: Record<Shape, string> = { cube: "Cube", cuboid: "Cuboid", sphere: "Sphere", cylinder: "Cylinder", cone: "Cone", plane: "Plane" };
+
+const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
+const patchOf = (change: SolidChange) => change;
 
 export function SolidView({ block, figure, live, playing, update, play, pause }: FigureViewProps<"solid">) {
   const { shape, radius, height, width, length, section } = figure;
@@ -20,8 +29,30 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => registerFocus(block.id, () => root.current?.querySelector<HTMLElement>("select, input")?.focus()), [block.id]);
 
-  const scene = useMemo(() => solidScene(live), [live]);
   const value = result?.status === "done" ? result.value : null;
+  const { change, now, isHeld } = useChange<SolidChange, "solid">(block.id, patchOf, pending);
+  const creation = useCreation(block.id);
+  const shown = useMemo<Solid>(() => (now ? { ...live, ...now } : live), [live, now]);
+  const scene = useMemo(() => solidScene(shown), [shown]);
+  const editing = useMemo<SpaceEditing>(
+    () => ({
+      activities: ACTIVITIES,
+      handles: (sight) => solidHandles(shown, sight, change.hold),
+      gather: () => gatherSolid(shown, change.hold),
+      paper: creation.paper,
+      panel: (activity) =>
+        activity !== "manipulate" ? creation.panel(activity) : (
+          <Made solid={shown} value={isHeld || pending ? null : value}>
+            {shown.shape !== "plane" && (
+              <HandPress name="cut-across" aria-pressed={shown.section !== null} className="pointer-events-auto h-6 rounded-md border border-line px-2 text-muted hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink" onClick={() => update({ section: shown.section === null ? topOf(shown) / 2 : null })}>
+                {shown.section === null ? "Cut across it" : "Take the cut away"}
+              </HandPress>
+            )}
+          </Made>
+        ),
+    }),
+    [change, creation, shown, value, isHeld, pending, update],
+  );
   const top = topOf(figure);
   const equation = equationOf(figure);
   const setSize = (key: string, next: number) => {
@@ -76,7 +107,7 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
         </span>
       </div>
       <div className="border-t border-line" style={{ height: block.content.height }}>
-        <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`${SHAPE_NAMES[shape]} in three dimensions`} onCameraChange={(camera) => update({ camera })} />
+        <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`${SHAPE_NAMES[shape]} in three dimensions`} onCameraChange={(camera) => update({ camera })} editing={editing} />
       </div>
       {shape !== "plane" && (
         <div className="flex min-h-10 flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-4 py-1.5">
@@ -125,5 +156,27 @@ export function SolidView({ block, figure, live, playing, update, play, pause }:
         </dl>
       )}
     </div>
+  );
+}
+
+/** What the solid measures at this moment. The exact values take their place once they have been worked out. */
+function Made({ solid, value, children }: { solid: Solid; value: SolidValue | null; children: ReactNode }) {
+  const quick = quickSolid(solid);
+  const equation = equationOf(solid);
+  const written = (name: string, rough: number) => {
+    const found = value?.measurements.find((m) => m.name === name);
+    return found ? { name, latex: measured(found.symbol, found) } : { name, text: `≈ ${short(rough, 5)}` };
+  };
+  return (
+    <FigurePanel
+      rows={[
+        { name: SHAPE_NAMES[solid.shape], text: DIMENSIONS[solid.shape].map(({ key, symbol }) => `${symbol} = ${short(solid[key])}`).join(", ") },
+        ...(equation ? [{ name: "Equation", latex: equation }] : []),
+        ...(quick.volume === null ? [written("Area", quick.surface)] : [written("Volume", quick.volume), written("Surface area", quick.surface)]),
+        ...(solid.section === null ? [] : [{ name: "Cut", text: `${short(solid.section)} above the base, area ${short(sectionArea(solid, solid.section), 5)}` }]),
+      ]}
+    >
+      {children}
+    </FigurePanel>
   );
 }

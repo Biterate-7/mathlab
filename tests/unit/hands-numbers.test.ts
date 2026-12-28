@@ -88,7 +88,7 @@ describe("spreading movement over the screen's frames", () => {
       for (const m of glide.step(1 / 60)) {
         if (m.do === "zoom") sum.zoom *= m.factor;
         else if (m.do === "rotate") sum.turn += m.dx;
-        else [sum.dx, sum.dy] = [sum.dx + m.dx, sum.dy + m.dy];
+        else if (m.do === "pan") [sum.dx, sum.dy] = [sum.dx + m.dx, sum.dy + m.dy];
       }
       frames += 1;
       expect(frames).toBeLessThan(30);

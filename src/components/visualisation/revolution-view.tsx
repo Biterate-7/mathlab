@@ -1,13 +1,18 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
+import type { SpaceEditing } from "@/components/hands/space-hands";
+import { useCreation } from "@/components/hands/use-creation";
+import { FigurePanel, measured } from "@/components/hands/figure-panel";
 import { focusNeighbour, removeBlock } from "@/lib/block-actions";
-import type { RevolutionValue } from "@/lib/math/area";
-import { readIntegral } from "@/lib/notebook/figure-definitions";
+import type { RevolutionResult, RevolutionValue } from "@/lib/math/area";
+import { formulaOf, readIntegral } from "@/lib/notebook/figure-definitions";
+import { gatherRevolution, quickRevolution, revolutionHandles, type RevolutionChange, type Turned } from "@/lib/visualisation/revolution-handles";
 import { registerFocus } from "@/lib/store/ui";
 import type { Revolution } from "@/lib/notebook/figures";
 import { functionOf } from "@/lib/visualisation/area-layers";
 import { regionScene } from "@/lib/visualisation/figure-scenes";
+import { regionWithoutArea } from "@/lib/visualisation/profile";
 import { label as short } from "@/lib/visualisation/scene";
 import { revolutionScene, sliceAt } from "@/lib/space/space-scene";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
@@ -16,7 +21,18 @@ import { useMath } from "@/components/math/use-math";
 import { Choice, Fact, Options, Parameters, Problem, Slider, Toggle, Transport, Value, useWidth } from "./controls";
 import { SceneSvg } from "./scene-svg";
 import { SpaceViewport } from "./space-viewport";
-import type { FigureViewProps } from "./use-figure";
+import { useChange, type FigureViewProps } from "./use-figure";
+
+const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
+const patchOf = (change: RevolutionChange) => change.patch;
+
+/** The region to turn if the engine had no time for its volume. Turned about the y-axis it can’t lie on both sides of it. */
+function roughly(result: RevolutionResult | null, { from, to, axis }: Revolution): Turned | null {
+  const region = regionWithoutArea(result, from, to);
+  if (!region) return null;
+  const [low, high] = [Math.min(region.low, region.high), Math.max(region.low, region.high)];
+  return axis === "y" && low < 0 && high > 0 ? null : { ...region, low, high };
+}
 
 export function RevolutionView({ block, figure, live, playing, update, play, pause }: FigureViewProps<"revolution">) {
   const { expression, from, to, axis, parameters } = figure;
@@ -27,7 +43,26 @@ export function RevolutionView({ block, figure, live, playing, update, play, pau
 
   const value = result?.status === "done" ? result.value : null;
   const curve = value ?? (result?.status === "issue" ? result.curve : null);
-  const scene = useMemo(() => value && revolutionScene(live, value), [live, value]);
+  const { change, now, isHeld } = useChange<RevolutionChange, "revolution">(block.id, patchOf, pending);
+  const creation = useCreation(block.id);
+  // What is drawn: the saved figure, or what the hand has made of it so far.
+  const shown = useMemo(() => (now ? { ...live, ...now.patch } : live), [live, now]);
+  const rough = useMemo(() => roughly(result, figure), [result, figure]);
+  const region = now?.region ?? value ?? rough;
+  const scene = useMemo(() => region && revolutionScene(shown, region), [shown, region]);
+  const editing = useMemo<SpaceEditing | undefined>(
+    () =>
+      region
+        ? {
+            activities: ACTIVITIES,
+            handles: (sight) => revolutionHandles(shown, region, sight, change.hold),
+            gather: () => gatherRevolution(shown, region, change.hold),
+            paper: creation.paper,
+            panel: (activity) => (activity === "manipulate" ? <Made figure={shown} region={region} value={isHeld || pending ? null : value} /> : creation.panel(activity)),
+          }
+        : undefined,
+    [change, creation, shown, region, value, isHeld, pending],
+  );
   const setExpression = (latex: string) => {
     const parts = readIntegral(latex);
     update(parts ?? { expression: latex });
@@ -59,7 +94,7 @@ export function RevolutionView({ block, figure, live, playing, update, play, pau
         {value && <Region figure={live} value={value} height={block.content.height} />}
         <div className="min-w-0 @2xl:flex-1" style={{ height: block.content.height }}>
           {scene ? (
-            <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`Solid made by turning the region about the ${axis}-axis`} onCameraChange={(camera) => update({ camera })} />
+            <SpaceViewport id={block.id} scene={scene} camera={figure.camera} label={`Solid made by turning the region about the ${axis}-axis`} onCameraChange={(camera) => update({ camera })} editing={editing} />
           ) : (
             <p className="p-4 text-muted">{pending ? "Working…" : ""}</p>
           )}
@@ -122,5 +157,29 @@ function Findings({ figure, value }: { figure: Revolution; value: RevolutionValu
       <p className="text-[13px] text-muted">{value.method}</p>
       {figure.angle < 360 && <p className="text-[13px] text-muted">The volume is for the whole turn. {Math.round(figure.angle)}° of it is drawn.</p>}
     </dl>
+  );
+}
+
+/** What the solid is made of and measures at this moment. The exact volume takes its place once it has been worked out. */
+function Made({ figure, region, value }: { figure: Revolution; region: Turned; value: RevolutionValue | null }) {
+  const { json, variable, low, high } = region;
+  const quick = useMemo(() => quickRevolution({ json, variable, low, high }, figure.axis), [json, variable, low, high, figure.axis]);
+  const x = sliceAt(figure, low, high);
+  const y = x === null ? null : Math.abs(functionOf({ json, variable, parameters: [], latex: "" })(x));
+  return (
+    <FigurePanel
+      rows={[
+        { name: "Curve", latex: `y=${formulaOf(figure.expression)}` },
+        { name: "Region", latex: `${figure.from}\\le ${variable}\\le ${figure.to}` },
+        { name: "Turned", text: `${Math.round(figure.angle)}° about the ${figure.axis}-axis` },
+        value ? { name: "Volume", latex: measured("V", value.volume) } : { name: "Volume", text: `≈ ${short(quick.volume, 5)}` },
+        ...(x !== null && y !== null && Number.isFinite(y)
+          ? [{
+              name: "Slice",
+              text: `${variable} = ${short(x)}: ${figure.axis === "x" ? `disc of radius ${short(y)}, area ${short(Math.PI * y * y, 5)}` : `shell of radius ${short(Math.abs(x))} and height ${short(y)}, area ${short(2 * Math.PI * Math.abs(x) * y, 5)}`}`,
+            }]
+          : []),
+      ]}
+    />
   );
 }

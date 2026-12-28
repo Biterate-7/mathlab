@@ -5,6 +5,8 @@ import { createId } from "@/lib/id";
 import { createJournal, getLocalStorage, replayJournals } from "@/lib/persistence/journal";
 import { IndexedDbRepository } from "@/lib/persistence/repository";
 import { History } from "@/lib/versions/history";
+import { showToast } from "./ui";
+import { UndoStack } from "./undo";
 import { Workspace, type WorkspaceState } from "./workspace";
 
 const SYNC_CHANNEL = "mathlab:sync";
@@ -20,6 +22,9 @@ export const workspace = new Workspace({
 });
 
 export const history = new History({ repository, workspace, announce: () => channel?.postMessage("saved") });
+
+/** What was done on graphs themselves, to be taken back. `history` keeps versions of whole pages. */
+export const steps = new UndoStack(workspace, showToast);
 
 export function useWorkspace<T>(selector: (state: WorkspaceState) => T): T {
   return useStore(workspace.store, selector);

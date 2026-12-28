@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { panViewport, zoomViewport } from "@/lib/graph/viewport";
 import type { Camera as OpenedCamera } from "@/lib/hands/camera";
+import type { Activity } from "@/lib/hands/engine";
 import { problem } from "@/lib/hands/problems";
 import type { Delegate, Recognizer, Sighting } from "@/lib/hands/recognizer";
 import { HandSession } from "@/lib/hands/session";
@@ -236,6 +237,28 @@ describe("the camera's lifetime", () => {
     expect(kit.cameras[0]!.isOpen).toBe(false);
     expect(kit.session.state.isOpen).toBe(false);
     expect(kit.said).toHaveLength(1);
+  });
+  it("waits longer for a graph that was chosen while it was still loading", () => {
+    const { target } = planeTarget();
+    kit.session.open(target.id, "plane");
+    vi.advanceTimersByTime(5000);
+    expect(kit.session.state.isOpen).toBe(true);
+    kit.targets.add(target);
+    vi.advanceTimersByTime(20_000);
+    expect(kit.session.state.isOpen).toBe(true);
+  });
+  it("is told when a graph can be used for more than before", () => {
+    let activities: readonly Activity[] = ["navigate"];
+    const { target } = planeTarget();
+    kit.targets.add({ ...target, element: target.element, activities: () => activities });
+    kit.session.open(target.id, "plane");
+    const seen: (readonly Activity[])[] = [];
+    kit.targets.store.subscribe(() => seen.push(kit.session.activities));
+    activities = ["navigate", "manipulate"];
+    kit.targets.changed();
+    expect(seen).toEqual([["navigate", "manipulate"]]);
+    kit.session.choose("manipulate");
+    expect(kit.session.state.activity).toBe("manipulate");
   });
 });
 

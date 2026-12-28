@@ -1,24 +1,25 @@
 "use client";
 
-import { ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CircleAlert, Hand, Move, Pause, Rotate3d, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, CircleAlert, Eraser, Hand, Move, Pause, Pencil, Rotate3d, Scaling, ZoomIn, ZoomOut, type LucideIcon } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { hands, targets, useActiveTarget, useHands } from "@/lib/hands";
-import type { EngineState } from "@/lib/hands/engine";
+import { hands, targets, useActiveTarget, useActivity, useHands } from "@/lib/hands";
+import type { Activity, EngineState } from "@/lib/hands/engine";
 
 /** What hands are doing, drawn over the graph they control. The mouse goes straight through it. */
 export function HandOverlay({ id }: { id: string }) {
   const isActive = useActiveTarget() === id;
   const isOn = useHands((s) => s.status === "on");
-  return isActive && isOn ? <Live /> : null;
+  return isActive && isOn ? <Live id={id} /> : null;
 }
 
 const ARROWS: Record<string, LucideIcon> = {
   "-1,-1": ArrowUpLeft, "0,-1": ArrowUp, "1,-1": ArrowUpRight, "-1,0": ArrowLeft, "1,0": ArrowRight, "-1,1": ArrowDownLeft, "0,1": ArrowDown, "1,1": ArrowDownRight,
 };
 
-function Live() {
-  const { mode, held, letGo, trend, missed } = useHands(useShallow(({ mode, held, letGo, trend, missed }) => ({ mode, held, letGo, trend, missed })));
+function Live({ id }: { id: string }) {
+  const { mode, held, letGo, isOff, trend, missed, over } = useHands(useShallow(({ mode, held, letGo, isOff, trend, missed, over }) => ({ mode, held, letGo, isOff, trend, missed, over })));
+  const activity = useActivity(id);
   const cursor = useRef<HTMLDivElement>(null);
   const focus = useRef<HTMLDivElement>(null);
   const layer = useRef<HTMLDivElement>(null);
@@ -39,7 +40,9 @@ function Live() {
     [],
   );
 
-  const note = noteFor({ mode, held, letGo, trend }, missed);
+  const sketch = targets.active?.sketch?.()?.state ?? "none";
+  const note = noteFor({ mode, held, letGo, isOff, trend }, { missed, over: over?.label ?? null, activity, sketch });
+  const holding = HOLDING[mode]?.[sketch === "waiting" ? 1 : 0];
   const isZooming = mode === "zoom";
   return (
     <div ref={layer} aria-hidden data-testid="hand-overlay" data-mode={mode} className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
@@ -56,15 +59,15 @@ function Live() {
           </div>
         </div>
       )}
-      {mode === "reset" && (
+      {holding && (
         <div className="absolute inset-0 flex items-center justify-center">
           <div className="flex items-center gap-3 rounded-md border border-line bg-canvas py-2 pr-4 pl-2.5 shadow-pop">
             <Ring size={34} radius={14} />
-            Hold still to reset the view
+            {holding}
           </div>
         </div>
       )}
-      {note && mode !== "reset" && (
+      {note && !holding && (
         <div className="absolute bottom-2 left-1/2 flex max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1.5 rounded border border-line bg-canvas/95 px-2 py-1 text-[12px] whitespace-nowrap">
           <note.icon size={13} className="shrink-0 text-muted" />
           <span className="truncate">{note.text}</span>
@@ -74,7 +77,21 @@ function Live() {
   );
 }
 
-function noteFor({ mode, held, letGo, trend }: Pick<EngineState, "mode" | "held" | "letGo" | "trend">, missed: boolean): { icon: LucideIcon; text: string } | null {
+/** What holding a shape is about to do: to a drawing, or to what was made of one. */
+const HOLDING: Partial<Record<EngineState["mode"], [string, string]>> = {
+  reset: ["Hold still to reset the view", "Hold still to reset the view"],
+  finish: ["Hold to finish the drawing", "Hold to keep it"],
+  clear: ["Hold still to clear the drawing", "Hold still to discard it"],
+};
+interface Around {
+  missed: boolean;
+  /** What the hand is over or holds. */
+  over: string | null;
+  activity: Activity;
+  sketch: "none" | "inked" | "waiting";
+}
+
+function noteFor({ mode, held, letGo, isOff, trend }: Pick<EngineState, "mode" | "held" | "letGo" | "isOff" | "trend">, { missed, over, activity, sketch }: Around): { icon: LucideIcon; text: string } | null {
   if (held) return { icon: CircleAlert, text: "Waiting for a clearer view of your hand" };
   const Arrow = ARROWS[`${trend.x},${trend.y}`];
   switch (mode) {
@@ -83,19 +100,40 @@ function noteFor({ mode, held, letGo, trend }: Pick<EngineState, "mode" | "held"
     case "zoom": return { icon: trend.zoom < 0 ? ZoomOut : ZoomIn, text: trend.zoom > 0 ? "Zooming in" : trend.zoom < 0 ? "Zooming out" : "Move your hands apart or together" };
     case "paused": return { icon: Pause, text: "Paused. Open your hand to go on." };
     case "select": return missed ? { icon: CircleAlert, text: "Nothing to select here" } : null;
-    case "idle": return letGo ? { icon: Hand, text: "Open your hand to start again" } : null;
+    case "grab": return over ? { icon: Move, text: over } : null;
+    case "draw": return isOff ? { icon: CircleAlert, text: "Your finger is past the edge of the graph. Bring it back to draw." } : null;
+    case "stretch": return { icon: Scaling, text: "Move your hands apart or together to change its size" };
+    case "idle":
+    case "point":
+      if (letGo) return { icon: Hand, text: "Open your hand to start again" };
+      if (activity === "manipulate") return { icon: Hand, text: over ? `Pinch to take hold: ${over}` : "Point at a handle or a curve, then pinch and move" };
+      if (activity === "navigate") return null;
+      if (sketch === "waiting") return { icon: Hand, text: "Make a fist to keep it, or hold up your palm to discard it" };
+      if (sketch === "inked") return { icon: Eraser, text: "Make a fist to finish, or hold up your palm to clear" };
+      return { icon: Pencil, text: "Draw with one finger. Hold out two to move without drawing." };
     default: return null;
   }
 }
 
 function Cursor({ mode, held }: { mode: EngineState["mode"]; held: boolean }) {
-  const hasHold = mode === "pan" || mode === "rotate";
+  const hasHold = mode === "pan" || mode === "rotate" || mode === "grab";
+  if (mode === "draw") return <Pen held={held} />;
   return (
     <svg width={36} height={36} viewBox="-18 -18 36 36" fill="none" className={`absolute -translate-1/2 ${held ? "opacity-40" : ""}`}>
       <circle r={hasHold ? 6 : 8} className="stroke-canvas" strokeWidth={4.5} />
       <circle r={hasHold ? 6 : 8} className={`stroke-ink ${hasHold ? "fill-ink/25" : ""}`} strokeWidth={1.75} />
       {mode === "select" && <Progress radius={13} />}
       {!hasHold && <circle r={1.6} className="fill-ink" />}
+    </svg>
+  );
+}
+
+/** While drawing, a point as fine as the line it leaves. */
+function Pen({ held }: { held: boolean }) {
+  return (
+    <svg width={20} height={20} viewBox="-10 -10 20 20" className={`absolute -translate-1/2 ${held ? "opacity-40" : ""}`}>
+      <circle r={5} className="fill-canvas" />
+      <circle r={3.5} className="fill-accent" />
     </svg>
   );
 }

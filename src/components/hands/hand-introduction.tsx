@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { HandGlyph } from "./hand-glyph";
 import { HandSlider, LINK } from "./hand-settings";
 import { GestureList } from "./gesture-list";
-import { GESTURES, PLACEMENTS } from "./words";
+import { PLACEMENTS, gesturesFor } from "./words";
 
 export function CameraPromise() {
   return (
@@ -139,7 +139,7 @@ function Step({ introduction: { step, placement }, kind }: { introduction: Intro
       <>
         <Title>You’re ready</Title>
         <p>These gestures work too. All of them are listed here, under Gesture help.</p>
-        <GestureList gestures={GESTURES[kind].filter((g) => ["palm", "fist", "two"].includes(g.pose))} />
+        <GestureList gestures={gesturesFor(kind, "navigate").filter((g) => ["palm", "fist", "two"].includes(g.pose))} />
       </>
     ),
   };

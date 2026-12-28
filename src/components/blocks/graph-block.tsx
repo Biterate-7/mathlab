@@ -3,34 +3,25 @@
 import { Plus, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { focusNeighbour } from "@/lib/block-actions";
-import type { Curve, GraphView } from "@/lib/graph/types";
-import type { PlotResult } from "@/lib/math/plot";
+import type { GraphView } from "@/lib/graph/types";
 import { createGraphExpression } from "@/lib/notebook/block-definitions";
 import { GRAPH_HEIGHT, type BlockOf, type GraphExpression, type GraphSettings } from "@/lib/notebook/model";
 import { workspace } from "@/lib/store";
 import { FocusRegistry, registerFocus, type FocusEdge } from "@/lib/store/ui";
-import { graphColors } from "@/lib/graph/colors";
-import { ExpressionRow } from "@/components/graph/expression-row";
+import { ExpressionRow, type Plotted } from "@/components/graph/expression-row";
 import { GraphPlot } from "@/components/graph/graph-plot";
 import { GraphSettingsPanel } from "@/components/graph/graph-settings";
+import { expressionsOf, saveExpressions, useCurveEditing } from "@/components/graph/use-curve-editing";
 import type { MathFieldHandle } from "@/components/math/math-field";
 import { HeightHandle } from "@/components/ui/height-handle";
 import { useDisclosure } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
 import type { BlockViewProps } from "./types";
 
-/** Current expressions, read at call time so callbacks can stay stable. */
-const expressionsOf = (blockId: string): GraphExpression[] => {
-  const block = workspace.state.blocks[blockId];
-  return block?.type === "graph" ? block.content.expressions : [];
-};
-const saveExpressions = (blockId: string, expressions: GraphExpression[]) =>
-  workspace.updateBlock(blockId, "graph", { expressions });
-
 export function GraphBlock({ block }: BlockViewProps<"graph">) {
   const { id } = block;
   const { expressions, viewport, settings } = block.content;
-  const [plots, setPlots] = useState<Record<string, PlotResult>>({});
+  const [plots, setPlots] = useState<Record<string, Plotted>>({});
   const view = useRef<GraphView | null>(null);
   const options = useDisclosure();
   const [rows] = useState(() => new FocusRegistry());
@@ -46,9 +37,9 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
     [id, focus],
   );
 
-  const onPlot = useCallback((expressionId: string, result: PlotResult | null) => {
+  const onPlot = useCallback((expressionId: string, plotted: Plotted | null) => {
     setPlots((current) => {
-      if (result) return { ...current, [expressionId]: result };
+      if (plotted) return { ...current, [expressionId]: plotted };
       const next = { ...current };
       delete next[expressionId];
       return next;
@@ -92,15 +83,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
     [id, focus],
   );
 
-  const curves = useMemo<Curve[]>(
-    () =>
-      expressions.flatMap((e) => {
-        const plotted = plots[e.id];
-        if (!e.visible || plotted?.status !== "plot") return [];
-        return [{ id: e.id, color: graphColors[e.color].hex, plot: plotted.plot }];
-      }),
-    [expressions, plots],
-  );
+  const { curves, editing } = useCurveEditing(id, expressions, plots);
   const { height, showAxes, showGrid, showLabels, equalScale } = settings;
   const display = useMemo(
     () => ({ showAxes, showGrid, showLabels, equalScale }),
@@ -161,6 +144,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
               display={display}
               onViewportChange={(next) => workspace.updateBlock(id, "graph", { viewport: next })}
               viewRef={view}
+              editing={editing}
             />
           </div>
         </div>

@@ -7,7 +7,7 @@ import { leaveFullScreen, leaveWindow, modeOf, useStage } from "@/lib/graph/stag
 import type { GraphTarget } from "@/lib/hands/targets";
 import { figureExpressions, figureLabel } from "@/lib/notebook/figure-definitions";
 import { useWorkspace } from "@/lib/store";
-import { MathStatic } from "@/components/math/math-static";
+import { ShortEquation } from "@/components/hands/equation";
 import { showFullScreen } from "./graph-tools";
 
 /**
@@ -101,7 +101,7 @@ function Legend({ id }: { id: string }) {
       {lines.map(({ key, latex, color }) => (
         <span key={key} className="flex shrink-0 items-center gap-1.5">
           {color && <span aria-hidden className="size-2 rounded-full" style={{ background: color }} />}
-          <MathStatic latex={latex} />
+          <ShortEquation latex={latex} />
         </span>
       ))}
     </div>

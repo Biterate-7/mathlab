@@ -4,16 +4,17 @@ import { ChevronDown, ChevronRight, Hand, Pause, Play, Power } from "lucide-reac
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { fillWindow, leaveWindow } from "@/lib/graph/stage";
-import { hands, targets, useActiveTarget, useHands } from "@/lib/hands";
+import { hands, targets, useActiveTarget, useActivity, useHands } from "@/lib/hands";
 import { cameraPermission, type Permission } from "@/lib/hands/camera";
 import type { HandsState, Status } from "@/lib/hands/session";
 import { Button } from "@/components/ui/button";
 import { closeHands } from "./hand-button";
 import { GestureList } from "./gesture-list";
 import { CameraPromise, HandIntroduction } from "./hand-introduction";
+import { ModeBar } from "./mode-bar";
 import { HandPreview } from "./hand-preview";
 import { HandSettingsList } from "./hand-settings";
-import { GESTURES, MODE_NAMES, POSE_NAMES } from "./words";
+import { MODE_NAMES, POSE_NAMES, gesturesFor } from "./words";
 
 /** Hand Tracking's small display, over whatever is on screen. The camera can be on only while this is shown. */
 export function HandTracking() {
@@ -35,7 +36,12 @@ export function HandTracking() {
     if (isOpen && activeId !== null) fillWindow(activeId);
     else leaveWindow();
   }, [isOpen, activeId]);
-  return isOpen ? <Hud /> : null;
+  return isOpen ? (
+    <div className="flex flex-wrap items-start justify-end gap-2">
+      <ModeBar />
+      <Hud />
+    </div>
+  ) : null;
 }
 
 const STATUS: Record<Status, { label: string; light: string }> = {
@@ -100,6 +106,8 @@ function useExpansion(hud: { current: HTMLElement | null }) {
       hands.store.subscribe((now, before) => {
         const isGoing = (s: HandsState) => s.status === "on" && s.introduction === null;
         const needsReading = (s: HandsState) => s.status === "failed" || s.introduction !== null;
+        // Something else is being done now, and with the mouse if the camera is off.
+        if (now.activity !== before.activity && now.activity !== "navigate" && !needsReading(now)) return setIsExpanded(false);
         if (needsReading(now) && !needsReading(before)) {
           isOwnDoing.current = true;
           setIsExpanded(true);
@@ -125,7 +133,7 @@ function Details({ isShown }: { isShown: boolean }) {
   const { status, stream, introduction, preview, verdict } = useHands(
     useShallow((s) => ({ status: s.status, stream: s.stream, introduction: s.introduction, preview: s.settings.preview, verdict: s.verdict })),
   );
-  useActiveTarget();
+  const activity = useActivity(useActiveTarget());
   const kind = targets.active?.kind ?? "plane";
   const start = () => void hands.start();
 
@@ -183,7 +191,7 @@ function Details({ isShown }: { isShown: boolean }) {
       {!introduces && (
         <div>
           <Section title="Gesture help">
-            <GestureList gestures={GESTURES[kind]} />
+            <GestureList gestures={gesturesFor(kind, activity)} />
           </Section>
           <Section title="Settings">
             <HandSettingsList kind={kind} />

@@ -8,7 +8,9 @@ export type Plot =
   | { kind: "x-of-y"; f: (y: number) => number }
   /** The curve where F(x, y) = 0. */
   | { kind: "implicit"; f: (x: number, y: number) => number }
-  | { kind: "point"; x: number; y: number };
+  | { kind: "point"; x: number; y: number }
+  /** The path traced as `t` goes from one end to the other. */
+  | { kind: "parametric"; x: (t: number) => number; y: (t: number) => number; from: number; to: number };
 
 export type PlotResult = { status: "plot"; plot: Plot } | { status: "issue"; issue: MathIssue };
 
@@ -57,7 +59,43 @@ function pointOf(json: MathJson): PlotResult | null {
   return { status: "plot", plot: { kind: "point", x, y } };
 }
 
+/** How far `t` goes when nothing is said about it: enough for a whole turn, and for most of what fits on a graph. */
+const USUAL_RANGE = [-10, 10] as const;
+
+/** The parts of (a, b) or (a, b, c), however the brackets were read. */
+export function tupleOf(json: MathJson): MathJson[] | null {
+  const inner = headOf(json) === "Delimiter" ? argsOf(json)[0]! : json;
+  const parts = argsOf(inner);
+  return ["Sequence", "Tuple", "Pair", "Triple"].includes(headOf(inner) ?? "") && parts.length > 1 ? parts : null;
+}
+
+/** Reads (x(t), y(t)), or the same with a range after it: (x(t), y(t)), 0 ≤ t ≤ 1. */
+export function pathOf(json: MathJson): { parts: MathJson[]; parameter: string; range: [MathJson, MathJson] | null } | null {
+  const outer = headOf(json) === "Path" ? argsOf(json) : tupleOf(json);
+  if (!outer) return null;
+  const [first, limits] = outer as [MathJson, MathJson];
+  const path = outer.length === 2 ? tupleOf(first) : null;
+  if (path && headOf(first) !== "Sequence") {
+    const [from, parameter, to] = argsOf(limits);
+    if (!["Less", "LessEqual"].includes(headOf(limits) ?? "") || typeof parameter !== "string" || from === undefined || to === undefined) return null;
+    return { parts: path, parameter, range: [from, to] };
+  }
+  return outer.some((part) => uses(part, "t")) ? { parts: outer, parameter: "t", range: null } : null;
+}
+
+function parametricOf(json: MathJson): PlotResult | null {
+  const path = pathOf(json);
+  if (!path) return null;
+  if (path.parts.length !== 2) return failure("unsupported", "A path on this graph needs two parts, one for x and one for y.");
+  const [x, y] = path.parts.map((part) => compile(part, [path.parameter])) as [(t: number) => number, (t: number) => number];
+  const [from, to] = path.range ? path.range.map((end) => compile(end, [])()) as [number, number] : USUAL_RANGE;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || !(from < to)) return failure("undefined-value", "The range of this path has to go from a smaller number to a larger one.");
+  return { status: "plot", plot: { kind: "parametric", x, y, from, to } };
+}
+
 function classify(json: MathJson): PlotResult {
+  const path = parametricOf(json);
+  if (path) return path;
   const point = pointOf(json);
   if (point) return point;
   const head = headOf(json) ?? "";

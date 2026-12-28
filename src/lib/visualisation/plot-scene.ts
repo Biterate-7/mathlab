@@ -61,6 +61,8 @@ function drawPlot(plot: Plot, color: string, v: Viewport, width: number, height:
       return [{ ...style, lines: trail((t) => [plot.f(t), t], v.yMin, v.yMax, px, py, Math.max(width, height)) }];
     case "implicit":
       return [{ ...style, lines: contour(plot.f, v, px, py) }];
+    case "parametric":
+      return [{ ...style, lines: trail((t) => [plot.x(t), plot.y(t)], plot.from, plot.to, px, py, Math.max(width, height)) }];
   }
 }
 

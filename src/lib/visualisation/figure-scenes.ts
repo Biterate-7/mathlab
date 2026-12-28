@@ -3,7 +3,8 @@ import { letterSymbols } from "@/lib/math/area";
 import { CompileError, compile } from "@/lib/math/compile";
 import { approximate } from "@/lib/math/riemann";
 import type { SeriesValue } from "@/lib/math/series";
-import type { MathIssue, ParseResult } from "@/lib/math/types";
+import type { MathIssue, MathJson, ParseResult } from "@/lib/math/types";
+import { substituted } from "@/lib/shape/read";
 import type { FigureOf, Parameter, Surface } from "@/lib/notebook/figures";
 import { homeCamera } from "@/lib/space/camera";
 import { flatten } from "@/lib/space/flatten";
@@ -49,7 +50,7 @@ export function regionScene(value: RevolutionValue, slice: number | null, width:
 }
 
 /** A function of x and y ready to be plotted, or why it can't be. */
-export function readSurface(parsed: ParseResult, parameters: Parameter[]): { status: "done"; f: (x: number, y: number) => number; parameters: string[] } | { status: "issue"; issue: MathIssue } {
+export function readSurface(parsed: ParseResult, parameters: Parameter[]): { status: "done"; f: (x: number, y: number) => number; parameters: string[]; /** The right-hand side, with a value for every other letter. */ json: MathJson } | { status: "issue"; issue: MathIssue } {
   if (parsed.status === "empty") return { status: "issue", issue: { code: "incomplete", message: "Write a function of $x$ and $y$, such as $x^2-y^2$." } };
   if (parsed.status === "issue") return parsed;
   let { json } = parsed;
@@ -66,7 +67,7 @@ export function readSurface(parsed: ParseResult, parameters: Parameter[]): { sta
     if (names.includes("z")) return { status: "issue", issue: { code: "unsupported", message: "Only surfaces written as $z=$ a function of $x$ and $y$ can be drawn." } };
     const f = compile(json, ["x", "y", ...names]);
     const values = names.map((name) => parameters.find((p) => p.symbol === name)?.value ?? 1);
-    return { status: "done", parameters: names, f: (x, y) => f(x, y, ...values) };
+    return { status: "done", parameters: names, f: (x, y) => f(x, y, ...values), json: names.reduce((body, name, i) => substituted(body, name, values[i]!), json) };
   } catch (error) {
     if (error instanceof CompileError) return { status: "issue", issue: error.issue };
     throw error;

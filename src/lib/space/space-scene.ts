@@ -4,6 +4,7 @@ import { DIMENSIONS, topOf } from "@/lib/math/solids";
 import type { Revolution, Solid, Surface, Vector } from "@/lib/notebook/figures";
 import { PALETTE, label, ticks } from "@/lib/visualisation/scene";
 import type { Bounds } from "./camera";
+import { crossSection } from "./section";
 import {
   add, areaOf, baseBelow, creases, cutAcross, mapped, placed, revolved, scaled, size, solidMesh, subtract, surfaceMesh, sweptSlice, upright, type Mesh,
 } from "./geometry";
@@ -57,7 +58,7 @@ interface Frame {
  * its edges, where the solid doesn't hide them. `stretch` is how far heights
  * are drawn from their true size.
  */
-function surroundings({ showAxes, showGrid }: Frame, meshes: Mesh[], { turnedUp = false, stretch = 1 } = {}): Pick<SpaceScene, "lines" | "labels" | "bounds"> {
+export function surroundings({ showAxes, showGrid }: Frame, meshes: Mesh[], { turnedUp = false, stretch = 1 } = {}): Pick<SpaceScene, "lines" | "labels" | "bounds"> {
   const extent = boundsOf(meshes, showAxes ? [[0, 0, 0]] : []);
   const all = [...meshes.flatMap((m) => m.points), [0, 0, 0] as Vector];
   const reach = (i: 0 | 1 | 2) => [Math.min(...all.map((p) => p[i])), Math.max(...all.map((p) => p[i]))] as const;
@@ -102,7 +103,7 @@ function surroundings({ showAxes, showGrid }: Frame, meshes: Mesh[], { turnedUp 
   return { lines, labels, bounds: { center: ground.center, radius: Math.max(extent.radius, ground.radius * 0.8) } };
 }
 
-const edgesOf = (mesh: Mesh, wires: boolean, color: string): SpaceLine[] => [
+export const edgesOf = (mesh: Mesh, wires: boolean, color: string): SpaceLine[] => [
   ...creases(mesh).map((points) => ({ points, color, width: 1.2 })),
   ...(wires ? mesh.wires.map((points) => ({ points, color, width: 0.8 })) : []),
 ];
@@ -157,19 +158,35 @@ function measures(s: Solid, below: number): { from: Vector; to: Vector; text: st
   }
 }
 
-export function revolutionScene(figure: Revolution, value: FunctionValue & { low: number; high: number }): SpaceScene {
+type Turning = Partial<FunctionValue> & Pick<FunctionValue, "json" | "variable"> & { low: number; high: number };
+/** Solids made lately. Moving a slice through one, or turning it, needn’t build it again. */
+const made = new Map<string, { mesh: Mesh; edges: SpaceLine[] }>();
+const MOST_MADE = 6;
+function solidOf({ json, variable, low, high }: Turning, axis: Revolution["axis"], angle: number): { mesh: Mesh; edges: SpaceLine[] } {
+  const key = JSON.stringify([json, variable, low, high, axis, angle]);
+  const known = made.get(key);
+  // Taken out and put back, so that the oldest is always the one longest unused.
+  made.delete(key);
+  const mesh = known?.mesh ?? revolved(compile(json, [variable]), low, high, axis, angle);
+  const solid = known ?? { mesh, edges: edgesOf(mesh, false, "#5f83b0") };
+  made.set(key, solid);
+  if (made.size > MOST_MADE) made.delete(made.keys().next().value!);
+  return solid;
+}
+
+export function revolutionScene(figure: Revolution, value: Turning): SpaceScene {
   const f = compile(value.json, [value.variable]);
   const { low, high } = value;
   const heights = (x: number) => (Number.isFinite(f(x)) ? f(x) : 0);
-  const whole = revolved(f, low, high, figure.axis, 360);
+  const { mesh: whole } = solidOf(value, figure.axis, 360);
   const { lines, labels, bounds } = surroundings(figure, [whole], { turnedUp: true });
   const xs = Array.from({ length: 97 }, (_, i) => low + ((high - low) * i) / 96);
   const curve = xs.map((x): Vector => upright([x, heights(x), 0]));
   const bodies: Body[] = [];
   if (figure.angle > 0) {
-    const mesh = figure.angle >= 360 ? whole : revolved(f, low, high, figure.axis, figure.angle);
+    const { mesh, edges } = solidOf(value, figure.axis, Math.min(360, figure.angle));
     bodies.push({ id: "solid", mesh, color: PALETTE.blue, opacity: figure.slice === null ? 0.92 : 0.34 });
-    lines.push(...edgesOf(mesh, figure.showEdges, "#5f83b0"));
+    lines.push(...edges, ...(figure.showEdges ? mesh.wires.map((points) => ({ points, color: "#5f83b0", width: 0.8 })) : []));
   }
   // The flat region the solid is made from, where the turn starts.
   const strips: Mesh = { points: [...curve, ...xs.map((x): Vector => upright([x, 0, 0]))], triangles: [], wires: [] };
@@ -200,23 +217,38 @@ export interface SurfaceFacts {
   stretch: number;
 }
 
-export function surfaceScene(figure: Surface, f: (x: number, y: number) => number): { scene: SpaceScene; facts: SurfaceFacts } | null {
+/** `held` keeps heights at the multiple they were drawn at, while a hand is on one of them. */
+export function surfaceScene(figure: Surface, f: (x: number, y: number) => number, held?: number): { scene: SpaceScene; facts: SurfaceFacts } | null {
   const mesh = surfaceMesh(f, figure.xRange, figure.yRange);
   if (!mesh) return null;
   const across = Math.max(figure.xRange[1] - figure.xRange[0], figure.yRange[1] - figure.yRange[0]);
   const tall = Math.max(mesh.high, 0) - Math.min(mesh.low, 0);
   const ratio = tall > 0 ? tall / across : 1;
-  const stretch = ratio > 1.2 ? 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) * (ratio * 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) < 0.5 ? 2 : 1) : ratio < 0.02 && tall > 0 ? 10 ** Math.round(Math.log10(0.2 / ratio)) : 1;
+  const stretch = held !== undefined ? held : ratio > 1.2 ? 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) * (ratio * 10 ** Math.floor(Math.log10(1 / ratio) + 0.25) < 0.5 ? 2 : 1) : ratio < 0.02 && tall > 0 ? 10 ** Math.round(Math.log10(0.2 / ratio)) : 1;
   const drawn = stretch === 1 ? mesh : mapped(mesh, ([x, y, z]) => [x, y, z * stretch]);
   const { lines, labels, bounds } = surroundings(figure, [drawn], { stretch });
   if (figure.showEdges) lines.push(...drawn.wires.map((points) => ({ points, color: "#0f3a6b", width: 0.8 })));
   const scene: SpaceScene = {
-    bodies: [{ id: "surface", mesh: drawn, color: PALETTE.blue, opacity: 0.94 }],
+    bodies: [{ id: "surface", mesh: drawn, color: PALETTE.blue, opacity: figure.slice ? 0.72 : 0.94 }],
     lines,
     labels,
     bounds,
   };
+  if (figure.slice) {
+    const { plane, meets } = sliceOf(figure, figure.slice, drawn, stretch);
+    scene.bodies.push({ id: "slice", mesh: plane, color: PALETTE.ochre, opacity: 0.22 });
+    scene.lines.push({ points: [...plane.points, plane.points[0]!], color: PALETTE.ochre, width: 1.2 }, ...meets.map((points) => ({ points, color: PALETTE.ochre, width: 3, onTop: true })));
+  }
   return { scene, facts: { low: mesh.low, high: mesh.high, cropped: mesh.cropped, stretch } };
+}
+
+/** A flat cut across a surface, as tall as the surface is, and the curve where the two meet. */
+function sliceOf({ xRange: [x0, x1], yRange: [y0, y1] }: Surface, { axis, at }: NonNullable<Surface["slice"]>, drawn: Mesh, stretch: number): { plane: Mesh; meets: Vector[][] } {
+  const heights = drawn.points.map((p) => p[2]);
+  const [low, high] = [Math.min(...heights), Math.max(...heights)];
+  const where = axis === "z" ? at * stretch : at;
+  const points: Vector[] = axis === "x" ? [[at, y0, low], [at, y1, low], [at, y1, high], [at, y0, high]] : axis === "y" ? [[x0, at, low], [x1, at, low], [x1, at, high], [x0, at, high]] : [[x0, y0, where], [x1, y0, where], [x1, y1, where], [x0, y1, where]];
+  return { plane: { points, triangles: [[0, 1, 2], [0, 2, 3]], wires: [] }, meets: crossSection(drawn, ({ x: 0, y: 1, z: 2 } as const)[axis], where) };
 }
 
 /** The region with its slice, for the flat graph beside a solid of revolution. */

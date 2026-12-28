@@ -5,6 +5,9 @@ import { equationOf } from "@/lib/math/solids";
 import { sumLatex } from "@/lib/notebook/figure-definitions";
 import type { Figure } from "@/lib/notebook/figures";
 import { sliceAt, surfaceScene, type SpaceScene } from "@/lib/space/space-scene";
+import { unsuitedTo } from "@/lib/form/read";
+import { equationOf as shapeEquation, onlyNames, pathName } from "@/lib/form/equation";
+import { formScene } from "@/lib/space/form-scene";
 import { functionOf } from "./area-layers";
 import { readSurface, regionScene, spaceOf, staticArea, staticSpace, staticSum } from "./figure-scenes";
 import { label, type Scene } from "./scene";
@@ -158,6 +161,21 @@ export async function workOut(figure: Figure, calculate: Calculate): Promise<Wor
           ...(stretch === 1 ? [] : [`Heights are drawn at ${label(stretch)} times their size.`]),
         ],
         data: { lowest_height_sampled: low, highest_height_sampled: high, note: "Sampled on a grid, so not the exact extremes." },
+      };
+    }
+    case "form": {
+      const result = await calculate("paths", { latex: figure.paths });
+      if (result.status === "issue") return failed(result.issue);
+      const unsuited = unsuitedTo(figure.made, result.value);
+      if (unsuited) return failed(unsuited);
+      const { scene, built } = formScene(figure, result.value);
+      const equation = shapeEquation(figure, result.value);
+      return {
+        ...NOTHING, space: scene,
+        draw: (w, h, drawSpace = staticSpace) => [drawSpace(figure, scene, w, h, "A drawn shape")],
+        facts: [{ name: "Equation", latex: equation.latex }, ...(onlyNames(figure, result.value) ? figure.paths.map((latex, i) => ({ name: pathName(figure.made, i, figure.paths.length), latex })) : []), ...built.measures.map((m) => ({ name: m.name, latex: `${m.symbol}\\approx ${Number(m.value.toPrecision(6))}` }))],
+        notes: [...(equation.where ? [equation.where] : []), ...(built.note ? [built.note] : [])],
+        data: { equation: equation.latex, ...Object.fromEntries(built.measures.map((m) => [m.name.toLowerCase().replace(" ", "_"), { value: m.value, exact: false }])) },
       };
     }
   }

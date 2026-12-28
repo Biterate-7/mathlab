@@ -23,7 +23,7 @@ async function showFonts(): Promise<void> {
 }
 
 export async function layOut(contents: Contents, options: ComposeOptions, tools: { calculate: Calculate; signal: AbortSignal; onProgress?(done: number, total: number): void }): Promise<LaidOutDocument> {
-  const has3d = contents.pages.some((p) => p.blocks.some((b) => b.type === "visualisation" && ["solid", "revolution", "surface"].includes(b.content.figure.kind)));
+  const has3d = contents.pages.some((p) => p.blocks.some((b) => b.type === "visualisation" && ["solid", "revolution", "surface", "form"].includes(b.content.figure.kind)));
   const snapshots = has3d ? await createSnapshots() : null;
   try {
     const laidOut = await compose(contents, options, { ...tools, fonts, ...(snapshots ? { drawSpace: snapshots.draw } : {}) });

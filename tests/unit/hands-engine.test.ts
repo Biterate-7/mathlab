@@ -5,7 +5,7 @@ import { smoothingFor } from "@/lib/hands/smoothing";
 import { HandTracker } from "@/lib/hands/tracker";
 import { ASPECT, Performer, type Acted } from "../hands/performer";
 
-const PLANE: Stage = { kind: "plane", width: 640, height: 400, selects: true, focus: null };
+const PLANE: Stage = { kind: "plane", width: 640, height: 400, selects: true, focus: null, activity: "navigate" };
 const SPACE: Stage = { ...PLANE, kind: "space", selects: false };
 
 /** Acts gestures out for the real tracker and engine, and notes what came of it. */
@@ -503,7 +503,7 @@ describe("which gesture wins", () => {
   it("is only ever in one mode, and sends only that mode's commands", () => {
     const s = scene(SPACE);
     const poses: Acted["pose"][] = ["point", "pinch", "rotate", "two", "palm", "fist", "relaxed", "pinch", "rotate", "point"];
-    const allowed: Record<Mode, Command["do"][]> = { idle: ["leave", "reset"], point: ["point"], select: ["point", "select"], pan: ["pan", "leave"], rotate: ["rotate", "leave"], zoom: ["zoom", "leave"], reset: ["leave"], paused: ["leave"] };
+    const allowed: Partial<Record<Mode, Command["do"][]>> = { idle: ["leave", "reset"], point: ["point"], select: ["point", "select"], pan: ["pan", "leave"], rotate: ["rotate", "leave"], zoom: ["zoom", "leave"], reset: ["leave"], paused: ["leave"] };
     let before = 0;
     let x = 0.4;
     for (const pose of poses) {

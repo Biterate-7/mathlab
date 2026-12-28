@@ -1,7 +1,8 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { Camera, OpenCamera } from "./camera";
-import { GestureEngine, type Command, type EngineState, type Mode, type Stage } from "./engine";
+import { GestureEngine, type Activity, type Command, type EngineState, type Mode, type Stage } from "./engine";
 import { Glide } from "./glide";
+import { handleAt, type Grip, type Handle } from "./handles";
 import { Introduction, type IntroState } from "./introduction";
 import { Pace, type Verdict } from "./pace";
 import type { Pose } from "./poses";
@@ -9,9 +10,9 @@ import { isProblem, problem, type HandProblem, type ProblemCode } from "./proble
 import type { CreateRecognizer, Recognizer } from "./recognizer";
 import { DEFAULT_SETTINGS, loadSettings, saveSettings, type HandSettings } from "./settings";
 import { smoothingFor } from "./smoothing";
-import type { GraphTarget, Targets } from "./targets";
+import { ONLY_LOOKING, type GraphTarget, type Targets } from "./targets";
 import { HandTracker, type TrackedHand } from "./tracker";
-import type { RawHand, Side } from "./types";
+import type { RawHand, Side, Spot } from "./types";
 
 /**
  * Hand tracking from start to finish: the camera, the model, the gestures and
@@ -33,10 +34,14 @@ export interface HandsState {
   coming: Mode | null;
   held: boolean;
   letGo: boolean;
+  isOff: boolean;
   trend: EngineState["trend"];
   hands: { id: number; side: Side; pose: Pose; /** In steps of 5 of 100. */ confidence: number }[];
   /** Set when the last attempt to select found nothing there. */
   missed: boolean;
+  activity: Activity;
+  /** What the hand is over, or has hold of. */
+  over: { id: string; label: string; isHeld: boolean } | null;
   verdict: Verdict;
   settings: HandSettings;
   introduction: IntroState | null;
@@ -58,6 +63,8 @@ export interface SessionParts {
   onNextFrame(run: (time: number) => void): () => void;
   /** Tells the person something they may not be looking at the panel for. */
   notify(message: string): void;
+  /** The buttons on screen that hands can press, placed as they are over the graph. */
+  presses?(graph: HTMLElement): Handle[];
 }
 
 /** With no new picture for this long, whatever was going on ends. */
@@ -65,9 +72,11 @@ const STALLED_MS = 500;
 const WATCH_MS = 200;
 /** How long a graph may be away, as while its expression is being edited, before the camera is turned off. */
 const GRAPH_GONE_MS = 1500;
+/** The same for one that was chosen before it was there, whose mathematics may still have to be worked out. */
+const GRAPH_COMING_MS = 10_000;
 const MOST_ERRORS = 5;
-const QUIET: Pick<HandsState, "mode" | "coming" | "held" | "letGo" | "trend" | "hands" | "missed"> = {
-  mode: "idle", coming: null, held: false, letGo: false, trend: { zoom: 0, x: 0, y: 0 }, hands: [], missed: false,
+const QUIET: Pick<HandsState, "mode" | "coming" | "held" | "letGo" | "isOff" | "trend" | "hands" | "missed" | "over"> = {
+  mode: "idle", coming: null, held: false, letGo: false, isOff: false, trend: { zoom: 0, x: 0, y: 0 }, hands: [], missed: false, over: null,
 };
 
 export class HandSession {
@@ -93,11 +102,15 @@ export class HandSession {
   private stopYielding: (() => void) | null = null;
   private yieldingTo: HTMLElement | null = null;
   private missing: string | null = null;
+  /** One that was chosen before it was on the page. */
+  private awaited: string | null = null;
   private isHidden = false;
+  /** What a hand has hold of, and where it has taken it. */
+  private grip: { grip: Grip; at: Spot; factor: number } | null = null;
 
   constructor(private readonly parts: SessionParts) {
     this.store = createStore<HandsState>(() => ({
-      isOpen: false, status: "off", problem: null, pausedBy: null, stream: null, verdict: "good", settings: loadSettings(parts.storage), introduction: null, ...QUIET,
+      isOpen: false, status: "off", problem: null, pausedBy: null, stream: null, verdict: "good", settings: loadSettings(parts.storage), introduction: null, activity: "navigate", ...QUIET,
     }));
     parts.targets.store.subscribe(() => this.followTarget());
   }
@@ -118,8 +131,19 @@ export class HandSession {
   open(targetId: string, kind: GraphTarget["kind"]): void {
     this.letGo();
     this.store.setState({ isOpen: true });
+    // It may still be loading.
+    this.awaited = targetId;
     this.parts.targets.choose(targetId);
     if (!this.state.settings.introduced && this.state.status !== "on") this.introduce(kind);
+  }
+
+  /** Goes on with another graph, which may be on the page only in a moment. The camera stays on. */
+  pass(targetId: string, activity: Activity): void {
+    if (!this.state.isOpen) return;
+    this.letGo();
+    this.store.setState({ activity, over: null });
+    this.awaited = targetId;
+    this.parts.targets.choose(targetId);
   }
 
   /** Closing the panel always turns the camera off, so it can't be on without a sign of it. */
@@ -127,7 +151,19 @@ export class HandSession {
     this.stop();
     this.introduction = null;
     this.parts.targets.choose(null);
-    this.store.setState({ isOpen: false, introduction: null });
+    this.store.setState({ isOpen: false, introduction: null, activity: "navigate" });
+  }
+
+  /** Changes what hands are for. Whatever they were doing ends first. */
+  choose(activity: Activity): void {
+    if (activity === this.state.activity || !this.activities.includes(activity)) return;
+    this.letGo();
+    this.store.setState({ activity, over: null });
+  }
+
+  /** What the graph in hand can be used for. */
+  get activities(): readonly Activity[] {
+    return this.parts.targets.active?.activities?.() ?? ONLY_LOOKING;
   }
 
   // ------------------------------------------------------------ the camera
@@ -265,15 +301,16 @@ export class HandSession {
     const { settings } = this.state;
     const hands = this.tracker.update({ time, aspect, hands: raw }, smoothingFor(settings.smoothing));
     const target = this.parts.targets.active;
-    const stage = target && stageOf(target);
+    const stage = target && this.stageOf(target);
     // Without a graph the hands are still shown, but there is nothing for them to do.
     const { commands, state } = this.engine.update({ hands: stage ? hands : [], time, aspect, stage: stage ?? NO_STAGE, settings });
     let missed = state.mode === "select" && this.state.missed;
+    if (target) this.lookUnder(state, target);
     for (const command of target ? commands : []) {
       const found = this.carryOut(command, target!);
       if (command.do === "select") missed = found === false;
     }
-    if (state.held || state.mode === "idle" || state.mode === "paused") this.glide.drop();
+    if (state.held || state.mode === "idle" || state.mode === "paused") this.halt();
     if (this.introduction) {
       const better = this.introduction.observe(state, commands, time, settings);
       if (better) this.change(better);
@@ -291,10 +328,92 @@ export class HandSession {
       case "reset":
         this.glide.drop();
         return target.reset();
+      case "grab": return this.grab(command.at, command.isAimed, target);
+      case "drop": return this.drop();
+      case "ink": return target.sketch?.()?.ink(command.at, command.time, command.reach);
+      case "lift": return target.sketch?.()?.lift(command.from);
+      case "finish": return target.sketch?.()?.finish();
+      case "clear": return target.sketch?.()?.clear();
       default:
         this.glide.add(command);
         this.keepGliding();
     }
+  }
+
+  // ------------------------------------------------------- taking hold of things
+
+  private stageOf(target: GraphTarget): Stage | null {
+    const { clientWidth: width, clientHeight: height } = target.element;
+    if (width < 2 || height < 2) return null;
+    const activity = this.introduction ? "navigate" : this.activity(target);
+    return {
+      kind: target.kind, width, height, selects: target.select !== undefined, focus: target.focus?.() ?? null, activity,
+      reaches: (at, isAimed) => this.under(at, isAimed, target, activity) !== null,
+      stretches: activity === "manipulate" && (target.gather?.() ?? null) !== null,
+      sketch: target.sketch?.()?.state ?? "none",
+    };
+  }
+
+  /** The chosen activity, or only looking if the graph now in hand has nothing for it. */
+  private activity(target: GraphTarget): Activity {
+    const { activity } = this.state;
+    return (target.activities?.() ?? ONLY_LOOKING).includes(activity) ? activity : "navigate";
+  }
+
+  /** What a hand would take hold of at a spot. Buttons only if it was pointing at them, so that no pinch presses one by accident. */
+  private under(at: Spot, isAimed: boolean, target: GraphTarget, activity = this.activity(target)): Handle | null {
+    const presses = isAimed ? (this.parts.presses?.(target.element) ?? []) : [];
+    const handles = activity === "manipulate" ? (target.handles?.() ?? []) : [];
+    return handleAt([...presses, ...handles], at, this.state.over?.id ?? null);
+  }
+
+  /** Notes what the cursor is over, so that it can be shown before anything is taken hold of. */
+  private lookUnder(state: EngineState, target: GraphTarget): void {
+    if (this.grip) return;
+    // While a hand is closing the cursor is out of use for a moment, and what it was over stays marked.
+    if (!state.cursor && state.coming === "grab") return;
+    const found = state.cursor && (state.mode === "point" || state.mode === "grab") ? this.under(state.cursor, true, target) : null;
+    this.mark(found, false);
+  }
+  private mark(handle: Pick<Handle, "id" | "label"> | null, isHeld: boolean): void {
+    const { over } = this.state;
+    if (over?.id === handle?.id && over?.label === handle?.label && (over?.isHeld ?? false) === isHeld) return;
+    this.store.setState({ over: handle && { id: handle.id, label: handle.label, isHeld } });
+  }
+
+  private grab(at: Spot | null, isAimed: boolean, target: GraphTarget): void {
+    this.drop();
+    const handle = at ? this.under(at, isAimed, target) : null;
+    const grip = at ? handle?.grab(at) : target.gather?.();
+    if (!grip) return;
+    this.grip = { grip, at: at ?? { left: 0, top: 0 }, factor: 1 };
+    this.mark(handle ?? { id: "", label: "Size" }, true);
+  }
+  private drop(): void {
+    if (!this.grip) return;
+    // It is left where the hand let go, not where the smoothing had got to.
+    this.moveHeld(this.glide.rest());
+    const { grip } = this.grip;
+    this.grip = null;
+    grip.drop();
+    this.mark(null, false);
+  }
+  private moveHeld(moves: ReturnType<Glide["step"]>): void {
+    if (!this.grip) return;
+    for (const move of moves) {
+      if (move.do === "drag") {
+        this.grip.at = { left: this.grip.at.left + move.dx, top: this.grip.at.top + move.dy };
+        this.grip.grip.move(this.grip.at);
+      } else if (move.do === "stretch") {
+        this.grip.factor *= move.factor;
+        this.grip.grip.stretch?.(this.grip.factor);
+      }
+    }
+  }
+  /** Stops the view where it is. What a hand has hold of still gets to where the hand has taken it. */
+  private halt(): void {
+    if (this.grip) this.moveHeld(this.glide.rest());
+    this.glide.drop();
   }
 
   private keepGliding(): void {
@@ -309,7 +428,8 @@ export class HandSession {
       for (const move of moves) {
         if (move.do === "pan") target.pan(move.dx, move.dy);
         else if (move.do === "rotate") target.rotate?.(move.dx, move.dy);
-        else target.zoom(move.factor, move.at);
+        else if (move.do === "zoom") target.zoom(move.factor, move.at);
+        else this.moveHeld([move]);
       }
       // Nothing runs while nothing moves.
       if (this.glide.isMoving) this.cancelFrame = this.parts.onNextFrame(run);
@@ -324,10 +444,10 @@ export class HandSession {
     const sameHands = hands.length === now.hands.length && hands.every((h, i) => { const o = now.hands[i]!; return h.id === o.id && h.side === o.side && h.pose === o.pose && h.confidence === o.confidence; });
     const sameTrend = state.trend.zoom === now.trend.zoom && state.trend.x === now.trend.x && state.trend.y === now.trend.y;
     if (
-      sameHands && sameTrend && state.mode === now.mode && state.coming === now.coming && state.held === now.held && state.letGo === now.letGo && missed === now.missed && introduction === now.introduction
+      sameHands && sameTrend && state.mode === now.mode && state.coming === now.coming && state.held === now.held && state.letGo === now.letGo && state.isOff === now.isOff && missed === now.missed && introduction === now.introduction
     ) return;
-    const { mode, coming, held, letGo } = state;
-    this.store.setState({ mode, coming, held, letGo, missed, introduction, hands: sameHands ? now.hands : hands, trend: sameTrend ? now.trend : state.trend });
+    const { mode, coming, held, letGo, isOff } = state;
+    this.store.setState({ mode, coming, held, letGo, isOff, missed, introduction, hands: sameHands ? now.hands : hands, trend: sameTrend ? now.trend : state.trend });
   }
 
   // ------------------------------------------------------------- the graph
@@ -343,11 +463,13 @@ export class HandSession {
   }
 
   private rest(commands: Command[]): void {
-    this.glide.drop();
+    this.halt();
     this.cancelFrame?.();
     this.cancelFrame = null;
     const target = this.parts.targets.active;
     for (const command of commands) if (target) this.carryOut(command, target);
+    // The graph may have gone while something on it was held.
+    if (!target) this.drop();
     if (this.state.mode !== "idle") this.store.setState({ mode: "idle", coming: null, held: false, trend: QUIET.trend });
   }
 
@@ -362,6 +484,7 @@ export class HandSession {
     if (active) {
       clearTimeout(this.gone);
       this.missing = null;
+      this.awaited = null;
     } else if (this.missing !== activeId) {
       this.missing = activeId;
       this.letGo();
@@ -371,7 +494,7 @@ export class HandSession {
         const wasOn = this.camera !== null || this.state.status === "asking";
         this.close();
         if (wasOn) this.parts.notify("The graph was closed, so hand tracking and the camera were turned off.");
-      }, GRAPH_GONE_MS);
+      }, this.awaited === activeId ? GRAPH_COMING_MS : GRAPH_GONE_MS);
     }
   }
 
@@ -420,11 +543,4 @@ export class HandSession {
   }
 }
 
-const NO_STAGE: Stage = { kind: "plane", width: 1, height: 1, selects: false, focus: null };
-
-/** The graph's size and abilities now, or null while it isn't laid out. */
-function stageOf(target: GraphTarget): Stage | null {
-  const { clientWidth: width, clientHeight: height } = target.element;
-  if (width < 2 || height < 2) return null;
-  return { kind: target.kind, width, height, selects: target.select !== undefined, focus: target.focus?.() ?? null };
-}
+const NO_STAGE: Stage = { kind: "plane", width: 1, height: 1, selects: false, focus: null, activity: "navigate" };

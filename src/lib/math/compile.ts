@@ -199,6 +199,8 @@ function compileNode(json: MathJson, slots: Slots): Compiled {
     case "Delimiter":
       if (args.length === 0) return fail("incomplete", "A pair of brackets is empty.");
       if (headOf(args[0]!) === "Sequence") {
+        // A comma left at the end, as people write in a list of cases.
+        if (argsOf(args[0]!).length === 1) return compileNode(argsOf(args[0]!)[0]!, slots);
         return fail("unsupported", "Lists can’t be graphed. Write a point on its own line, such as (1, 2).");
       }
       return compileNode(args[0]!, slots);
@@ -255,11 +257,55 @@ function compileNode(json: MathJson, slots: Slots): Compiled {
     case "Sum":
     case "Product":
       return compileSeries(head, args, slots);
+    case "Which":
+      return compileCases(args, slots);
   }
   if (/^[A-Z][A-Za-z]+$/.test(head)) {
     return fail("unsupported", "This uses an operation that can’t be graphed yet.");
   }
   return fail("undefined-symbol", `${displaySymbol(head)} isn’t defined as a function.`);
+}
+
+/** Different rules for different values. Where none of them applies there is no value, so nothing is drawn there. */
+function compileCases(args: MathJson[], slots: Slots): Compiled {
+  if (args.length === 0 || args.length % 2 !== 0) return fail("incomplete", "Each case needs a value and a condition.");
+  const cases: { holds: Condition; value: Compiled }[] = [];
+  for (let i = 0; i < args.length; i += 2) cases.push({ holds: compileCondition(args[i]!, slots), value: compileNode(args[i + 1]!, slots) });
+  return (s) => {
+    for (const { holds, value } of cases) if (holds(s)) return value(s);
+    return NaN;
+  };
+}
+
+type Condition = (scope: Scope) => boolean;
+const COMPARISONS: Record<string, (a: number, b: number) => boolean> = {
+  Less: (a, b) => a < b,
+  LessEqual: (a, b) => a <= b,
+  Greater: (a, b) => a > b,
+  GreaterEqual: (a, b) => a >= b,
+  Equal: (a, b) => a === b,
+  NotEqual: (a, b) => a !== b,
+};
+
+function compileCondition(json: MathJson, slots: Slots): Condition {
+  // “Otherwise”, however it is written.
+  if (json === "True" || (typeof json === "string" && /^'?\s*(otherwise|else)\s*'?$/i.test(json))) return () => true;
+  const head = headOf(json) ?? "";
+  const args = argsOf(json);
+  if (head === "Delimiter" && args[0] !== undefined) return compileCondition(args[0], slots);
+  if (head === "Sequence" && args.length === 1) return compileCondition(args[0]!, slots);
+  if (head === "And" || head === "Or") {
+    const parts = args.map((arg) => compileCondition(arg, slots));
+    return head === "And" ? (s) => parts.every((part) => part(s)) : (s) => parts.some((part) => part(s));
+  }
+  const compare = COMPARISONS[head];
+  if (!compare || args.length < 2) return fail("syntax", "A case needs a condition such as 0 ≤ x < 2.");
+  // 0 ≤ x ≤ 2 compares each neighbouring pair.
+  const values = args.map((arg) => compileNode(arg, slots));
+  return (s) => {
+    for (let i = 1; i < values.length; i += 1) if (!compare(values[i - 1]!(s), values[i]!(s))) return false;
+    return true;
+  };
 }
 
 const product = (factors: Compiled[]): Compiled => (s) => {

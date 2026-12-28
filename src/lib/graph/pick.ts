@@ -63,7 +63,7 @@ function traceNear(view: Pick<GraphView, "trace">, at: Place) {
 }
 
 type Line = Extract<Plot, { kind: "y-of-x" | "x-of-y" }>;
-const isLine = (plot: Plot): plot is Line => plot.kind === "y-of-x" || plot.kind === "x-of-y";
+export const isLine = (plot: Plot): plot is Line => plot.kind === "y-of-x" || plot.kind === "x-of-y";
 
 /** The nearest place within `reach` pixels where two curves meet. */
 export function crossingNear(curves: Curve[], v: Viewport, size: Size, at: Place, reach: number): Picked | null {
@@ -86,7 +86,8 @@ export function crossingNear(curves: Curve[], v: Viewport, size: Size, at: Place
   return best;
 }
 
-function meetings(line: Line, other: Plot, v: Viewport, size: Size, at: Place, reach: number): { x: number; y: number }[] {
+/** Where two curves meet, within `reach` pixels along the first of them from a spot. */
+export function meetings(line: Line, other: Plot, v: Viewport, size: Size, at: Place, reach: number): { x: number; y: number }[] {
   const on = (t: number) => (line.kind === "y-of-x" ? { x: t, y: line.f(t) } : { x: line.f(t), y: t });
   /** Zero where the line meets the other curve, with a different sign on either side of it. */
   const gap = (t: number) => {

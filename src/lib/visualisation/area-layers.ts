@@ -46,7 +46,7 @@ export function stripRegions(strips: Strip[]): Region[] {
   );
 }
 
-export function curvesOf(f: (x: number) => number, value: AreaValue | null): Curve[] {
+export function curvesOf(f: (x: number) => number, value: Pick<AreaValue, "crossings"> | null): Curve[] {
   const curve: Curve = { id: "curve", color: PALETTE.blue, plot: { kind: "y-of-x", f } };
   if (!value) return [curve];
   return [

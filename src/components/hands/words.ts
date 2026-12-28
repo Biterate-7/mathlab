@@ -1,4 +1,4 @@
-import type { Mode } from "@/lib/hands/engine";
+import type { Activity, Mode } from "@/lib/hands/engine";
 import type { Placement } from "@/lib/hands/introduction";
 import type { Pose } from "@/lib/hands/poses";
 import type { GraphTarget } from "@/lib/hands/targets";
@@ -23,6 +23,11 @@ export const MODE_NAMES: Record<Mode, string> = {
   zoom: "Zooming",
   reset: "Resetting the view",
   paused: "Paused by a fist",
+  grab: "Holding",
+  stretch: "Changing size",
+  draw: "Drawing",
+  finish: "Finishing",
+  clear: "Clearing the drawing",
 };
 
 export const PLACEMENTS: Record<Placement, string> = {
@@ -45,7 +50,7 @@ const REST: Gesture[] = [
   { pose: "palm", name: "Open palm, held still", does: "Resets the view. Your work isn’t touched." },
   { pose: "fist", name: "Fist", does: "Pauses, until you open your hand." },
 ];
-export const GESTURES: Record<GraphTarget["kind"], Gesture[]> = {
+const NAVIGATING: Record<GraphTarget["kind"], Gesture[]> = {
   plane: [
     { pose: "point", name: "Point", does: "Moves the cursor and reads coordinates. It catches on curves, and on places where two meet." },
     { pose: "two", name: "Two fingers, held still", does: "Selects the point under the cursor, and zooming centres on it." },
@@ -61,3 +66,25 @@ export const GESTURES: Record<GraphTarget["kind"], Gesture[]> = {
     { pose: "point", name: "Point", does: "Moves the cursor. These figures have no points to select." },
   ],
 };
+
+const MOVE_VIEW: Record<GraphTarget["kind"], string> = { plane: "drags the graph", space: "turns the figure" };
+/** What each shape does, in what the person is doing. */
+export function gesturesFor(kind: GraphTarget["kind"], activity: Activity): Gesture[] {
+  if (activity === "navigate") return NAVIGATING[kind];
+  if (activity === "manipulate") {
+    return [
+      { pose: "point", name: "Point, or open your hand", does: "Moves the cursor. What it can take hold of lights up." },
+      { pose: "pinch", name: "Pinch and move", does: `Moves what is lit up. Where there is nothing, it ${MOVE_VIEW[kind]}.` },
+      { pose: "pinch", isBoth: true, name: "Pinch with both hands", does: "Makes the thing itself larger or smaller, or zooms if it has no size of its own." },
+      { pose: "fist", name: "Fist", does: "Pauses, until you open your hand." },
+    ];
+  }
+  return [
+    { pose: "point", name: "Point with one finger", does: "Draws." },
+    { pose: "two", name: "Two fingers", does: "Moves without drawing." },
+    { pose: "fist", name: "Fist, held for a moment", does: "Finishes the drawing. The next one keeps what was made of it." },
+    { pose: "palm", name: "Open palm, held still", does: "Clears the drawing." },
+    { pose: "pinch", name: "Pinch and move", does: `Presses a button you point at. Anywhere else it ${MOVE_VIEW[kind]}.` },
+    BOTH,
+  ];
+}

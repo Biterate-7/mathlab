@@ -1,3 +1,5 @@
+import { readPaths } from "@/lib/form/read";
+import { readDrawing } from "@/lib/sketch/propose";
 import { exploreArea, exploreRevolution } from "./area";
 import { evaluateExpression, parseExpression } from "./evaluate";
 import { limited, read } from "./engine";
@@ -18,4 +20,6 @@ export const operations: { [K in MathOperation]: (input: MathRequests[K]["input"
   area: exploreArea,
   revolution: exploreRevolution,
   solid: measureSolid,
+  paths: readPaths,
+  reconstruct: readDrawing,
 };

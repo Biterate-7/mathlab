@@ -117,10 +117,10 @@ describe("calculations", () => {
   ])("formats %s as %s", (text, latex) => expect(formatDecimal(text)?.latex).toBe(latex));
 });
 
-type Curve = Exclude<Plot, { kind: "point" }>;
+type Curve = Exclude<Plot, { kind: "point" | "parametric" }>;
 function plot(latex: string): Curve {
   const result = plotAny(latex);
-  if (result.kind === "point") throw new Error(`${latex} is a point`);
+  if (result.kind === "point" || result.kind === "parametric") throw new Error(`${latex} is a ${result.kind}`);
   return result;
 }
 function plotAny(latex: string): Plot {

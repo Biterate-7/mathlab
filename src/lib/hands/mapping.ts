@@ -24,14 +24,18 @@ export function trackingArea(pictureAspect: number, graph: Size, share: number):
 /** Pixels of graph for each picture height a hand moves. The same in every direction. */
 export const gain = (area: Area, graph: Size): number => graph.width / area.width;
 
+/** How far along each side of the graph a hand points. Beyond the graph this is under 0 or over 1. */
+const sharesAt = (p: Pick<Point, "x" | "y">, area: Area, sensitivity: number) =>
+  [(p.x - area.left) / area.width, (p.y - area.top) / area.height].map((share) => 0.5 + (share - 0.5) * sensitivity) as [number, number];
+
 /** The spot a hand points at, kept on the graph. */
 export function spotAt(p: Pick<Point, "x" | "y">, area: Area, graph: Size, sensitivity: number): Spot {
-  const place = (at: number, start: number, length: number, pixels: number) => {
-    const share = 0.5 + ((at - start) / length - 0.5) * sensitivity;
-    return Math.min(1, Math.max(0, share)) * pixels;
-  };
-  return { left: place(p.x, area.left, area.width, graph.width), top: place(p.y, area.top, area.height, graph.height) };
+  const [across, down] = sharesAt(p, area, sensitivity).map((share) => Math.min(1, Math.max(0, share))) as [number, number];
+  return { left: across * graph.width, top: down * graph.height };
 }
+
+/** Whether a hand points past the edge of the graph, by more than it trembles. */
+export const isBeyond = (p: Pick<Point, "x" | "y">, area: Area, sensitivity: number): boolean => sharesAt(p, area, sensitivity).some((share) => share < -0.01 || share > 1.01);
 
 /** Pixels moved between two places, limited so that a misread hand can't fling the graph. */
 export function displacement(from: Point, to: Point, scale: number, graph: Size): { dx: number; dy: number } {

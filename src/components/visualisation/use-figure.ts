@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useStore } from "zustand";
 import type { Figure, FigureKind, FigureOf } from "@/lib/notebook/figures";
 import type { BlockOf } from "@/lib/notebook/model";
-import { workspace } from "@/lib/store";
+import { steps, workspace } from "@/lib/store";
+import { Change } from "@/lib/visualisation/change";
 import { figureIn, pauseFigure, playFigure, stopIfChanged } from "@/lib/visualisation/play";
 import { atMoment, player, usePlayback } from "@/lib/visualisation/playback";
 
@@ -35,4 +37,27 @@ export function useFigure(block: BlockOf<"visualisation">): Omit<FigureViewProps
     [id],
   );
   return { figure, live, playing: moment !== undefined, update, play: () => void playFigure(id), pause: () => void pauseFigure(id) };
+}
+
+/**
+ * Changes a figure by taking hold of it. `patchOf` says what is to be saved of a
+ * change. `isPending` is true while the engine still works on what was saved last.
+ */
+export function useChange<T, K extends FigureKind>(blockId: string, patchOf: (change: T) => Partial<FigureOf<K>>, isPending: boolean): { change: Change<T>; now: T | null; isHeld: boolean } {
+  const [change] = useState(
+    () =>
+      new Change<T>(
+        (label, made) =>
+          steps.change(blockId, label, () => {
+            const current = figureIn(blockId);
+            if (current) workspace.updateBlock(blockId, "visualisation", { figure: { ...current, ...patchOf(made) } as Figure });
+          }),
+        () => void pauseFigure(blockId),
+      ),
+  );
+  const state = useStore(change.store);
+  useEffect(() => {
+    if (!isPending) change.settle();
+  }, [change, state, isPending]);
+  return { change, ...state };
 }

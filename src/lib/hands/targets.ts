@@ -1,4 +1,6 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
+import type { Activity } from "./engine";
+import type { Grip, Handle, SketchPad } from "./handles";
 import type { Spot } from "./types";
 
 /**
@@ -27,7 +29,17 @@ export interface GraphTarget {
   leave?(): void;
   /** Where the marked point is, if it is in view. */
   focus?(): Spot | null;
+  /** What it can be used for besides looking at it. Only `navigate`, if left out. The same list each time, until `changed` is called. */
+  activities?(): readonly Activity[];
+  /** What can be taken hold of now. */
+  handles?(): readonly Handle[];
+  /** Takes the whole thing with both hands. Null if it has no size to change. Nothing happens to it before the grip is used. */
+  gather?(): Grip | null;
+  sketch?(): SketchPad | null;
 }
+
+/** All that can be done with a graph that offers nothing more. */
+export const ONLY_LOOKING: readonly Activity[] = ["navigate"];
 
 interface TargetsState {
   /** In the order they appeared. */
@@ -49,6 +61,11 @@ export class Targets {
       this.all.delete(target.id);
       this.store.setState({ ids: [...this.all.keys()] });
     };
+  }
+
+  /** Says that what a graph can be used for may have changed, as once its mathematics has been worked out. */
+  changed(): void {
+    this.store.setState({ ids: [...this.all.keys()] });
   }
 
   /** The chosen graph stays chosen while it is briefly away, as when its expression is being edited. */

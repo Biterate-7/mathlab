@@ -6,6 +6,8 @@ export interface Curve {
   id: string;
   color: string;
   plot: Plot;
+  /** Drawn thicker, because it is chosen, or dashed, because nothing has been decided about it. */
+  look?: "chosen" | "proposed";
 }
 
 /** Filled areas drawn beneath the curves, in graph coordinates. */

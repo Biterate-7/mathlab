@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useActiveTarget, useActivity } from "@/lib/hands";
 import type { Camera } from "@/lib/notebook/figures";
 import { VIEWS, approach, homeCamera, orbit, projector, slide, type Bounds, type ViewName } from "@/lib/space/camera";
 import { flatten } from "@/lib/space/flatten";
@@ -8,7 +9,8 @@ import type { SpaceScene } from "@/lib/space/space-scene";
 import type { SpaceView } from "@/lib/space/three-view";
 import { GraphStage } from "@/components/graph/graph-stage";
 import { GraphTools } from "@/components/graph/graph-tools";
-import { SpaceHands } from "@/components/hands/space-hands";
+import { SpaceHands, type SpaceEditing } from "@/components/hands/space-hands";
+import { padKey, undoKey } from "@/components/graph/undo-keys";
 import { SceneSvg } from "./scene-svg";
 
 const SAVE_PAUSE_MS = 400;
@@ -24,6 +26,8 @@ interface SpaceViewportProps {
   camera: Camera | null;
   label: string;
   onCameraChange(camera: Camera | null): void;
+  /** What can be taken hold of or drawn, if it can be more than looked at. */
+  editing?: SpaceEditing;
 }
 
 export function SpaceViewport(props: SpaceViewportProps) {
@@ -38,7 +42,7 @@ export function SpaceViewport(props: SpaceViewportProps) {
  * A three-dimensional scene that can be turned, moved and zoomed. The camera
  * lives here while it moves and is handed back once it rests.
  */
-function Space({ id, scene, camera: saved, label, onCameraChange }: SpaceViewportProps) {
+function Space({ id, scene, camera: saved, label, onCameraChange, editing }: SpaceViewportProps) {
   const box = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<SpaceView | null>(null);
@@ -112,6 +116,8 @@ function Space({ id, scene, camera: saved, label, onCameraChange }: SpaceViewpor
     };
   }, []);
 
+  const isActive = useActiveTarget() === id;
+  const activity = useActivity(id);
   const hasSize = size.width > 0 && size.height > 0;
   useEffect(() => {
     const node = host.current;
@@ -165,7 +171,9 @@ function Space({ id, scene, camera: saved, label, onCameraChange }: SpaceViewpor
   const release = (event: PointerEvent) => void pointers.current.delete(event.pointerId);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.target !== event.currentTarget) return;
+    const pad = (isActive && editing?.paper?.(activity)?.pad) || null;
+    if (undoKey(event, pad) || padKey(event, pad) || event.altKey || event.ctrlKey || event.metaKey) return;
     const pan = event.shiftKey;
     const step = (right: number, up: number) => move((c) => (pan ? slide(c, right * 30, -up * 30, size.height) : orbit(c, right * 8, up * 8)));
     const actions: Record<string, () => void> = {
@@ -240,6 +248,9 @@ function Space({ id, scene, camera: saved, label, onCameraChange }: SpaceViewpor
         zoom={(factor) => move((c) => approach(c, 1 / factor, bounds))}
         rotate={(dx, dy) => move((c) => orbit(c, dx * TURN, dy * TURN))}
         reset={() => reset()}
+        steady={() => move((c) => c)}
+        camera={camera}
+        editing={editing}
       />
       <select
         aria-label="Viewing angle"

@@ -4,11 +4,12 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/graph/types";
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
-import { useActiveTarget } from "@/lib/hands";
-import { PlaneHands } from "@/components/hands/plane-hands";
+import { useActiveTarget, useActivity } from "@/lib/hands";
+import { PlaneHands, type PlaneEditing } from "@/components/hands/plane-hands";
 import { Button } from "@/components/ui/button";
 import { GraphStage } from "./graph-stage";
 import { GraphTools } from "./graph-tools";
+import { padKey, undoKey } from "./undo-keys";
 
 const ZOOM_STEP = 1.4;
 const SAVE_PAUSE_MS = 200;
@@ -25,6 +26,8 @@ interface GraphPlotProps {
   viewRef: Ref<GraphView>;
   /** Drawn over the plot and told what part of the plane is on screen. */
   overlay?(shown: Viewport): ReactNode;
+  /** What can be taken hold of or drawn on it, if it can be more than looked at. */
+  editing?: PlaneEditing;
   /** Restores the view this graph starts from. The usual one, unless given. */
   onReset?(): void;
 }
@@ -50,7 +53,7 @@ export function GraphPlot(props: GraphPlotProps) {
 }
 
 /** Hosts the graphing engine. The instance lives as long as the block is on screen. */
-function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
+function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, editing, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<GraphView | null>(null);
@@ -66,6 +69,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
     report.current = onViewportChange;
   });
   const isInHands = useActiveTarget() === id;
+  const isLooking = useActivity(id) === "navigate";
   const hasOverlay = useRef(false);
   useEffect(() => {
     hasOverlay.current = overlay !== undefined || isInHands;
@@ -157,7 +161,8 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
   }, [view, viewport]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!view || event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!view || event.target !== event.currentTarget) return;
+    if (undoKey(event, editing?.pad ?? null) || padKey(event, editing?.pad ?? null) || event.altKey || event.ctrlKey || event.metaKey) return;
     const actions: Record<string, () => void> = {
       ArrowLeft: () => view.pan(-0.1, 0),
       ArrowRight: () => view.pan(0.1, 0),
@@ -226,8 +231,8 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
     >
       <div ref={surface} className="graph-surface" />
       {view && overlay?.(shown)}
-      {view && <PlaneHands id={id} label={label} frame={frame} view={view} curves={curves} onReset={onReset} />}
-      {trace && (
+      {view && <PlaneHands id={id} label={label} frame={frame} view={view} curves={curves} editing={editing} onReset={onReset} />}
+      {trace && isLooking && (
         <div className="pointer-events-none absolute" style={{ left: trace.left, top: trace.top }} data-testid="trace">
           <span
             className="absolute size-2.5 -translate-1/2 rounded-full ring-2 ring-canvas"

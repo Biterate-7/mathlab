@@ -128,9 +128,29 @@ export const surfaceSchema = z.object({
   xRange: range.catch([-3, 3]),
   yRange: range.catch([-3, 3]),
   parameters,
+  /** A flat cut across the surface where x, y or the height has this value, or null for none. */
+  slice: z.object({ axis: z.enum(["x", "y", "z"]), at: finite }).nullable().catch(null),
   ...scene,
 });
 export type Surface = z.infer<typeof surfaceSchema>;
+
+export const MOST_PATHS = 6;
+/** A shape made from paths, as when it has been drawn: nothing else of it is kept. */
+export const formSchema = z.object({
+  kind: z.literal("form"),
+  /** What is made of the paths. */
+  made: z.enum(["curve", "tube", "extrude", "revolve", "blend"]),
+  /** LaTeX such as (cos t, sin t), 0 ≤ t ≤ 2π. Only a blend has more than one. */
+  paths: z.array(z.string()).min(1).max(MOST_PATHS),
+  height: size.catch(2),
+  /** Of a tube. */
+  radius: size.catch(0.2),
+  axis: z.enum(["x", "y"]).catch("y"),
+  /** Degrees a profile is turned through. */
+  angle: finite.min(0).max(360).catch(360),
+  ...scene,
+});
+export type Form = z.infer<typeof formSchema>;
 
 // -------------------------------------------------------------------- all
 
@@ -140,12 +160,13 @@ export const figureSchemas = {
   solid: solidSchema,
   revolution: revolutionSchema,
   surface: surfaceSchema,
+  form: formSchema,
 } as const;
 export type FigureKind = keyof typeof figureSchemas;
 export const FIGURE_KINDS = Object.keys(figureSchemas) as FigureKind[];
 export type FigureOf<K extends FigureKind> = z.infer<(typeof figureSchemas)[K]>;
 
-export const figureSchema = z.discriminatedUnion("kind", [summationSchema, areaSchema, solidSchema, revolutionSchema, surfaceSchema]);
+export const figureSchema = z.discriminatedUnion("kind", [summationSchema, areaSchema, solidSchema, revolutionSchema, surfaceSchema, formSchema]);
 export type Figure = z.infer<typeof figureSchema>;
 
 export const FIGURE_HEIGHT = { min: 220, max: 900, default: 340 };

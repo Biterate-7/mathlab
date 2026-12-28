@@ -1,13 +1,34 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { crossings } from "@/lib/graph/near";
 import type { Curve, GraphView } from "@/lib/graph/types";
 import { pick, placeOf, pointAt, type Picked } from "@/lib/graph/pick";
 import { formatCoordinate } from "@/lib/graph/viewport";
-import { targets, useActiveTarget } from "@/lib/hands";
+import { targets, useActiveTarget, useActivity } from "@/lib/hands";
+import { ONLY_LOOKING } from "@/lib/hands/targets";
+import type { Activity } from "@/lib/hands/engine";
+import type { Grip, Handle } from "@/lib/hands/handles";
 import type { Spot } from "@/lib/hands/types";
 import type { Viewport } from "@/lib/notebook/model";
+import type { Pad } from "@/lib/sketch/pad";
 import { HandOverlay } from "./hand-overlay";
+import { HandleLayer } from "./handle-layer";
+import { Ink } from "./ink";
+import { useGrips } from "./use-grips";
+import { useSize } from "./use-size";
+
+type Size = { width: number; height: number };
+/** What can be done to the mathematics of a flat graph, besides looking at it. */
+export interface PlaneEditing {
+  activities: readonly Activity[];
+  handles?(viewport: Viewport, size: Size): Handle[];
+  gather?(viewport: Viewport): Grip | null;
+  pad?: Pad;
+  /** What to show over the graph while it is changed or drawn on. */
+  panel?(activity: Activity): ReactNode;
+}
+const NO_HANDLES: Handle[] = [];
 
 /** Places on the graph are in hundredths of its width and height from here on. */
 const WHOLE = { width: 100, height: 100 };
@@ -23,6 +44,7 @@ export function PlaneHands({
   frame,
   view,
   curves,
+  editing,
   onReset,
 }: {
   id: string;
@@ -30,18 +52,38 @@ export function PlaneHands({
   frame: RefObject<HTMLElement | null>;
   view: GraphView;
   curves: Curve[];
+  editing?: PlaneEditing;
   onReset(): void;
 }) {
   const [aim, setAim] = useState<Aim | null>(null);
   const [marked, setMarked] = useState<Picked | null>(null);
   const isActive = useActiveTarget() === id;
+  const activity = useActivity(id);
+  const size = useSize(frame);
+  const pad = editing?.pad ?? null;
+  const isLooking = activity === "navigate";
   // A marked place means nothing once the curve under it has changed.
   const mark = marked && isActive && marked.plots.every((plot) => curves.some((c) => c.plot === plot)) ? marked : null;
 
-  const latest = useRef({ label, curves, onReset, mark });
+  const latest = useRef({ label, curves, onReset, mark, editing, isLooking });
   useEffect(() => {
-    latest.current = { label, curves, onReset, mark };
+    latest.current = { label, curves, onReset, mark, editing, isLooking };
   });
+  const at = useGrips(frame, { activity, pad, handles: () => editing?.handles?.(view.getViewport(), size) ?? NO_HANDLES });
+  useEffect(
+    () =>
+      pad?.attach({
+        place: (spot) => {
+          const { x, y } = pointAt(spot, view.getViewport(), size);
+          return [x, y];
+        },
+        unit: () => {
+          const v = view.getViewport();
+          return [(v.xMax - v.xMin) / size.width, (v.yMax - v.yMin) / size.height];
+        },
+      }),
+    [pad, view, size],
+  );
 
   useEffect(() => {
     const element = frame.current;
@@ -61,7 +103,8 @@ export function PlaneHands({
         setMarked(null);
         latest.current.onReset();
       },
-      point: (at) => setAim({ at: { left: (at.left / size().width) * 100, top: (at.top / size().height) * 100 }, found: find(at) }),
+      // Coordinates are for reading. While something is being changed or drawn they would only be in the way.
+      point: (at) => latest.current.isLooking && setAim({ at: { left: (at.left / size().width) * 100, top: (at.top / size().height) * 100 }, found: find(at) }),
       select: (at) => {
         const found = find(at);
         setMarked(found);
@@ -73,8 +116,14 @@ export function PlaneHands({
         const place = placeOf(latest.current.mark, view.getViewport(), size());
         return place.left >= 0 && place.top >= 0 && place.left <= size().width && place.top <= size().height ? place : null;
       },
+      activities: () => latest.current.editing?.activities ?? ONLY_LOOKING,
+      handles: () => latest.current.editing?.handles?.(view.getViewport(), size()) ?? NO_HANDLES,
+      gather: () => latest.current.editing?.gather?.(view.getViewport()) ?? null,
+      sketch: () => latest.current.editing?.pad ?? null,
     });
   }, [id, frame, view]);
+  const offered = editing?.activities;
+  useEffect(() => targets.changed(), [offered]);
 
   if (!isActive) return null;
   // The graph draws itself anew whenever it moves while hands are on it, so this is always what is on screen.
@@ -82,7 +131,15 @@ export function PlaneHands({
   return (
     <>
       {mark && <Mark point={mark} shown={shown} />}
-      {aim && <Reading aim={aim} shown={shown} />}
+      {aim && isLooking && <Reading aim={aim} shown={shown} />}
+      {activity === "manipulate" && (
+        <>
+          {crossings(curves, shown, size).map((p) => <Crossing key={`${p.x},${p.y}`} point={p} shown={shown} />)}
+          <HandleLayer handles={editing?.handles?.(shown, size) ?? NO_HANDLES} at={at} width={size.width} />
+        </>
+      )}
+      {pad && (activity === "draw" || activity === "create") && <Ink pad={pad} toSpot={([x, y]) => placeOf({ x: x!, y: y! }, shown, size)} />}
+      {editing?.panel?.(activity)}
       <HandOverlay id={id} />
     </>
   );
@@ -102,6 +159,19 @@ function Mark({ point, shown }: { point: Picked; shown: Viewport }) {
         {point.isCrossing && "Crossing "}
         {describe(point, shown)}
       </Label>
+    </div>
+  );
+}
+
+/** Where two curves meet, shown while one of them may be moved. */
+function Crossing({ point, shown }: { point: Picked; shown: Viewport }) {
+  const place = placeOf(point, shown, WHOLE);
+  return (
+    <div className="pointer-events-none absolute z-10" style={{ left: `${place.left}%`, top: `${place.top}%` }} data-testid="crossing">
+      <span className="absolute size-2 -translate-1/2 rotate-45 border border-ink bg-canvas" />
+      <span className={`absolute text-[11px] whitespace-nowrap text-muted tabular-nums ${place.left > 85 ? "right-2.5" : "left-2.5"} ${place.top < 8 ? "top-1" : "bottom-1"}`} style={{ textShadow: "0 0 3px var(--color-canvas), 0 0 3px var(--color-canvas)" }}>
+        {describe(point, shown)}
+      </span>
     </div>
   );
 }

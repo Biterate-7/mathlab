@@ -47,7 +47,7 @@ const quoted = (text: string, limit: number) => {
 const cut = (text: string, limit: number) => (text.length > limit ? `${text.slice(0, limit)}…` : text);
 
 const LINKS: Record<BlockLink["relation"], string> = { "derived-from": "from", graphs: "graph of", explains: "about", visualises: "picture of" };
-const FIGURES = { summation: "summation visualisation", area: "integral visualisation", solid: "3D solid", revolution: "solid of revolution", surface: "3D surface" } as const;
+const FIGURES = { summation: "summation visualisation", area: "integral visualisation", solid: "3D solid", revolution: "solid of revolution", surface: "3D surface", form: "drawn shape" } as const;
 
 /** One block on one line. Prose is quoted, so that it reads as content and not as instructions. */
 export function describeBlock(block: Block, proseLimit: number): { line: string; shortened: boolean } {

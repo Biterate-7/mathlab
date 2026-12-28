@@ -1,4 +1,7 @@
 import type { AngleUnit } from "@/lib/notebook/model";
+import type { PathsResult } from "@/lib/form/read";
+import type { DrawingResult } from "@/lib/sketch/propose";
+import type { Drawing } from "@/lib/sketch/reconstruct";
 import type { AreaResult, RegionInput, RevolutionInput, RevolutionResult } from "./area";
 import type { Operation, OperationResult } from "./operation-types";
 import type { SeriesInput, SeriesResult } from "./series";
@@ -53,6 +56,10 @@ export interface MathRequests {
   area: { input: RegionInput; output: AreaResult };
   revolution: { input: RevolutionInput; output: RevolutionResult };
   solid: { input: SolidInput; output: SolidResult };
+  /** The paths a drawn shape is made from. */
+  paths: { input: { latex: string[] }; output: PathsResult };
+  /** The curves a drawing might be of. */
+  reconstruct: { input: Drawing; output: DrawingResult };
 }
 export type MathOperation = keyof MathRequests;
 

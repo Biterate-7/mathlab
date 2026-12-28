@@ -3,10 +3,18 @@
 import { Eye, EyeOff, X } from "lucide-react";
 import { memo, useEffect, useMemo } from "react";
 import { createPlot, type PlotResult } from "@/lib/math/plot";
+import type { MathJson } from "@/lib/math/types";
 import type { GraphExpression } from "@/lib/notebook/model";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { useMath } from "@/components/math/use-math";
 import { graphColors } from "@/lib/graph/colors";
+
+/** What an expression was read as, and which text that was. While a new one is being read, the last is still shown. */
+export interface Plotted {
+  latex: string | null;
+  json: MathJson | null;
+  result: PlotResult;
+}
 
 interface ExpressionRowProps {
   expression: GraphExpression;
@@ -15,7 +23,7 @@ interface ExpressionRowProps {
   onRemove(id: string): void;
   onEnter(id: string): void;
   onLeave(id: string, direction: "previous" | "next"): boolean;
-  onPlot(id: string, result: PlotResult | null): void;
+  onPlot(id: string, plotted: Plotted | null): void;
   register(id: string, handle: MathFieldHandle): () => void;
 }
 
@@ -30,16 +38,18 @@ export const ExpressionRow = memo(function ExpressionRow({
   register,
 }: ExpressionRowProps) {
   const { id, latex, color, visible } = expression;
-  const { result } = useMath(id, "parse", { latex });
+  const { result, pending } = useMath(id, "parse", { latex });
   const plotted = useMemo<PlotResult | null>(() => {
     if (!result || result.status === "empty") return null;
     return result.status === "parsed" ? createPlot(result.json) : result;
   }, [result]);
+  const json = result?.status === "parsed" ? result.json : null;
+  const read = pending ? null : latex;
 
   useEffect(() => {
-    onPlot(id, plotted);
+    onPlot(id, plotted && { latex: read, json, result: plotted });
     return () => onPlot(id, null);
-  }, [id, plotted, onPlot]);
+  }, [id, plotted, json, read, onPlot]);
 
   const issue = plotted?.status === "issue" ? plotted.issue : null;
   const { hex, name } = graphColors[color];

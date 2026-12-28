@@ -1,7 +1,7 @@
 # Hand Tracking
 
-Moves graphs and figures with hands seen by the camera. It changes only the view, through the same
-functions the mouse uses. It never touches an expression.
+Moves graphs and figures with hands seen by the camera, changes the mathematics they show, and draws new curves and
+solids. Everything it does goes through the same functions as the mouse, so all of it can be done without a camera too.
 
 ## How it works
 
@@ -18,6 +18,62 @@ one stream   one picture     MediaPipe, off the     which hand   numbers       a
   `point` and `select`. `components/hands/plane-hands.tsx` does so for flat graphs, `space-hands.tsx` for figures in space.
 - `introduction.ts` is the first-time walk through the gestures. It also measures the hand.
 - `../graph/pick.ts` finds what a hand points at: a plotted point, a crossing, or a curve.
+- `handles.ts` says what can be taken hold of. `presses.ts` lets a hand press the buttons over the graph.
+
+## What hands are for
+
+The bar at the top of the graph chooses one of four. A gesture means one thing in each, so a hand that turns a figure can't
+also draw on it. Only Navigate is offered where nothing can be changed.
+
+| | What it does | What is saved |
+| --- | --- | --- |
+| Navigate | Moves, turns and zooms the view | Nothing |
+| Manipulate | Takes hold of a point, a limit, a size, or a whole curve | The equation or the settings of the figure, once let go |
+| Draw | Draws a curve and says what equation it is | A new expression, once accepted |
+| Create 3D | Draws outlines and makes a solid or a surface of them | A new figure below, once chosen |
+
+The mathematics is always what is drawn. A handle never moves pixels: it makes a new formula, and the graph draws that formula.
+
+```
+a spot on screen → handles / pad → shape/ (what a formula is, as something to hold)
+                                 → sketch/ (what a drawing is, as formulas with their errors)
+                                 → form/ (solids and surfaces made from paths)
+                 → a formula → drawn from numbers at once → saved as LaTeX when let go → worked out by the engine
+```
+
+- `../shape/` reads a formula as a line, parabola, sine wave, circle, spline and so on, and gives back a formula for every
+  movement of its points. What it can't name it moves and stretches as a whole.
+- `../sketch/` fits a drawing in the worker. It tries simple curves first and offers a freer one only if it is clearly closer. It shows how far off each is.
+- `../visualisation/*-handles.ts` are the handles of each figure. `change.ts` holds what a figure has become until the hand lets go.
+- `../store/undo.ts` keeps each change by hand as one step, for the Undo and Redo beside the bar.
+
+While something is moved its values are worked out by quick numerical integration and marked ≈. The engine replaces them once it is let go.
+
+## What works on which graph
+
+| Graph | Drawn by | Taken hold of | Made there | Equation | Limits |
+| --- | --- | --- | --- | --- | --- |
+| Solid of revolution | three.js | The slice, both limits, the angle, points of the curve, its height, both hands to stretch it | From a curve y = f(x) drawn on a graph | Curve, limits, volume and slice, live | One curve only. About the y-axis the region stays on one side |
+| Graph: y = f(x), x = f(y) | JSXGraph | Vertex and width, points of a line or polynomial, crest, period and midline, asymptotes, ends, or the whole curve | Curves by drawing | The expression itself | Letters with sliders become numbers when dragged. Undo brings them back |
+| Graph: in pieces, freeform | JSXGraph | Ends, boundaries and corners, or the points of a spline | By drawing | The expression itself, one row for each piece | A freeform curve is a cubic spline, and says so |
+| Graph: circles, ellipses, points | JSXGraph | Centre, radius, width and height | By drawing | The expression itself | |
+| Graph: paths in t | JSXGraph | Points of closed curves and of polynomials, size of others | By drawing | The expression itself | |
+| Graph: other equations in x and y | JSXGraph | Moved as a whole | | The expression itself | No points of their own |
+| Surface z = f(x, y) | three.js | Moved, raised, stretched, pulled at any point, its range, corners of a plane, a slice across x, y or z | | The function, live | Pulling adds a bell-shaped term, eight at most. Slices are found on the drawn mesh |
+| Solids: cube, cuboid, sphere, cylinder, cone, plane | three.js | Centre, sizes, tilt, the cut across it | Cylinder, sphere, cone and cuboid from an outline | Equation, volume and surface, live | |
+| Drawn shape: curve, tube, raised, turned, blended | three.js | Points of its paths, height, radius, angle, the whole | Yes, from flat drawings and from ones in the air | r(t) or r(t, s), live | Volumes and lengths are numerical |
+| Integral | JSXGraph | Both limits, the points and the height of the curve | | Function, limits and value, live | |
+| Sum | SVG | Nothing | | | Its terms are whole numbers, which its own controls step through |
+
+Every figure in space also takes lines drawn in the air, and outlines. They become figures of their own below it.
+
+Things it doesn't do, and why:
+
+- It gives no volume to a shape that doesn't enclose one: an open outline, one that crosses itself, a profile on both sides
+  of its axis, or a tube that bends more tightly than it is thick. It says so instead.
+- A closed outline can't be blended with an open one.
+- It shows where a plane cuts a surface, not where two surfaces of any kind meet. On flat graphs all crossings are found.
+- How deep a line in the air is comes from how large the hand looks, which is the least certain thing the camera sees. A mouse draws on the plane that faces it.
 
 ## On screen
 
@@ -30,6 +86,8 @@ one stream   one picture     MediaPipe, off the     which hand   numbers       a
 
 ## Gestures
 
+In Navigate:
+
 | Shape | Flat graph | Figure in space |
 | --- | --- | --- |
 | Index finger | Cursor and coordinates | Cursor |
@@ -41,6 +99,18 @@ one stream   one picture     MediaPipe, off the     which hand   numbers       a
 | Fist | Pauses until the hand is opened | The same |
 
 When several are offered the order is: zoom, turn, move, select, point.
+
+In the others:
+
+| Shape | Manipulate | Draw and Create 3D |
+| --- | --- | --- |
+| Index finger | Cursor. What it is over is named | Draws. Past the edge of the graph it lifts the pen, and says so |
+| Index and middle finger | Cursor | Moves without drawing |
+| Pinch and move | Moves what the cursor is on. Where there is nothing, moves a flat graph or turns a figure in space | The same for the view, or presses the button it is on |
+| Pinch with both hands | Makes the whole thing larger or smaller | Zooms |
+| Index finger and thumb out | Turns a figure in space | Draws |
+| Open palm, held still | Cursor | Clears the drawing, or discards what was made of it |
+| Fist, held | Pauses | Finishes the drawing, and once opened and made again keeps it |
 
 ## Privacy
 
@@ -75,6 +145,8 @@ They come from what the real model reports for drawn hands (`tests/hands/recorde
 ## Tests
 
 - `tests/unit/hands-*.test.ts` act gestures out with made-up landmarks, against the graphs' real view and camera functions.
+- `tests/unit/{sketch,shape,form,space-hands}.test.ts` check that what is saved is the curve, surface or solid that is drawn.
+- `tests/e2e/hand-modes.spec.ts` goes through every mode with the mouse.
 - `tests/e2e/hands.spec.ts` draws hands into a stand-in camera and lets the real model find them. It needs most of a computer, so it
   runs after all other browser tests. By itself: `npx playwright test --project=hands --no-deps`, after `npm run build`.
 

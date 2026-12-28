@@ -117,10 +117,14 @@ describe("drawing once", () => {
 describe("stored figures", () => {
   const stored = (content: unknown, v = 2) => readBlock({ v, id: "blk_1", pageId: "pg_1", links: [], metadata: {}, createdAt: 1, updatedAt: 1, type: "visualisation", content });
   it("come back as they were", () => {
-    for (const kind of ["summation", "area", "solid", "revolution", "surface"] as const) {
+    for (const kind of ["summation", "area", "solid", "revolution", "surface", "form"] as const) {
       const content = createVisualisation(figure(kind), "T");
       expect(stored(JSON.parse(JSON.stringify(content)))).toMatchObject({ type: "visualisation", content });
     }
+  });
+  it("read a surface kept before it could be cut across", () => {
+    const { slice: _, ...before } = figure("surface");
+    expect(stored({ title: "", height: 400, figure: before })).toMatchObject({ content: { figure: { ...before, slice: null } } });
   });
   it("replace a bad setting with the usual one, and keep an unknown kind untouched", () => {
     const solid = figure("solid", { radius: 5 });

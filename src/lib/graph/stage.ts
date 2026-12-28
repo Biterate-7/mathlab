@@ -33,6 +33,11 @@ export function leaveWindow(): void {
   useStage.setState((now) => (now.isFull ? { isWide: false } : IN_PAGE));
 }
 
+/** Another graph takes the place of an enlarged one, and gets the same room. */
+export function passTo(from: string, to: string): void {
+  if (useStage.getState().id === from) useStage.setState({ id: to });
+}
+
 /** Only ever called because the person asked for it. */
 export function enterFullScreen(id: string): void {
   const now = useStage.getState();

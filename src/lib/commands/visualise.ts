@@ -136,6 +136,7 @@ const SETTINGS: Record<Figure["kind"], (keyof Update)[]> = {
   solid: ["shape", "radius", "height", "width", "length", "position", "rotation", "cross_section", "view_from", "show_axes", "show_grid"],
   revolution: ["expression", "from", "to", "axis", "angle", "slice", "parameters", "view_from", "show_axes", "show_grid"],
   surface: ["expression", "x_range", "y_range", "parameters", "view_from", "show_axes", "show_grid"],
+  form: ["radius", "height", "axis", "angle", "view_from", "show_axes", "show_grid"],
 };
 
 /** The same figure with only what was asked for changed. */
@@ -193,6 +194,8 @@ export function changeFigure(figure: Figure, input: Update, scope: ReferenceScop
         ...figure, expression: expression ?? figure.expression, xRange: (input.x_range as [number, number]) ?? figure.xRange, yRange: (input.y_range as [number, number]) ?? figure.yRange,
         parameters: withParameters(input.parameters, figure.parameters), ...sceneOf(input),
       });
+    case "form":
+      return checked({ ...figure, radius: input.radius ?? figure.radius, height: input.height ?? figure.height, axis: input.axis ?? figure.axis, angle: input.angle ?? figure.angle, ...sceneOf(input) });
   }
 }
 
@@ -224,5 +227,6 @@ export const restarted = (figure: Figure): Figure => {
     case "revolution": return { ...figure, angle: 0 };
     case "area": return { ...figure, strips: 1 };
     case "surface": throw new CommandIssue("A surface has no animation.");
+    case "form": return { ...figure, angle: 0 };
   }
 };

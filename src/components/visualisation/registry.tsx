@@ -3,6 +3,7 @@
 import type { ComponentType } from "react";
 import type { FigureKind } from "@/lib/notebook/figures";
 import { AreaView } from "./area-view";
+import { FormView } from "./form-view";
 import { RevolutionView } from "./revolution-view";
 import { SolidView } from "./solid-view";
 import { SummationView } from "./summation-view";
@@ -16,4 +17,5 @@ export const figureViews: { [K in FigureKind]: ComponentType<FigureViewProps<K>>
   solid: SolidView,
   revolution: RevolutionView,
   surface: SurfaceView,
+  form: FormView,
 };

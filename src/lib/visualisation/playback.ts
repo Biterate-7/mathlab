@@ -30,6 +30,8 @@ export function trackOf(figure: Figure): Track | null {
     }
     case "revolution":
       return { from: 0, to: 360, rate: 72 };
+    case "form":
+      return figure.made === "revolve" ? { from: 0, to: 360, rate: 72 } : null;
     case "surface":
       return null;
   }
@@ -42,6 +44,7 @@ export function atMoment(figure: Figure, value: number): Figure {
     case "area": return { ...figure, strips: Math.max(1, Math.round(2 ** value)) };
     case "solid": return { ...figure, section: value };
     case "revolution": return { ...figure, angle: value };
+    case "form": return { ...figure, angle: value };
     case "surface": return figure;
   }
 }
@@ -54,7 +57,7 @@ export function settle(figure: Figure, value: number): Figure {
     return { ...at, shown: done >= at.to - at.from + 1 ? null : done };
   }
   if (at.kind === "solid") return { ...at, section: Number(value.toPrecision(3)) };
-  if (at.kind === "revolution") return { ...at, angle: Math.round(value) };
+  if (at.kind === "revolution" || at.kind === "form") return { ...at, angle: Math.round(value) };
   return at;
 }
 

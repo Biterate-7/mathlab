@@ -1,6 +1,6 @@
 import { readFeatures, type Features } from "./features";
 import { flatDistance } from "./landmarks";
-import { displacement, gain, handsApart, spotAt, trackingArea, zoomAsked, zoomStep, type Size } from "./mapping";
+import { displacement, gain, handsApart, isBeyond, spotAt, trackingArea, zoomAsked, zoomStep, type Size } from "./mapping";
 import { classifyPose, releaseOf, type Pose } from "./poses";
 import { caution, type HandSettings } from "./settings";
 import type { TrackedHand } from "./tracker";
@@ -10,12 +10,19 @@ import type { Point, Side, Spot } from "./types";
  * Decides what hands are asking for. It is a state machine with one mode at a
  * time, so two gestures can never act together:
  *
- *   idle → (a shape held for long enough) → point, select, pan, rotate, zoom, reset or paused → idle
+ *   idle → (a shape held for long enough) → one of the other modes → idle
  *
  * Every mode ends when its shape does, or when the hand is lost. `paused` is
  * left only by opening the hand. Nothing here knows about cameras or graphs.
+ *
+ * What a shape starts depends on the activity the person has chosen, so that a
+ * finger never draws while someone is only looking around, and an open hand
+ * never throws a view away while they are building something.
  */
-export type Mode = "idle" | "point" | "select" | "pan" | "rotate" | "zoom" | "reset" | "paused";
+export type Mode = "idle" | "point" | "select" | "pan" | "rotate" | "zoom" | "reset" | "paused" | "grab" | "stretch" | "draw" | "finish" | "clear";
+
+/** What hands are for at the moment: looking, changing what is there, or making something new. */
+export type Activity = "navigate" | "manipulate" | "draw" | "create";
 
 /** The graph being controlled. */
 export interface Stage extends Size {
@@ -24,6 +31,13 @@ export interface Stage extends Size {
   selects: boolean;
   /** What to zoom about. The middle, if null. */
   focus: Spot | null;
+  activity: Activity;
+  /** Whether there is something at a spot to take hold of. `isAimed` says that the hand was pointing there first. */
+  reaches?(at: Spot, isAimed: boolean): boolean;
+  /** Both hands together make the thing larger or smaller, and not the view of it. */
+  stretches?: boolean;
+  /** `inked` once something is drawn, and `waiting` while the person decides about what was made of it. */
+  sketch?: "none" | "inked" | "waiting";
 }
 
 export type Command =
@@ -35,7 +49,19 @@ export type Command =
   | { do: "zoom"; factor: number; at: Spot | null }
   | { do: "reset" }
   /** The cursor has gone. */
-  | { do: "leave" };
+  | { do: "leave" }
+  /** Takes hold of what is at a spot, or of the whole thing with both hands if null. */
+  | { do: "grab"; at: Spot | null; isAimed: boolean }
+  | { do: "drag"; dx: number; dy: number }
+  /** Above 1 makes what is held larger. */
+  | { do: "stretch"; factor: number }
+  | { do: "drop" }
+  /** `reach` is the length of the palm in the picture. It grows as the hand comes nearer. */
+  | { do: "ink"; at: Spot; time: number; reach: number }
+  /** The finger was last straight at `from`. Whatever came after that was it folding away. */
+  | { do: "lift"; from: number }
+  | { do: "finish" }
+  | { do: "clear" };
 
 export interface HandReading {
   id: number;
@@ -58,6 +84,8 @@ export interface EngineState {
   held: boolean;
   /** A hand must change shape before it can start anything new. */
   letGo: boolean;
+  /** A drawing hand points past the edge of the graph, where it leaves no line. */
+  isOff: boolean;
   /** Which way the graph is going, for the indicator. */
   trend: { zoom: -1 | 0 | 1; x: -1 | 0 | 1; y: -1 | 0 | 1 };
   hands: HandReading[];
@@ -74,10 +102,10 @@ export interface EngineInput {
 }
 
 /** Milliseconds a shape must be held before it does anything. */
-const HOLD: Record<Exclude<Mode, "idle">, number> = { point: 110, select: 170, pan: 90, rotate: 170, zoom: 120, reset: 380, paused: 180 };
+const HOLD: Record<Exclude<Mode, "idle">, number> = { point: 110, select: 170, pan: 90, rotate: 170, zoom: 120, reset: 380, paused: 180, grab: 80, stretch: 120, draw: 140, finish: 180, clear: 380 };
 const HOLD_FRAMES = 3;
 /** Milliseconds a mode outlives its shape, to ride over a misread picture. Nothing moves meanwhile. */
-const RELEASE: Record<Exclude<Mode, "idle" | "paused">, number> = { point: 160, select: 200, pan: 90, rotate: 130, zoom: 110, reset: 90 };
+const RELEASE: Record<Exclude<Mode, "idle" | "paused">, number> = { point: 160, select: 200, pan: 90, rotate: 130, zoom: 110, reset: 90, grab: 90, stretch: 110, draw: 150, finish: 90, clear: 90 };
 /** The same when the hand itself has gone from sight. */
 const LOST_MS = 250;
 /** After this long without a picture, a gesture goes on from wherever its hand is by then. */
@@ -85,6 +113,8 @@ const LATE_MS = 500;
 /** Keep the palm still for this long to reset, once it has been noticed. */
 const RESET_MS = 1100;
 const RESET_SPEED = 1.5;
+/** Keep a fist for this long to finish, once it has been noticed. */
+const FINISH_MS = 340;
 const SELECT_MS = 520;
 const SELECT_DRIFT = 18;
 const RESUME_MS = 280;
@@ -98,11 +128,19 @@ const LET_GO_MS = 70;
 export const SECOND_HAND = 1.25;
 /** Palm lengths to move before a grabbed graph follows. */
 const SLACK = 0.07;
+/** The same for one thing on it, which is aimed at more finely. */
+const FINE_SLACK = 0.03;
+/** A pinch that has opened by this much is letting go, and takes nothing with it. */
+const LETTING_GO = 0.07;
+/** A finger this much less straight than it was is folding away. */
+const FOLDING = 0.88;
 const CURSOR_CATCH_UP_SECONDS = 0.09;
 /** A cursor older than this is forgotten, and the next one starts afresh. */
 const CURSOR_KEPT_MS = 700;
 /** Which gesture wins when two hands offer different ones. Zooming, which takes both, comes before all of these. */
-const PRIORITY: Mode[] = ["rotate", "pan", "select", "point", "reset", "paused"];
+const PRIORITY: Mode[] = ["draw", "grab", "rotate", "pan", "select", "point", "finish", "clear", "reset", "paused"];
+/** A hand at rest makes these shapes too, so they count for nothing beside a hand that is doing something. */
+const AT_REST: ReadonlySet<Mode> = new Set(["paused", "reset", "finish", "clear"]);
 
 interface Memory {
   pose: Pose;
@@ -120,12 +158,15 @@ interface Want {
 
 const same = (a: Want | null, b: Want | null) => a !== null && b !== null && a.mode === b.mode && a.by.length === b.by.length && a.by.every((id) => b.by.includes(id));
 const points = (mode: Mode) => mode === "point" || mode === "select";
+const usesBoth = (mode: Mode) => mode === "zoom" || mode === "stretch";
 const trendOf = (v: number, least: number): -1 | 0 | 1 => (v > least ? 1 : v < -least ? -1 : 0);
 const STILL_TREND = { zoom: 0, x: 0, y: 0 } as const;
 
 export class GestureEngine {
   private readonly memory = new Map<number, Memory>();
   private active: Want | null = null;
+  /** Whether a pinch is what keeps it going. Turning can be done without one. */
+  private isPinched = false;
   private lastGood = 0;
   private time = 0;
   private candidate: { want: Want; since: number; frames: number; spreads: number[] } | null = null;
@@ -141,14 +182,25 @@ export class GestureEngine {
   private slack = 0;
   private zoom = { start: 0, asked: 0, shown: 0 };
   private dwell: { at: Spot; since: number; done: boolean } | null = null;
+  /** The shape the cursor was last taken from. Each points with a different part of the hand. */
+  private aimedBy: Pose | null = null;
+  /** How straight the drawing finger has been, when it last was, and whether it is past the edge of the graph. */
+  private finger = { straightest: 0, straightAt: 0, isOff: false };
   private stillSince = 0;
   private openSince: number | null = null;
   private trend: EngineState["trend"] = STILL_TREND;
+  /** As of the picture being read. */
+  private stage: Stage | null = null;
+  private aspect = 1;
+  private share = 1;
+  private sensitivity = 1;
 
   update({ hands, time, aspect, stage, settings }: EngineInput): { commands: Command[]; state: EngineState } {
     const seconds = Math.min(0.1, Math.max(0, (time - this.time) / 1000));
     if (time - this.time > LATE_MS) [this.last, this.dwell, this.stillSince, this.openSince] = [null, null, time, null];
     this.time = time;
+    this.stage = stage;
+    [this.aspect, this.share, this.sensitivity] = [aspect, settings.area, settings.sensitivity];
     const limits = caution(settings);
     const readings = this.read(hands, limits);
     const trusted = readings.filter((r) => hands.some((h) => h.id === r.id && h.present && h.steady && h.confidence >= limits.confidence));
@@ -163,15 +215,15 @@ export class GestureEngine {
     const seesHands = this.active?.by.every((id) => trusted.some((r) => r.id === id)) ?? true;
     const isOn = same(this.active, want);
     // A move about to become a zoom hasn't ended: both hands have hold, and the zoom is only being made sure of.
-    if (isOn || (want?.mode === "zoom" && this.active?.mode === "pan")) this.lastGood = time;
+    if (isOn || (want !== null && usesBoth(want.mode) && (this.active?.mode === "pan" || this.active?.mode === "rotate"))) this.lastGood = time;
     else if (this.active && time - this.lastGood > (seesHands ? RELEASE[this.active.mode as keyof typeof RELEASE] : LOST_MS)) this.end(commands);
 
     // Taking hold with the second hand turns a move into a zoom at once.
-    const next = want && !isOn && (!this.active || want.mode === "zoom" || !seesHands || this.changesShape(want)) ? want : null;
+    const next = want && !isOn && (!this.active || usesBoth(want.mode) || !seesHands || this.changesShape(want)) ? want : null;
     const started = this.consider(next, trusted, limits.patience);
     if (started) {
       if (this.active) this.end(commands, started);
-      this.begin(started, trusted);
+      this.begin(started, trusted, commands);
     }
 
     if (this.active) this.cursorAt = time;
@@ -241,28 +293,41 @@ export class GestureEngine {
 
   /** What the hands in view ask for, if nothing were already going on. */
   private wanted(hands: HandReading[], stage: Stage, { hand: preferred }: HandSettings): Want | null {
-    const isBusy = (r: HandReading) => this.active !== null && this.active.by.includes(r.id) && (this.active.mode === "pan" || this.active.mode === "zoom");
+    const isBusy = (r: HandReading) => r.pose === "pinch" && this.isPinched && this.active !== null && this.active.by.includes(r.id);
     // Fingers that are only near each other can keep hold of a graph, but not take it.
     const isFree = (r: HandReading) => this.memory.get(r.id)?.spent !== r.pose && (r.pose !== "pinch" || r.isClosed || isBusy(r));
-    if (hands.length === 2 && hands.every((r) => r.pose === "pinch" && isFree(r))) return { mode: "zoom", by: hands.map((r) => r.id) };
+    // A hand that has hold of one thing keeps it, whatever the other hand does.
+    const holding = this.active?.mode === "grab" ? hands.find((r) => r.id === this.active!.by[0] && r.pose === "pinch") : undefined;
+    if (holding) return this.active;
+    if (hands.length === 2 && hands.every((r) => r.pose === "pinch" && isFree(r))) return { mode: stage.stretches ? "stretch" : "zoom", by: hands.map((r) => r.id) };
     // Half of a zoom isn't a move: the hand still pinching waits for the other, and the zoom then ends.
-    if (this.active?.mode === "zoom" && hands.some((r) => r.pose === "pinch")) return null;
+    if (this.active && usesBoth(this.active.mode) && hands.some((r) => r.pose === "pinch")) return null;
 
     const offers = hands.flatMap((r): (Want & { mode: Mode })[] => {
       if (preferred !== "either" && r.side !== preferred) return [];
-      const mode = modeFor(r.pose, stage);
+      const mode = r.pose === "pinch" ? this.pinched(r, stage, isBusy(r)) : modeFor(r.pose, stage);
       return mode && isFree(r) ? [{ mode, by: [r.id] }] : [];
     });
     const owned = offers.find((o) => o.by[0] === this.owner);
     // A fist or an open palm beside a hand in charge is only a hand at rest.
-    const usable = offers.filter((o) => (o.mode !== "paused" && o.mode !== "reset") || o === owned || hands.length === 1 || offers.length === hands.length);
-    if (owned && usable.includes(owned) && owned.mode !== "paused" && owned.mode !== "reset") return owned;
+    const usable = offers.filter((o) => !AT_REST.has(o.mode) || o === owned || hands.length === 1 || offers.length === hands.length);
+    if (owned && usable.includes(owned) && !AT_REST.has(owned.mode)) return owned;
     return usable.sort((a, b) => PRIORITY.indexOf(a.mode) - PRIORITY.indexOf(b.mode))[0] ?? null;
   }
 
-  /** Pointing and selecting change nothing on the graph, so they give way to each other and to a grab without a gap. */
+  /** What a pinch takes hold of: something under the cursor, or else the view. */
+  private pinched(hand: HandReading, stage: Stage, isBusy: boolean): Want["mode"] {
+    // Decided once, when it closes. A pinch never turns from one into the other.
+    if (isBusy && this.active!.by.length === 1) return this.active!.mode;
+    const at = this.cursor ?? this.cursorAtPinch(hand, stage);
+    if (stage.reaches?.(at, this.cursor !== null)) return "grab";
+    return stage.activity !== "navigate" && stage.kind === "space" ? "rotate" : "pan";
+  }
+  private cursorAtPinch = (hand: HandReading, stage: Stage): Spot => spotAt(hand.features.grip, trackingArea(this.aspect, stage, this.share), stage, this.sensitivity);
+
+  /** Pointing and selecting change nothing on the graph, so they give way to each other and to a grab without a gap. Nor does lifting a finger lose anything. */
   private changesShape(want: Want): boolean {
-    return this.active !== null && (points(this.active.mode) || this.active.mode === "reset") && want.by[0] === this.active.by[0];
+    return this.active !== null && (points(this.active.mode) || ["reset", "clear", "finish", "draw"].includes(this.active.mode)) && want.by[0] === this.active.by[0];
   }
 
   private consider(want: Want | null, hands: HandReading[], patience: number): Want | null {
@@ -273,9 +338,10 @@ export class GestureEngine {
     if (!same(this.candidate?.want ?? null, want)) this.candidate = { want, since: this.time, frames: 0, spreads: [] };
     const candidate = this.candidate!;
     candidate.frames += 1;
-    if (want.mode === "zoom") candidate.spreads.push(this.spread(want, hands));
+    if (usesBoth(want.mode)) candidate.spreads.push(this.spread(want, hands));
     // With a second hand in view, one hand waits a little, in case both are about to take hold.
-    const wait = want.mode === "pan" && hands.length === 2 ? 1.8 : 1;
+    const isPinch = hands.some((r) => r.id === want.by[0] && r.pose === "pinch");
+    const wait = isPinch && (want.mode === "pan" || want.mode === "rotate") && hands.length === 2 ? 1.8 : 1;
     const isReady = candidate.frames >= HOLD_FRAMES && this.time - candidate.since >= HOLD[want.mode] * patience * wait;
     return isReady ? want : null;
   }
@@ -285,20 +351,30 @@ export class GestureEngine {
     return handsApart(a!.features.grip, b!.features.grip);
   }
 
-  private begin(want: Want, hands: HandReading[]): void {
+  private begin(want: Want, hands: HandReading[], commands: Command[]): void {
     this.active = want;
+    this.isPinched = hands.some((r) => r.id === want.by[0] && r.pose === "pinch");
     this.lastGood = this.time;
     this.last = null;
     this.slack = 0;
     this.dwell = null;
     this.stillSince = this.time;
     if (want.by.length === 1) this.owner = want.by[0]!;
-    if (want.mode === "zoom") {
+    if (usesBoth(want.mode)) {
       // The usual distance while both hands took hold, rather than whatever the last picture showed.
       const spreads = [...(this.candidate?.spreads ?? [])].sort((a, b) => a - b);
       this.zoom = { start: spreads[Math.floor(spreads.length / 2)] ?? this.spread(want, hands), asked: 0, shown: 0 };
     }
-    if (want.mode === "paused" || want.mode === "reset" || want.mode === "zoom") this.cursor = null;
+    if (want.mode === "grab") {
+      const hand = hands.find((r) => r.id === want.by[0])!;
+      const isAimed = this.cursor !== null;
+      this.cursor ??= this.cursorAtPinch(hand, this.stage!);
+      commands.push({ do: "grab", at: this.cursor, isAimed });
+    }
+    if (want.mode === "stretch") commands.push({ do: "grab", at: null, isAimed: false });
+    if (AT_REST.has(want.mode) || usesBoth(want.mode)) this.cursor = null;
+    this.aimedBy = null;
+    this.finger = { straightest: 0, straightAt: this.time, isOff: false };
     this.openSince = null;
     this.candidate = null;
   }
@@ -308,8 +384,10 @@ export class GestureEngine {
     this.active = null;
     this.trend = STILL_TREND;
     if (points(mode) && !(next && points(next.mode))) commands.push({ do: "leave" });
+    if (mode === "grab" || mode === "stretch") commands.push({ do: "drop" });
+    if (mode === "draw") commands.push({ do: "lift", from: this.finger.straightAt });
     // A hand still pinching after a zoom, or after it was lost, has to open before it can take hold again.
-    if ((mode === "zoom" || mode === "pan") && next?.mode !== "zoom") for (const id of by) this.spend(id, "pinch");
+    if (this.isPinched && !(next && usesBoth(next.mode))) for (const id of by) this.spend(id, "pinch");
   }
 
   private spend(id: number, pose: Pose): void {
@@ -331,52 +409,76 @@ export class GestureEngine {
     switch (mode) {
       case "point":
       case "select": {
-        const at = this.glide(spotAt(mode === "point" ? f.indexTip : f.pairTip, area, stage, settings.sensitivity), seconds);
+        // A change of shape moves the part of the hand that points, which isn't a movement of the hand.
+        if (this.aimedBy !== hand.pose) [this.aimedBy, this.last] = [hand.pose, null];
+        const tip = mode === "select" ? f.pairTip : hand.pose === "palm" || hand.pose === "pinch" ? f.grip : f.indexTip;
+        const at = this.glide(spotAt(tip, area, stage, settings.sensitivity), seconds);
         commands.push({ do: "point", at });
         return mode === "select" ? this.rest(at, patience, commands) : 0;
       }
+      case "draw": {
+        const straight = f.extension.index;
+        this.finger.straightest = Math.max(this.finger.straightest, straight);
+        if (straight >= this.finger.straightest * FOLDING) this.finger.straightAt = this.time;
+        const at = this.glide(spotAt(f.indexTip, area, stage, settings.sensitivity), seconds);
+        // The cursor waits at the edge for a hand that has gone past it, but a line along the edge is not what was drawn.
+        const isOff = isBeyond(f.indexTip, area, settings.sensitivity);
+        if (!isOff) commands.push({ do: "ink", at, time: this.time, reach: f.palm });
+        else if (!this.finger.isOff) commands.push({ do: "lift", from: this.time });
+        this.finger.isOff = isOff;
+        return 0;
+      }
       case "pan":
-      case "rotate": {
-        const now = mode === "pan" ? f.grip : f.centre;
+      case "rotate":
+      case "grab": {
+        const now = mode === "rotate" ? f.centre : f.grip;
+        if (mode === "grab" && f.pinch > (this.memory.get(hand.id)?.tightest ?? 0) + LETTING_GO) {
+          this.last = null;
+          return 0;
+        }
         let from = this.last;
         if (!from) {
           this.last = now;
           return 0;
         }
-        if (this.slack < SLACK) {
+        const slack = mode === "grab" ? FINE_SLACK : SLACK;
+        if (this.slack < slack) {
           this.slack = flatDistance(from, now) / f.palm;
-          if (this.slack < SLACK) return 0;
+          if (this.slack < slack) return 0;
           // Only the slack is left out. When pictures are far apart, the rest of this one's movement matters.
-          const share = SLACK / this.slack;
+          const share = slack / this.slack;
           from = { x: from.x + (now.x - from.x) * share, y: from.y + (now.y - from.y) * share, z: 0 };
         }
-        const scale = gain(area, stage) * settings.sensitivity * (mode === "pan" ? settings.pan : settings.rotate);
+        const scale = gain(area, stage) * settings.sensitivity * (mode === "grab" ? 1 : mode === "pan" ? settings.pan : settings.rotate);
         const { dx, dy } = displacement(from, now, scale, stage);
         this.last = now;
         if (dx === 0 && dy === 0) return 0;
-        commands.push({ do: mode, dx, dy });
+        commands.push({ do: mode === "grab" ? "drag" : mode, dx, dy });
         this.trend = { zoom: 0, x: trendOf(dx, 1.2), y: trendOf(dy, 1.2) };
         if (this.cursor) this.cursor = { left: this.cursor.left + dx, top: this.cursor.top + dy };
         else this.cursor = spotAt(now, area, stage, settings.sensitivity);
         return 0;
       }
-      case "zoom": {
+      case "zoom":
+      case "stretch": {
         this.zoom.asked = zoomAsked(this.zoom.start, this.spread(this.active!, hands), settings.zoom);
         const step = zoomStep(this.zoom.shown, this.zoom.asked, seconds);
         if (Math.abs(step) < 1e-4) return 0;
         this.zoom.shown += step;
-        commands.push({ do: "zoom", factor: Math.exp(step), at: stage.focus });
+        commands.push(mode === "zoom" ? { do: "zoom", factor: Math.exp(step), at: stage.focus } : { do: "stretch", factor: Math.exp(step) });
         this.trend = { zoom: trendOf(step, 0.002), x: 0, y: 0 };
         return 0;
       }
-      case "reset": {
+      case "reset":
+      case "clear":
+      case "finish": {
         // A hand waving past is not a hand held up.
-        if (f.speed > RESET_SPEED) this.stillSince = this.time;
-        const progress = (this.time - this.stillSince) / (RESET_MS * patience);
+        if (mode !== "finish" && f.speed > RESET_SPEED) this.stillSince = this.time;
+        const progress = (this.time - this.stillSince) / ((mode === "finish" ? FINISH_MS : RESET_MS) * patience);
         if (progress < 1) return progress;
-        commands.push({ do: "reset" });
+        commands.push({ do: mode });
         this.end(commands);
-        this.spend(hand.id, "palm");
+        this.spend(hand.id, hand.pose);
         return 0;
       }
       default:
@@ -437,22 +539,34 @@ export class GestureEngine {
       cursor: this.active ? this.cursor : null,
       held,
       letGo: !this.active && hands.some((r) => r.pose !== "none" && r.pose !== "palm" && this.memory.get(r.id)?.spent === r.pose),
+      isOff: this.active?.mode === "draw" && this.finger.isOff,
       trend: this.trend,
       hands,
     };
   }
 }
 
-/** What a shape means on this kind of graph. */
-function modeFor(pose: Pose, stage: Stage): Exclude<Mode, "idle" | "zoom"> | null {
+/** What a shape means on this kind of graph, in what the person is doing. A pinch depends on what is under it as well. */
+function modeFor(pose: Exclude<Pose, "pinch">, stage: Stage): Exclude<Mode, "idle"> | null {
+  if (pose === "none") return null;
+  const { activity, sketch = "none" } = stage;
+  if (activity === "draw" || activity === "create") {
+    switch (pose) {
+      // Nothing is added to a drawing while the person is being asked about it.
+      case "point": case "rotate": return sketch === "waiting" ? "point" : "draw";
+      // Two fingers move the cursor without leaving a line.
+      case "two": return "point";
+      case "palm": return sketch === "none" ? "point" : "clear";
+      case "fist": return sketch === "none" ? "paused" : "finish";
+    }
+  }
   switch (pose) {
-    case "pinch": return "pan";
     // A flat graph can't be turned. The shape is close to pointing, so that is what it does there.
     case "rotate": return stage.kind === "space" ? "rotate" : "point";
-    case "two": return stage.selects ? "select" : "point";
+    case "two": return stage.selects && activity === "navigate" ? "select" : "point";
     case "point": return "point";
-    case "palm": return "reset";
+    // While things are being moved, an open hand is one about to take hold of something.
+    case "palm": return activity === "navigate" ? "reset" : "point";
     case "fist": return "paused";
-    case "none": return null;
   }
 }
