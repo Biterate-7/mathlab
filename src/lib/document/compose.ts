@@ -1,3 +1,6 @@
+import type { Diagram } from "@/lib/diagram/model";
+import { diagramScene } from "@/lib/diagram/scene";
+import { answerTo, filledIn, measuredBy } from "@/lib/diagram/values";
 import { figureLabel, describeFigure, isFigureEmpty } from "@/lib/notebook/figure-definitions";
 import { blockDefinitions } from "@/lib/notebook/block-definitions";
 import { UNTITLED_NOTEBOOK, UNTITLED_PAGE, type Block, type BlockOf, type NoteKind, type RichText } from "@/lib/notebook/model";
@@ -60,7 +63,8 @@ export async function compose(contents: Contents, options: ComposeOptions, tools
   // The study edition leaves a wide margin to write in.
   const [left, right, top, bottom] = [62, mode === "study" ? 132 : 62, 68, 62];
   const room = width - left - right;
-  const writer = new Writer(new Setter(fonts), room, mode, tools);
+  const diagrams = new Map(contents.pages.flatMap(({ blocks }) => blocks.flatMap((block): [string, Diagram][] => (block.type === "diagram" ? [[block.id, block.content]] : []))));
+  const writer = new Writer(new Setter(fonts), room, mode, tools, diagrams);
 
   const sections: { id: string; title: string; rows: Row[] }[] = [];
   const total = chosen.reduce((sum, p) => sum + p.blocks.length, 0);
@@ -178,7 +182,7 @@ class Writer {
   private unreadable = 0;
   private undrawn = 0;
 
-  constructor(readonly setter: Setter, private readonly room: number, private readonly mode: ExportMode, private readonly tools: ComposeTools) {}
+  constructor(readonly setter: Setter, private readonly room: number, private readonly mode: ExportMode, private readonly tools: ComposeTools, private readonly diagrams: ReadonlyMap<string, Diagram>) {}
 
   words(text: string, style: Style, gap: number): Row[] {
     return this.setter.paragraph([{ kind: "text", text }], this.room, style, { gap });
@@ -226,6 +230,7 @@ class Writer {
       case "table": return this.withProvenance(this.table(block.content), block);
       case "graph": return this.withProvenance(await this.graph(block), block);
       case "visualisation": return this.visualisation(block);
+      case "diagram": return this.diagram(block);
     }
   }
 
@@ -285,7 +290,11 @@ class Writer {
 
   private async calculation(block: BlockOf<"calculation">): Promise<Row[]> {
     const { latex, angleUnit } = block.content;
-    const result = await this.tools.calculate("evaluate", { latex, angleUnit });
+    // What it reads from a diagram is put in, wherever in the notebook that is.
+    const measured = measuredBy(block);
+    const diagram = measured && this.diagrams.get(measured.blockId);
+    const filled = diagram ? filledIn(latex, diagram, measured.names) : null;
+    const result = answerTo(await this.tools.calculate("evaluate", { latex: filled?.latex ?? latex, angleUnit }), filled?.isRounded ?? false);
     if (result.status !== "value") {
       const rows = this.setter.display(latex, this.room, { size: MATHS, gap: 8, indent: 14 });
       if (result.status !== "issue" || this.mode === "clean") return rows;
@@ -297,7 +306,8 @@ class Writer {
     this.findings.push({ page: this.page, label: "", latex: whole });
     const rows = this.setter.display(whole, this.room, { size: MATHS, gap: 8, indent: 14 });
     const degrees = angleUnit === "degrees" && /\\(arc)?(sin|cos|tan|sec|csc|cot)(?![a-z])/.test(latex) ? ["Angles in degrees."] : [];
-    const said = [...degrees, ...(note ? [note] : [])].join(" ");
+    const where = filled && filled.used.length > 0 ? [`Measured on the diagram: ${filled.used.map(({ symbol, latex: value }) => `$${symbol}${value.startsWith("\\approx") ? "" : "="}${value}$`).join(", ")}.`] : [];
+    const said = [...degrees, ...where, ...(note ? [note] : [])].join(" ");
     if (!said) return rows;
     rows.at(-1)!.keep = true;
     return [...rows, ...this.setter.paragraph(mixed(said), this.room, SMALL, { gap: 1, indent: 14 })];
@@ -359,6 +369,11 @@ class Writer {
       return lines.map((row, l): Row => (l > 0 ? row : { ...row, keep: i < key.length - 1, draw: (x, y, gap) => [{ op: "rect", x: x + 2, y: y + row.height / 2 - 0.6, width: 14, height: 1.6, fill: color }, ...row.draw(x, y, gap)] }));
     });
     return [picture, ...captions];
+  }
+
+  private diagram({ content }: BlockOf<"diagram">): Row[] {
+    const heading = content.title ? this.words(content.title, { ...BODY, face: "bold" }, 13).map(kept) : [];
+    return loose([...heading, this.picture([diagramScene(content, FIGURE_WIDTH, Math.min(content.height, 520))], heading.length > 0 ? 4 : 13)]);
   }
 
   private async visualisation(block: BlockOf<"visualisation">): Promise<Row[]> {

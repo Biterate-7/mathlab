@@ -8,6 +8,8 @@ import { Setter, paginate, type Row } from "@/lib/document/flow";
 import type { LaidOutDocument, Op } from "@/lib/document/ops";
 import { writePdf } from "@/lib/document/pdf";
 import { operations } from "@/lib/math/dispatch";
+import { Draft } from "@/lib/diagram/edit";
+import { newDiagram } from "@/lib/diagram/model";
 import { createBlock, createNotebook, createPage, type NewBlock } from "@/lib/notebook/factory";
 import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import type { FigureOf } from "@/lib/notebook/figures";
@@ -175,6 +177,19 @@ describe("content", () => {
     const at = async (radius: number) => words(await make(notebook(["P", [{ type: "visualisation", content: { ...solid, figure: { ...(solid.figure as FigureOf<"solid">), radius } } }]])));
     expect(await at(3)).toContain("radius 3".split(" ")[1]);
     expect(await at(3)).not.toEqual(await at(5));
+  });
+  it("draws a diagram, and works out what is measured on it", async () => {
+    const draft = new Draft(newDiagram());
+    draft.polygon([[0, 0], [4, 0], [4, 3], [0, 3]], "rectangle");
+    draft.add({ kind: "stroke", dots: [[0, 1, 0.5], [1, 2, 0.5], [2, 1, 0.5]] });
+    const contents = notebook(["P", [{ type: "diagram", content: { ...newDiagram(), title: "A sketch", objects: draft.objects, constraints: draft.constraints } }]]);
+    const [page] = contents.pages;
+    page!.blocks.push(createBlock(page!.page.id, { type: "calculation", content: { latex: "\\frac{1}{2}AB\\times BC", angleUnit: "degrees" }, links: [{ relation: "measures", blockId: page!.blocks[0]!.id }] }, DEFAULT_SETTINGS));
+    const doc = await make(contents);
+    expect(doc.warnings).toEqual([]);
+    expect(words(doc)).toMatch(/A sketch[\s\S]*Measured on the diagram/);
+    expect(flat(doc.pages.flat()).some((op) => op.op === "path" && op.hasRoundEnds)).toBe(true);
+    expect((await writePdf(doc, fonts, new AbortController().signal)).length).toBeGreaterThan(1000);
   });
   it("explains what can’t be drawn or set, in place and as a warning", async () => {
     const broken = notebook(["P", [equation("\\frac{1"), { type: "visualisation", content: { ...newVisualisation("area"), figure: { ...(newVisualisation("area").figure as FigureOf<"area">), expression: "\\frac{1}{x}", from: "-1", to: "1" } } }]]);

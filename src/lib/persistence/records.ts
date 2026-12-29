@@ -21,9 +21,10 @@ export type RecordKind = "notebook" | "page" | "block";
  */
 export type Migration = (record: StoredRecord, kind: RecordKind) => StoredRecord;
 export const MIGRATIONS: Record<number, Migration> = {
-  // Nothing in a version-1 record changes meaning. The new number stops an older
+  // Nothing in an older record changes meaning. The new number stops an older
   // copy of MathLab from opening, and then losing, links it doesn't know.
   1: (record) => ({ ...record, v: 2 }),
+  2: (record) => ({ ...record, v: 3 }),
 };
 
 export class NewerVersionError extends Error {

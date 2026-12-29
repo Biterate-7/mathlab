@@ -1,3 +1,5 @@
+import { newDiagram } from "@/lib/diagram/model";
+import { describeDiagram } from "@/lib/diagram/describe";
 import { createId } from "@/lib/id";
 import { describeFigure, figureExpressions, figureLabel, isFigureEmpty, newVisualisation } from "./figure-definitions";
 import {
@@ -151,6 +153,15 @@ export const blockDefinitions: { [T in BlockType]: BlockDefinition<T> } = {
     expressions: (c) => figureExpressions(c.figure).map((latex) => ({ role: "figure" as const, latex })),
     plainText: (c) =>
       [c.title, `${figureLabel(c.figure.kind)}: ${describeFigure(c.figure)}`, ...figureExpressions(c.figure).slice(0, 1).map((e) => `$$${e}$$`)].filter(Boolean).join("\n"),
+  },
+  diagram: {
+    label: "Diagram",
+    hint: "Draw, construct and measure shapes",
+    keywords: ["draw", "drawing", "sketch", "geometry", "shape", "triangle", "circle", "construct", "bar model", "number line", "venn"],
+    createContent: newDiagram,
+    isEmpty: (c) => c.objects.length === 0 && c.title.trim() === "",
+    expressions: (c) => c.objects.flatMap((object) => (object.kind === "curve" ? [{ expressionId: object.id, role: "figure" as const, latex: object.latex }] : [])),
+    plainText: describeDiagram,
   },
 };
 

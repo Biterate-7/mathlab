@@ -4,10 +4,15 @@ import { blockDefinitions, blockLabel, getBlockPlainText } from "@/lib/notebook/
 import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { markdownToRichText } from "@/lib/notebook/markdown";
 import type { AngleUnit, Block, BlockLink } from "@/lib/notebook/model";
+import type { Editors } from "@/lib/diagram/editors";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
+import type { Measure } from "@/lib/diagram/measure";
+import type { Step as DiagramStep } from "@/lib/store/undo";
 import type { Calculate } from "@/lib/visualisation/worked";
 import { NotebookActions, type PutBack, previewOf } from "./actions";
 import { aboutIn, completionsFor, type Completion } from "./complete";
+import { diagramHeadline } from "./describe-diagrams";
+import { isDrawing, isNew, plainness, readDiagram, type DiagramAsk } from "./diagram-words";
 import { expressionsOf, sceneOf, type PendingEntry, type Scene } from "./context";
 import { drawnOn, graphOf, redrawn, regraphed, viewOf } from "./drawings";
 import { alike, edited as changed, settled, showing } from "./figure-edits";
@@ -16,7 +21,7 @@ import { CONFIDENCE, interpret, type Interpretation } from "./interpret";
 import { planAction, planCorrection, planExpression } from "./plan";
 import { count } from "./phrases";
 import { sketchOf } from "./plan-figures";
-import { draftOf, fail, isClear, MADE, NothingToDo, PlanIssue, type Drawn, type Option, type Plan, type PlanContext, type Step } from "./planning";
+import { draftOf, fail, isClear, MADE, NothingToDo, PlanIssue, Unsure, type Drawn, type Option, type Plan, type PlanContext, type Step } from "./planning";
 import { previewFor, type Preview } from "./preview";
 import { examplesFor, respelled, suggestionsFor, type Surroundings } from "./suggest";
 import type { Operation } from "./understanding/operation";
@@ -79,6 +84,14 @@ export interface WordsOptions {
   selection: { get(): string | null; set(blockId: string | null): void };
   /** Starts and stops the figures on the page. */
   player?: { play(blockId: string): boolean; pause(blockId: string): boolean };
+  /** The diagrams on the page, which are fetched only when there is something to draw. */
+  desk?: () => Promise<Editors>;
+}
+
+/** Instructions about a diagram, and which. A null id is for one that isn't there yet. */
+interface Drawing {
+  asks: DiagramAsk[];
+  id: string | null;
 }
 
 interface Change {
@@ -106,6 +119,8 @@ interface Run {
 
 const NEVER: never[] = [];
 /** For a picture, which is drawn from the page rather than worked out as an answer. */
+/** How large a diagram is on the page, for one that hasn't been put there yet. */
+const NEW_SIZE = { width: 720, height: 460 };
 const DRAWN = { author: "engine", operation: null, check: null, operand: null } as const;
 
 export class WordsSession {
@@ -126,6 +141,10 @@ export class WordsSession {
   private selectedThen: string | null = null;
   private place: { notebookId: string; pageId: string } | null = null;
   private notices = 0;
+  /** The changes to diagrams that were made from here, rather than by hand. */
+  private readonly drawnSteps = new WeakSet<DiagramStep>();
+  /** What is worth knowing about what has just been drawn. */
+  private said: string[] = [];
 
   constructor(private readonly options: WordsOptions) {}
 
@@ -183,8 +202,12 @@ export class WordsSession {
     if (!this.place) return { preview: null, completions: [] };
     try {
       const { scene, blocks } = await this.context();
-      const completions = completionsFor(text, aboutIn(scene, blocks, this.options.selection.get()));
-      return { preview: previewFor(text, scene, { preferences: this.preferences as Preferences }), completions };
+      const selected = blocks.find((block) => block.id === this.options.selection.get());
+      const chosen = selected?.type === "diagram" ? ((await this.options.desk?.())?.chosenOn(selected.id) ?? null) : null;
+      const completions = completionsFor(text, aboutIn(scene, blocks, selected?.id ?? null), chosen);
+      const options = { preferences: this.preferences as Preferences };
+      const drawing = text.trim() === "" ? null : await this.drawingIn(text, isSure(understand(text, options)), false).catch(() => null);
+      return { preview: drawing ? { steps: drawing.asks.map((ask) => ({ label: diagramHeadline(ask), latex: null })), choices: [], missed: [] } : previewFor(text, scene, options), completions };
     } catch (error) {
       if (!(error instanceof PlanIssue)) console.error("What was typed could not be read", error);
       return { preview: null, completions: [] };
@@ -195,7 +218,7 @@ export class WordsSession {
 
   private async surroundings(): Promise<Surroundings> {
     const { scene, blocks } = await this.context();
-    return { expressions: scene.entries.length, hasFigure: blocks.some((b) => b.type === "visualisation") };
+    return { expressions: scene.entries.length, hasFigure: blocks.some((b) => b.type === "visualisation"), hasDiagram: blocks.some((b) => b.type === "diagram") };
   }
 
   /** Says so, and offers what may have been meant. */
@@ -214,7 +237,16 @@ export class WordsSession {
     // LaTeX means what it says.
     if (/\\[a-zA-Z]/.test(text)) return this.takeOne(latexMeaning(text), text);
     const options = { preferences: this.preferences as Preferences };
-    const { operations, missed, problem } = understand(text, options);
+    const understood = understand(text, options);
+    const drawing = await this.drawingIn(text, isSure(understood));
+    if (drawing) return this.takeDrawing(drawing, text);
+    if (!isSure(understood)) {
+      // A guess at the spelling is always checked.
+      const spelled = respelled(text);
+      const drawn = spelled === null ? null : await this.drawingIn(spelled, false);
+      if (drawn) return this.takeDrawing(drawn, text, CONFIDENCE.ask);
+    }
+    const { operations, missed, problem } = understood;
     if (operations.length > 1 || missed.length > 0) {
       this.dismissNotice();
       if (problem) throw new PlanIssue(problem);
@@ -322,6 +354,85 @@ export class WordsSession {
     this.tell("problem", said.join(" "), issues.map((i) => i.words).join(", then "), instead);
   }
 
+  // ------------------------------------------------------------ diagrams
+
+  /**
+   * Which diagram some words are about, if they are about one. What is chosen on
+   * the page decides it, or the shapes and letters that are named. Only what the
+   * person has written is read: a diagram is never made from anything else.
+   */
+  private async drawingIn(text: string, isUnderstood: boolean, isTried = true): Promise<Drawing | null> {
+    if (!this.options.desk) return null;
+    const asks = readDiagram(text);
+    const [first] = asks ?? [];
+    if (!asks || !first) return null;
+    const blocks = await this.blocks();
+    const selected = blocks.find((block) => block.id === this.options.selection.get());
+    if (selected?.type === "diagram") {
+      // With nothing chosen on the diagram, "delete this" is about the whole of it.
+      const isWhole = first.do === "delete" && first.target !== "everything" && first.target.ref === "the" && first.target.isIt && first.target.kind === null;
+      const opened = isWhole ? (await this.options.desk()).open(selected.id) : null;
+      return opened && opened.selection.length === 0 && opened.recent.length === 0 ? null : { asks, id: selected.id };
+    }
+    const diagrams = blocks.filter((block) => block.type === "diagram");
+    // A calculation that uses the sizes on a diagram is about that diagram.
+    const read = selected?.links.find((link) => link.relation === "measures")?.blockId;
+    if (diagrams.some((block) => block.id === read) && asks.every((ask) => ask.do === "calculate" || plainness(ask) > 0)) return { asks, id: read! };
+    if (isDrawing(first)) return { asks, id: null };
+    const evidence = Math.max(...asks.map(plainness));
+    if (diagrams.length === 0) {
+      if (isUnderstood || evidence === 0) return null;
+      return isNew(first) ? { asks, id: null } : fail("There is no diagram on this page to do that to. Draw something first.", ["Draw a right-angled triangle", "Draw a circle with radius 3"]);
+    }
+    if (isUnderstood && (evidence === 0 || (evidence === 1 && (await this.context()).scene.entries.length > 0))) return null;
+    if (diagrams.length === 1 && !isUnderstood) return { asks, id: diagrams[0]!.id };
+    if (!isTried) return isUnderstood ? null : { asks, id: diagrams.at(-1)!.id };
+    const able: string[] = [];
+    let issue: unknown = null;
+    for (const { id } of diagrams) {
+      try {
+        await this.drawnFrom({ asks, id });
+        able.push(id);
+      } catch (error) {
+        if (error instanceof Unsure || error instanceof NothingToDo) able.push(id);
+        else if (error instanceof PlanIssue) issue ??= error;
+        else throw error;
+      }
+    }
+    if (able.length === 0 && !isUnderstood) throw issue;
+    if (able.length > 1) fail("There is more than one diagram that could be. Click the one you mean, and then write it again.");
+    return able.length === 1 ? { asks, id: able[0]! } : null;
+  }
+
+  /** What some instructions make of a diagram. Nothing is put on the page. */
+  private async drawnFrom({ asks, id }: Drawing, chosen: { selection: string[]; recent: string[] } | null = null) {
+    const [desk, { carriedOut }] = await Promise.all([this.options.desk!(), import("./plan-diagrams")]);
+    const opened = id === null ? null : (desk.open(id) ?? fail("That diagram is no longer on the page."));
+    const { diagram, ...standing } = opened ?? { diagram: null, selection: [], recent: [], size: NEW_SIZE };
+    return { desk, standing, outcome: await carriedOut(asks, diagram, { ...standing, ...chosen }, this.options.math) };
+  }
+
+  private async takeDrawing({ asks, id }: Drawing, text: string, confidence = 1): Promise<void> {
+    this.dismissNotice();
+    const steps = asks.map((ask): ProgressStep => ({ label: diagramHeadline(ask), status: "doing" }));
+    const now = (status: ProgressStep["status"]) => this.report(steps.map((step) => ({ ...step, status })));
+    now("doing");
+    const { scene } = await this.context();
+    let plan: Plan;
+    const summary = steps.map((step) => step.label).join(", ");
+    try {
+      const { standing: { selection, recent } } = await this.drawnFrom({ asks, id });
+      plan = { summary, options: [{ latex: null, label: summary, note: null, weight: 1, choices: [], step: { kind: "diagram", id, asks, chosen: { selection, recent } } }] };
+    } catch (error) {
+      if (!(error instanceof Unsure)) throw error;
+      const opened = id === null ? null : (await this.options.desk!()).open(id);
+      plan = { summary: error.message, options: waysOf(error, id, opened && { selection: opened.selection, recent: opened.recent }) };
+    }
+    const { waiting, note } = await this.settle(plan, text, confidence, scene);
+    if (note !== null) this.tell("info", note);
+    now(waiting ? "asking" : "done");
+  }
+
   private async plan(meaning: Interpretation, context: PlanContext): Promise<Plan> {
     switch (meaning.intent) {
       case "expression": return planExpression(meaning.readings, context);
@@ -393,7 +504,7 @@ export class WordsSession {
     }
 
     const blockIds = (await this.blocks()).map((b) => b.id);
-    const selected = this.options.selection.get();
+    const selected = step.kind === "diagram" && step.id !== null ? step.id : this.options.selection.get();
     const proposal: Proposal = {
       id: createId("cmd"), pageId: this.place!.pageId, text, summary: plan.summary, options: plan.options,
       chosen: clear ? 0 : null,
@@ -402,7 +513,7 @@ export class WordsSession {
     };
     if (isSure) {
       await this.apply(proposal, best!);
-      return settled(plan.isTold ? best!.note : null);
+      return settled(plan.isTold ? best!.note : this.said.join(" ") || null);
     }
     this.store.setState((s) => ({ proposals: [...s.proposals, proposal] }));
     this.selectedThen = selected;
@@ -452,8 +563,14 @@ export class WordsSession {
           await this.apply(proposal, edited === undefined || edited === draftOf(option) ? option : await this.asEdited(option, edited));
         } catch (error) {
           if (run) this.held.set(id, run);
+          // One answer can lead to another question: which way to turn it, and then about where.
+          if (error instanceof Unsure && option.step.kind === "diagram") {
+            this.patch(id, { summary: error.message, options: waysOf(error, option.step.id, option.step.chosen), chosen: null, reason: "choose" });
+            return false;
+          }
           throw error;
         }
+        if (this.said.length > 0) this.tell("info", this.said.join(" "));
         if (run) {
           run.steps[run.at]!.status = "done";
           run.at += 1;
@@ -518,6 +635,7 @@ export class WordsSession {
     }
     const { api } = this.options;
     const selected = this.options.selection.get();
+    this.said = [];
     const actions = new NotebookActions(api, proposal.pageId, this.putBack);
     const id = await this.make(actions, step, proposal);
     for (const more of option.also ?? []) await this.make(actions, id === null ? more : renamed(more, MADE, id), proposal);
@@ -646,8 +764,40 @@ export class WordsSession {
         actions.name(need(step.id), step.name);
         return step.id;
       }
+      case "diagram": {
+        const { outcome, desk } = await this.drawnFrom(step, step.chosen);
+        this.said = outcome.notes;
+        let id: string;
+        if (step.id === null) {
+          id = await filling(await actions.add({ type: "diagram", content: outcome.diagram, links: [], origin: null }, after));
+          desk.begin(id, outcome);
+        } else {
+          id = step.id;
+          const kept = desk.carry(id, step.asks.map(diagramHeadline).join(", "), outcome);
+          if (kept) this.drawnSteps.add(kept);
+          if (kept) actions.stepped(id, { undo: () => desk.takeBack(kept), redo: () => desk.doAgain(kept) });
+        }
+        await this.measured(actions, id, outcome.measured);
+        return id;
+      }
       case "remove": actions.delete(need(step.id).id); return null;
       case "select": case "play": return step.id;
+    }
+  }
+
+  /** Works out what was asked for in calculations below the diagram, which go on following it as it changes. */
+  private async measured(actions: NotebookActions, diagramId: string, wanted: readonly { id: string; measure: Measure }[]): Promise<void> {
+    if (wanted.length === 0) return;
+    const { calculationWith } = await import("@/lib/diagram/values");
+    const blocks = await this.blocks();
+    const isFollowing = (block: Block | undefined) => block?.type === "calculation" && block.links.some((link) => link.relation === "measures" && link.blockId === diagramId);
+    let at = blocks.findIndex((block) => block.id === diagramId);
+    while (isFollowing(blocks[at + 1])) at += 1;
+    let below = blocks[at]?.id ?? diagramId;
+    for (const { id, measure } of wanted) {
+      const { content, links = [], metadata = {} } = calculationWith(diagramId, id, measure);
+      const isThere = blocks.some((block) => isFollowing(block) && block.type === "calculation" && block.content.latex === content.latex && JSON.stringify(block.metadata.measures) === JSON.stringify(metadata.measures));
+      if (!isThere) below = await actions.add({ type: "calculation", content, links, metadata, origin: null }, below);
     }
   }
 
@@ -660,6 +810,17 @@ export class WordsSession {
     if (kept === 0) this.select(change.selected);
     this.store.setState({ undoable: this.done.at(-1)?.label ?? null, redoable: kept === 0 });
     this.tell("info", kept === 0 ? "Undone." : "That has been edited since, so it was left as it is.");
+  }
+
+  /** Takes back what was done on the chosen diagram by hand, if that came after everything done from here. */
+  private async hasUndrawn(): Promise<boolean> {
+    const selected = this.options.selection.get();
+    if (selected === null || this.options.api.getBlock(selected)?.type !== "diagram") return false;
+    const desk = await this.options.desk?.();
+    const step = desk?.lastStep(selected);
+    if (!desk || !step || this.drawnSteps.has(step)) return false;
+    if (desk.undo(selected)) this.tell("info", "Undone.");
+    return true;
   }
 
   redo(): Promise<void> {
@@ -694,7 +855,7 @@ export class WordsSession {
     switch (meaning.control) {
       case "redo": void this.redo(); return;
       // Something still waiting is taken back before anything on the page.
-      case "undo": return last ? this.reject(last.id) : this.undo();
+      case "undo": return last ? this.reject(last.id) : void ((await this.hasUndrawn()) || this.undo());
       case "reject": return last ? this.reject(last.id) : undefined;
       case "accept-all": void this.acceptAll(); return;
       case "accept":
@@ -710,12 +871,25 @@ export class WordsSession {
   }
 }
 
+/** What to do with each answer to a question about a diagram. */
+const waysOf = ({ ways }: Unsure, id: string | null, chosen: { selection: string[]; recent: string[] } | null): Option[] =>
+  ways.map(({ label, asks }) => ({ latex: null, label, note: null, weight: 1 / ways.length, choices: [], step: { kind: "diagram", id, asks, chosen } }));
+
+/** Whether some words were understood well enough, as something about expressions and graphs, to be done without asking. */
+function isSure({ operations, missed, problem }: ReturnType<typeof understand>): boolean {
+  if (problem || missed.length > 0 || operations.length === 0) return false;
+  return operations.every(({ meaning }) => {
+    if (meaning.confidence < CONFIDENCE.act || !["instruction", "reference", "expression", "correction", "control"].includes(meaning.intent)) return false;
+    return !("action" in meaning) || !["unsupported", "incomplete"].includes(meaning.action.do);
+  });
+}
+
 const isEmpty = (block: Exclude<Block, { type: "unreadable" }>) => (blockDefinitions[block.type].isEmpty as (content: unknown) => boolean)(block.content);
 
 const labelOf = (step: Step): string =>
   step.kind === "figure" && step.figure.kind === "area"
     ? "Area added"
-    : { regraph: "Graph changed", retable: "Table changed", restate: "Rewritten", equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "" }[step.kind];
+    : { regraph: "Graph changed", retable: "Table changed", restate: "Rewritten", equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "", diagram: "id" in step && step.id === null ? "Diagram added" : "Diagram changed" }[step.kind];
 
 const renamed = (step: Step, from: string, to: string): Step => {
   const swap = (id: string) => (id === from ? to : id);
@@ -726,6 +900,7 @@ const renamed = (step: Step, from: string, to: string): Step => {
     case "redraw": return { ...step, id: swap(step.id), drawn: step.drawn.map(again) };
     case "figure": return { ...step, drawn: step.drawn && again(step.drawn) };
     case "text": return step;
+    case "diagram": return { ...step, id: step.id && swap(step.id) };
     default: return { ...step, id: swap(step.id) };
   }
 };

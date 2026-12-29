@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 29 December 2026, after rebuilding how written instructions are understood.
+Last updated 29 December 2026, after adding diagrams.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -11,6 +11,7 @@ to a server.
 | --- | --- |
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave, calculations and 2D graphs still work. Old notebooks open unchanged. |
 | Mathematics in words | Every operation below can be asked for in everyday words, in many different ways. Several things can be asked for at once, and what worked is kept if one can't be done. "It" is whatever is selected, or else what was last worked on. Graphs, tables, figures and answers can be changed afterwards ("hide the grid", "use smaller intervals", "as a fraction"). Anything ambiguous is asked about. While you type, the box shows how it would take the words and offers ways to finish them. |
+| Diagrams | Shapes drawn freehand or with tools, which stay exact and can be moved, measured, transformed, divided and shaded. Relations such as "these sides are equal" go on holding. Bar and area models, number lines, Venn diagrams, two-way tables and probability trees. Measurements can be used in calculations, which follow the drawing. All of it can be asked for in the instruction box too. See `src/lib/diagram/README.md`. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
@@ -31,7 +32,7 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 | Functions | Graphs, roots, intercepts, turning points and their kind, domain, range, asymptotes, symmetry, increasing and decreasing, points of inflection, continuity, where curves meet, comparing, moving, stretching and reflecting |
 | Calculus | Derivatives to the sixth order, implicit first derivatives, gradients at a point, tangents, normals, integrals, limits, areas under and between curves, volumes of revolution, largest and smallest values between two ends, worked derivative steps |
 | Statistics | Mean, median, mode, range, quartiles, variance, standard deviation, correlation, regression line, combinations, permutations, binomial and normal probabilities, expected value and variance of those and of listed values |
-| Geometry | Cubes, cuboids, spheres, cylinders, cones and planes with their volume, surface area and cross-sections. Vectors: scalar and vector products, length, angle, unit vector, distance, midpoint |
+| Geometry | Cubes, cuboids, spheres, cylinders, cones and planes with their volume, surface area and cross-sections. Vectors: scalar and vector products, length, angle, unit vector, distance, midpoint. In a diagram: lengths, angles, areas, perimeters, gradients and equations of lines and circles, centres of a triangle, arcs and sectors, congruence, similarity and symmetry |
 | Further | Matrices to 6 × 6: product, determinant, inverse, transpose, rank, trace, eigenvalues and eigenvectors. Complex numbers: modulus, argument, conjugate, polar form. Sums and series. Parametric curves |
 
 **Supported with limits**
@@ -48,17 +49,23 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 - Range: refused where it can't be established. Monotonicity: refused for periodic functions.
 - Worked steps exist for derivatives only.
 - Inequalities: in one variable, where every place the sign can change is found.
+- Diagrams: exact forms such as 3√2 and 4π are given where they are short, and a decimal marked ≈ elsewhere. Relations are solved
+  numerically, so a set of them that can't all hold is refused and the drawing left as it was.
+- Congruence and similarity are judged from measurements, to about 1 part in 100 000. They are a comparison and not a proof.
 - Tangents and normals are for functions, not for curves given by an equation such as a circle.
 - The area between two curves runs between their outermost meeting points. Where they meet again and again, or never, it needs limits.
 
 **Not supported.** These are recognised when asked for, and MathLab says so and offers the nearest thing it can do: differential equations,
 hypothesis tests, conditional probability, distributions other than binomial and normal, statistical charts, Taylor and Maclaurin series, the working of
-numerical methods, solving triangles (sine and cosine rule), arcs and sectors, polar curves, multiple integrals and vector calculus, Laplace and
-Fourier transforms, inverse functions in one step, constructions, proofs, and explaining why something is so. Integration by substitution and
+numerical methods, solving triangles (sine and cosine rule) as worked steps, polar curves, multiple integrals and vector calculus, Laplace and
+Fourier transforms, inverse functions in one step, proofs, and explaining why something is so. Integration by substitution and
 by parts give the answer, without the working.
 
 ## Known issues
 
+- A diagram never reads the page or a question, by design. It changes only through its tools or a written instruction about it.
+- In a diagram, only curves of the form y = f(x) or x = f(y) can have points put on them. Other equations belong in a graph.
+- Diagrams were measured with up to 192 shapes, about 1000 objects with their points. That stayed at 60 frames a second. Larger ones weren't tried.
 - Words are understood in English only. There is no AI service: the vocabulary is written out, so there will always be wording it doesn't
   know. It then says so and offers something to try. A misspelling or a single unknown word is allowed for, but where that leaves doubt the
   request is shown first and only carried out once accepted.
@@ -78,8 +85,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 1804 pass |
-| Browser, production build | All 60 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 2481 pass |
+| Browser, production build | All 71 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.

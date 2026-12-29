@@ -3,12 +3,12 @@ import type { Scene, SceneItem } from "@/lib/visualisation/scene";
 
 const round = (n: number) => Math.round(n * 100) / 100;
 
-function Item({ item }: { item: SceneItem }) {
+export function Item({ item }: { item: SceneItem }) {
   switch (item.kind) {
     case "path": {
       const d = item.lines.map((line) => `M${line.map(([x, y]) => `${round(x)} ${round(y)}`).join("L")}${item.closed ? "Z" : ""}`).join("");
       return (
-        <path d={d} fill={item.fill ?? "none"} fillOpacity={item.fillOpacity} stroke={item.stroke} strokeWidth={item.strokeWidth} strokeDasharray={item.dash?.join(" ")} strokeLinejoin="round" />
+        <path d={d} fill={item.fill ?? "none"} fillOpacity={item.fillOpacity} stroke={item.stroke} strokeWidth={item.strokeWidth} strokeDasharray={item.dash?.join(" ")} strokeLinejoin="round" strokeLinecap={item.hasRoundEnds ? "round" : undefined} />
       );
     }
     case "rect":

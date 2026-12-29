@@ -21,7 +21,7 @@ export async function start(page: Page, title?: string): Promise<void> {
   await newNotebook(page, title);
 }
 
-export type Kind = "Text" | "Heading" | "Equation" | "Calculation" | "Graph" | "Note";
+export type Kind = "Text" | "Heading" | "Equation" | "Calculation" | "Graph" | "Diagram" | "Note";
 
 /** Adds a block at the end and waits until it can be typed into. */
 export async function add(page: Page, kind: Kind, text?: string): Promise<Locator> {

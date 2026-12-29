@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartSpline, Equal, Shapes, Heading, Pilcrow, Radical, StickyNote, Table, type LucideIcon } from "lucide-react";
+import { ChartSpline, DraftingCompass, Equal, Shapes, Heading, Pilcrow, Radical, StickyNote, Table, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Block, BlockType } from "@/lib/notebook/model";
 import { CalculationBlock } from "./calculation-block";
@@ -45,6 +45,7 @@ function fetched<T extends BlockType>(fetchView: () => Promise<BlockView<T>>, he
 
 const GraphBlock = fetched<"graph">(() => import("./graph-block").then((m) => m.GraphBlock), "h-[380px]");
 const VisualisationBlock = fetched<"visualisation">(() => import("./visualisation-block").then((m) => m.VisualisationBlock), "h-[460px]");
+const DiagramBlock = fetched<"diagram">(() => import("./diagram-block").then((m) => m.DiagramBlock), "h-[604px]");
 
 /** How each block type appears. Data and behaviour live in `block-definitions`. */
 export const blockViews: { [T in BlockType]: { icon: LucideIcon; View: BlockView<T> } } = {
@@ -56,6 +57,7 @@ export const blockViews: { [T in BlockType]: { icon: LucideIcon; View: BlockView
   note: { icon: StickyNote, View: NoteBlock },
   table: { icon: Table, View: TableBlock },
   visualisation: { icon: Shapes, View: VisualisationBlock },
+  diagram: { icon: DraftingCompass, View: DiagramBlock },
 };
 
 export function BlockContentView({ block }: { block: Block }) {

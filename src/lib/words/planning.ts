@@ -6,6 +6,7 @@ import type { AngleUnit, Block, BlockContent } from "@/lib/notebook/model";
 import type { Origin } from "@/lib/notebook/origin";
 import type { Calculate } from "@/lib/visualisation/worked";
 import { isFact, pairIn, resolveTarget, type Entry, type Scene } from "./context";
+import type { DiagramAsk } from "./diagram-words";
 import type { GraphEdit } from "./drawings";
 import type { FigureEdit } from "./figure-edits";
 import { CLEAR, type Reading } from "./grammar";
@@ -40,7 +41,9 @@ export type Step =
   | { kind: "change"; id: string; latex: string }
   | { kind: "remove"; id: string }
   | { kind: "name"; id: string; name: string }
-  | { kind: "select"; id: string };
+  | { kind: "select"; id: string }
+  /** Draws on a diagram, or on a new one when `id` is null. `chosen` is what was chosen on it when this was asked. */
+  | { kind: "diagram"; id: string | null; asks: DiagramAsk[]; chosen: { selection: string[]; recent: string[] } | null };
 
 export interface Option {
   /** The mathematics to show for it. */
@@ -72,6 +75,12 @@ export class PlanIssue extends Error {
   constructor(message: string, readonly instead: string[] = []) {
     super(message);
     this.name = "PlanIssue";
+  }
+}
+/** It could mean several things on a diagram. Each is offered, as the instruction with that one named. */
+export class Unsure extends PlanIssue {
+  constructor(message: string, readonly ways: { label: string; asks: DiagramAsk[] }[]) {
+    super(message);
   }
 }
 /** It is already as it was asked to be. Nothing has gone wrong, and what comes next can go on. */

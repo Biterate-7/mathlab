@@ -11,13 +11,14 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Fragment, useId, useRef, type FocusEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useId, useRef, type FocusEvent, type KeyboardEvent, type RefObject } from "react";
+import { useStage } from "@/lib/graph/stage";
 import { useWorkspace, workspace } from "@/lib/store";
 import { focusBlock, setTool, useUi } from "@/lib/store/ui";
 import { BlockFrame } from "@/components/blocks/block-frame";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
 import { InputLine } from "@/components/input/input-line";
-import { ProposalsBelow } from "@/components/input/proposals";
+import { ProposalsBelow, ProposalsOn } from "@/components/input/proposals";
 import { Button } from "@/components/ui/button";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
 import { InsertBar, InsertMenu } from "./insert-menu";
@@ -30,9 +31,32 @@ function onCanvasFocus(event: FocusEvent<HTMLElement>) {
   if (useUi.getState().tool && !target.closest("[data-tool]")) setTool(null);
 }
 
+/** Whether a diagram covers the page. It can still be drawn on in words, so the line for that stays below it. */
+function useIsDrawingLarge(): boolean {
+  const id = useStage((s) => s.id);
+  return useWorkspace((s) => id !== null && s.blocks[id]?.type === "diagram");
+}
+/** Leaves room below an enlarged diagram for the line it is instructed from, which grows with what is in it. */
+function useRoomBelow(line: RefObject<HTMLDivElement | null>, isOver: boolean) {
+  useEffect(() => {
+    const node = line.current;
+    if (!isOver || !node) return;
+    const root = document.documentElement.style;
+    const watcher = new ResizeObserver(() => root.setProperty("--below-stage", `${node.offsetHeight}px`));
+    watcher.observe(node);
+    return () => {
+      watcher.disconnect();
+      root.removeProperty("--below-stage");
+    };
+  }, [line, isOver]);
+}
+
 export function PageView({ notebookId, pageId, ready }: { notebookId: string; pageId: string; ready: boolean }) {
   const blockIds = useWorkspace((s) => s.pages[pageId]?.blockIds ?? NO_BLOCKS);
   const showInputLine = useWorkspace((s) => s.settings.showCommandBar);
+  const isDrawingLarge = useIsDrawingLarge();
+  const line = useRef<HTMLDivElement>(null);
+  useRoomBelow(line, isDrawingLarge && showInputLine);
 
   return (
     <>
@@ -41,8 +65,8 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
           <PageHeader notebookId={notebookId} pageId={pageId} firstBlockId={blockIds[0]} />
           {ready && (
             <div className="mt-6">
-              <ProposalsBelow pageId={pageId} blockId={null} />
-              <BlockList pageId={pageId} blockIds={blockIds} />
+              {!isDrawingLarge && <ProposalsBelow pageId={pageId} blockId={null} />}
+              <BlockList pageId={pageId} blockIds={blockIds} hasProposals={!isDrawingLarge} />
               {blockIds.length === 0 ? (
                 <div className="mt-10">
                   <h2 className="font-serif text-xl font-semibold">This page is empty.</h2>
@@ -61,16 +85,19 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
         <InsertMenu />
       </div>
       {showInputLine && (
-        <div className="mx-auto w-full max-w-[920px] shrink-0 px-5 pt-3 pb-4 md:px-16">
-          <ErrorBoundary
-            fallback={(retry) => (
-              <p className="flex items-center gap-3 text-muted">
-                This line stopped working. Your page is safe. <Button onClick={retry}>Try again</Button>
-              </p>
-            )}
-          >
-            <InputLine key={notebookId} notebookId={notebookId} pageId={pageId} ready={ready} />
-          </ErrorBoundary>
+        <div ref={line} data-over-stage={isDrawingLarge || undefined} className={isDrawingLarge ? "fixed inset-x-0 bottom-0 z-40 border-t border-line bg-canvas" : "shrink-0"}>
+          <div className="mx-auto w-full max-w-[920px] px-5 pt-3 pb-4 md:px-16">
+            {isDrawingLarge && <div className="max-h-[30vh] overflow-y-auto"><ProposalsOn pageId={pageId} /></div>}
+            <ErrorBoundary
+              fallback={(retry) => (
+                <p className="flex items-center gap-3 text-muted">
+                  This line stopped working. Your page is safe. <Button onClick={retry}>Try again</Button>
+                </p>
+              )}
+            >
+              <InputLine key={notebookId} notebookId={notebookId} pageId={pageId} ready={ready} />
+            </ErrorBoundary>
+          </div>
         </div>
       )}
     </>
@@ -141,7 +168,7 @@ function PageHeader({
   );
 }
 
-function BlockList({ pageId, blockIds }: { pageId: string; blockIds: string[] }) {
+function BlockList({ pageId, blockIds, hasProposals }: { pageId: string; blockIds: string[]; hasProposals: boolean }) {
   const id = useId();
   const sensors = useSensors(
     // A short press opens the block's menu; a drag has to travel first.
@@ -181,7 +208,7 @@ function BlockList({ pageId, blockIds }: { pageId: string; blockIds: string[] })
         {blockIds.map((blockId, index) => (
           <Fragment key={blockId}>
             <BlockFrame id={blockId} pageId={pageId} index={index} isLast={index === blockIds.length - 1} />
-            <ProposalsBelow pageId={pageId} blockId={blockId} />
+            {hasProposals && <ProposalsBelow pageId={pageId} blockId={blockId} />}
           </Fragment>
         ))}
       </SortableContext>

@@ -6,6 +6,12 @@ import { originMetadata, type Origin } from "@/lib/notebook/origin";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
 import { PlanIssue } from "./planning";
 
+/** A change that keeps its own history, as those on a diagram do. Each says whether it could be done. */
+export interface Stepped {
+  undo(): boolean;
+  redo(): boolean;
+}
+
 type Readable = Exclude<Block, { type: "unreadable" }>;
 type Deleted = NonNullable<ReturnType<WorkspaceApi["deleteBlock"]>>;
 
@@ -14,7 +20,8 @@ interface Times { was: number; at: number }
 
 type Change =
   /** `removed` is what brings it back, once it has been undone. */
-  | { kind: "added"; blockId: string; at: number; removed: Deleted | null }
+  | { kind: "added"; blockId: string; at: number; removed: Deleted | null; /** What it held, for a diagram, whose view may be moved without changing it. */ drawn: string | null }
+  | { kind: "stepped"; blockId: string; step: Stepped }
   | { kind: "updated"; blockId: string; before: Readable["content"]; after: Readable["content"]; type: Readable["type"]; /** Where it came from, when that changed as well. */ origin: { before: unknown; after: unknown } | null } & Times
   | { kind: "named"; blockId: string; before: string | null; after: string | null } & Times
   | { kind: "deleted"; undo: Deleted }
@@ -29,7 +36,10 @@ interface Addition<T extends BlockType = BlockType> {
   links: BlockLink[];
   /** Null for something the person wrote themselves. */
   origin: Omit<Origin, "fingerprint"> | null;
+  metadata?: Block["metadata"];
 }
+/** What a diagram holds, whatever part of it is in view. Null for any other block. */
+const drawnIn = (block: Block | null): string | null => (block?.type === "diagram" ? JSON.stringify([block.content.objects, block.content.constraints, block.content.settings]) : null);
 
 /**
  * The changes one entry makes to one page. Each is made through the
@@ -65,13 +75,18 @@ export class NotebookActions {
 
   /** `after` is the block it goes below. Null for the end of the page. */
   async add<T extends BlockType>(addition: Addition<T>, after: string | null): Promise<string> {
-    const { type, content, links, origin } = addition;
-    const spec = { type, content, links: uniqueLinks(links), metadata: origin ? originMetadata(type, content, origin) : {} } as unknown as NewBlock;
+    const { type, content, links, origin, metadata = {} } = addition;
+    const spec = { type, content, links: uniqueLinks(links), metadata: { ...metadata, ...(origin ? originMetadata(type, content, origin) : {}) } } as unknown as NewBlock;
     if (after !== null && !(await this.idsOnPage()).includes(after)) throw new PlanIssue("The block this follows is no longer on the page.");
     const id = await this.api.addBlock(this.pageId, spec, after ? { afterBlockId: after } : undefined);
     if (!this.api.getBlock(id)) throw new PlanIssue("This could not be added to the page.");
-    this.changes.push({ kind: "added", blockId: id, at: this.timeOf(id), removed: null });
+    this.changes.push({ kind: "added", blockId: id, at: this.timeOf(id), removed: null, drawn: drawnIn(this.api.getBlock(id)) });
     return id;
+  }
+
+  /** Remembers a change that was made some other way, and can be taken back that way. */
+  stepped(blockId: string, step: Stepped): void {
+    this.changes.push({ kind: "stepped", blockId, step });
   }
 
   /** `origin` is given when MathLab worked the new content out, so that it still counts as its work. */
@@ -112,7 +127,9 @@ export class NotebookActions {
         continue;
       } else if (change.kind === "moved") {
         this.api.moveBlock(change.blockId, change.from);
-      } else if (this.timeOf(change.blockId) !== change.at) {
+      } else if (change.kind === "stepped") {
+        if (!change.step.undo()) kept += 1;
+      } else if (this.timeOf(change.blockId) !== change.at && !(change.kind === "added" && change.drawn !== null && change.drawn === drawnIn(this.api.getBlock(change.blockId)))) {
         kept += 1;
       } else if (change.kind === "added") {
         change.removed = this.api.deleteBlock(change.blockId);
@@ -135,6 +152,8 @@ export class NotebookActions {
         kept += 1;
       } else if (change.kind === "moved") {
         this.api.moveBlock(change.blockId, 0);
+      } else if (change.kind === "stepped") {
+        if (!change.step.redo()) kept += 1;
       } else if (this.timeOf(change.blockId) !== change.was) {
         kept += 1;
       } else {

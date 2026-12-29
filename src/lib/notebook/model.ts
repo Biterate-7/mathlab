@@ -1,8 +1,11 @@
 import { z } from "zod";
+import { diagramSchema } from "@/lib/diagram/model";
 import { exportSettingsSchema } from "@/lib/document/options";
+import { graphColorSchema } from "./colors";
 import { visualisationSchema } from "./figures";
 import { DEFAULT_VIEWPORT, viewportSchema } from "./viewport";
 
+export { graphColorSchema, type GraphColor } from "./colors";
 export { DEFAULT_VIEWPORT, viewportSchema, type Viewport } from "./viewport";
 
 /**
@@ -16,8 +19,9 @@ export { DEFAULT_VIEWPORT, viewportSchema, type Viewport } from "./viewport";
 /**
  * Version stamped on every stored record. Bump alongside a migration.
  * 2 added visualisation blocks and the "visualises" link.
+ * 3 added diagrams, and the "measures" link from a calculation to one.
  */
-export const RECORD_VERSION = 2;
+export const RECORD_VERSION = 3;
 
 const id = z.string().min(1);
 const timestamp = z.number().finite().nonnegative();
@@ -44,9 +48,6 @@ export const noteKindSchema = z.enum([
   "remark",
 ]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
-
-export const graphColorSchema = z.enum(["blue", "red", "green", "violet", "ochre", "graphite"]);
-export type GraphColor = z.infer<typeof graphColorSchema>;
 
 export const graphExpressionSchema = z.object({
   id,
@@ -98,6 +99,7 @@ export const blockContentSchemas = {
   /** Values worked out by MathLab. Headings and cells are LaTeX. */
   table: z.object({ columns: z.array(z.string()).min(1), rows: z.array(z.array(z.string())) }),
   visualisation: visualisationSchema,
+  diagram: diagramSchema,
 } as const;
 
 export type BlockType = keyof typeof blockContentSchemas;
@@ -116,7 +118,7 @@ export const isBlockType = (value: unknown): value is BlockType =>
  * from an equation. Targets may have been deleted; readers must tolerate that.
  */
 export const blockLinkSchema = z.object({
-  relation: z.enum(["graphs", "derived-from", "explains", "visualises"]),
+  relation: z.enum(["graphs", "derived-from", "explains", "visualises", "measures"]),
   blockId: id,
 });
 export type BlockLink = z.infer<typeof blockLinkSchema>;

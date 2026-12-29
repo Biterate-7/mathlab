@@ -222,7 +222,7 @@ export class Setter {
     const ops = items.flatMap((item): Op[] => {
       switch (item.kind) {
         case "path":
-          return [{ op: "path", lines: item.lines.map((l) => l.map(([a, b]): [number, number] => [px(a), py(b)])), closed: item.closed, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale) }];
+          return [{ op: "path", lines: item.lines.map((l) => l.map(([a, b]): [number, number] => [px(a), py(b)])), closed: item.closed, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale), hasRoundEnds: item.hasRoundEnds }];
         case "rect":
           return [{ op: "rect", x: px(item.x), y: py(item.y), width: item.width * scale, height: item.height * scale, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale) }];
         case "circle":

@@ -23,6 +23,12 @@ export function ProposalsBelow({ pageId, blockId }: { pageId: string; blockId: s
   return here.map((proposal) => <Waiting key={proposal.id} proposal={proposal} />);
 }
 
+/** Everything that is waiting on a page, for while the page itself is covered. */
+export function ProposalsOn({ pageId }: { pageId: string }) {
+  const all = useWords((s) => s.proposals);
+  return all.filter((p) => p.pageId === pageId).map((proposal) => <Waiting key={proposal.id} proposal={proposal} />);
+}
+
 const ACTION = "inline-flex h-7 items-center gap-1.5 rounded px-2 text-[13px] hover:bg-panel-strong";
 const QUIET = `${ACTION} text-muted hover:text-ink`;
 
@@ -42,7 +48,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
   }, []);
 
   const accept = () => void words.accept(id, draft ?? undefined);
-  const heading = reason === "choose" ? "Which did you mean?" : reason === "remove" ? "Remove this?" : reason === "check" ? `${summary}? Check that this is right.` : summary;
+  const heading = reason === "choose" ? (options[0]?.step.kind === "diagram" ? summary : "Which did you mean?") : reason === "remove" ? "Remove this?" : reason === "check" ? `${summary}? Check that this is right.` : summary;
 
   return (
     <section ref={card} aria-label="Waiting to be added" data-testid="proposal" className="my-1.5 rounded border border-dashed border-line-strong bg-panel/60 px-4 py-2.5">
@@ -52,7 +58,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
       </p>
 
       {chosen === null ? (
-        <div role="group" aria-label="Which did you mean?" className="mt-2 flex flex-wrap gap-2">
+        <div role="group" aria-label={heading} className="mt-2 flex flex-wrap gap-2">
           {options.map((o, i) => (
             <button
               key={i}
@@ -121,7 +127,7 @@ function Shown({ option, className, isLarge = false }: { option: Option; classNa
     <>
       {isLarge && option.step.kind === "equation" && option.step.before && <RichTextView doc={markdownToRichText(option.step.before)} />}
       {option.latex && <MathStatic latex={option.latex} display={isLarge} className={className} />}
-      {option.label && <span className="ml-2 text-[12px] text-muted"><InlineText text={option.label} /></span>}
+      {option.label && <span className={option.latex ? "ml-2 text-[12px] text-muted" : ""}><InlineText text={option.label} /></span>}
     </>
   );
 }

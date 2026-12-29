@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import type { Diagram } from "@/lib/diagram/model";
+import { diagramScene } from "@/lib/diagram/scene";
+import { answerTo, filledIn, measuredBy } from "@/lib/diagram/values";
 import { createId } from "@/lib/id";
 import { mathClient } from "@/lib/math/client";
 import { figureLabel } from "@/lib/notebook/figure-definitions";
@@ -47,6 +50,8 @@ export function StaticBlock({ block }: { block: Block }) {
       return <Graph block={block} />;
     case "visualisation":
       return <Visualisation block={block} />;
+    case "diagram":
+      return <DiagramFigure block={block} />;
     case "unreadable":
       return <UnreadableBlock block={block} />;
   }
@@ -76,15 +81,30 @@ function useWorked<T>(work: () => Promise<T>): T | "failed" | null {
   return worked;
 }
 
+/** The diagrams of the version being shown, for the calculations that read them. */
+export const Diagrams = createContext<ReadonlyMap<string, Diagram>>(new Map());
+
 function Calculation({ block }: { block: BlockOf<"calculation"> }) {
   const [owner] = useState(() => createId("job"));
-  const { result, pending } = useMath(owner, "evaluate", block.content);
+  const diagrams = useContext(Diagrams);
+  const measured = measuredBy(block);
+  const diagram = measured && diagrams.get(measured.blockId);
+  const filled = diagram ? filledIn(block.content.latex, diagram, measured.names) : null;
+  const { result, pending } = useMath(owner, "evaluate", { ...block.content, latex: filled?.latex ?? block.content.latex });
   if (!block.content.latex.trim()) return <Empty />;
+  if (measured && !diagram) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[21px]">
+        <MathStatic latex={block.content.latex} display />
+        <p className="text-base text-muted">Worked out from a diagram.</p>
+      </div>
+    );
+  }
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[21px]">
       <MathStatic latex={block.content.latex} display />
       <div className="text-base">
-        <Result result={result} pending={pending} />
+        <Result result={answerTo(result, filled?.isRounded ?? false)} pending={pending} />
       </div>
     </div>
   );
@@ -109,6 +129,15 @@ function Graph({ block }: { block: BlockOf<"graph"> }) {
           </span>
         ))}
       </figcaption>
+    </figure>
+  );
+}
+
+function DiagramFigure({ block: { content } }: { block: BlockOf<"diagram"> }) {
+  return (
+    <figure>
+      {content.title && <figcaption className="mb-1.5 font-medium">{content.title}</figcaption>}
+      <SceneSvg scene={diagramScene(content, WIDTH, content.height)} className="rounded border border-line" />
     </figure>
   );
 }

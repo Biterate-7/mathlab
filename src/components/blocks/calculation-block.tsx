@@ -1,5 +1,6 @@
 "use client";
 
+import { lazy, Suspense } from "react";
 import { focusNeighbour, insertAfter, removeBlock } from "@/lib/block-actions";
 import type { AngleUnit } from "@/lib/notebook/model";
 import type { CalculationResult } from "@/lib/math/types";
@@ -10,11 +11,14 @@ import { MathStatic } from "@/components/math/math-static";
 import { useMath } from "@/components/math/use-math";
 import type { BlockViewProps } from "./types";
 
+/** Fetched only for the calculations that read a diagram. */
+const MeasuredResult = lazy(() => import("./measured-result"));
+
 const USES_ANGLES = /\\(arc)?(sin|cos|tan|sec|csc|cot)(?![a-z])/;
 
 export function CalculationBlock({ block }: BlockViewProps<"calculation">) {
   const { latex, angleUnit } = block.content;
-  const { result, pending } = useMath(block.id, "evaluate", { latex, angleUnit });
+  const isMeasured = block.links.some(({ relation }) => relation === "measures");
 
   return (
     <div className="my-1 rounded-md border border-line focus-within:border-line-strong">
@@ -45,13 +49,24 @@ export function CalculationBlock({ block }: BlockViewProps<"calculation">) {
       <div
         role="status"
         aria-label="Result"
-        data-pending={pending}
         className="min-h-11 rounded-b-[5px] border-t border-line bg-panel px-4 py-2"
       >
-        <Result result={result} pending={pending} />
+        {isMeasured ? (
+          <Suspense fallback={<Result result={null} pending />}>
+            <MeasuredResult block={block} />
+          </Suspense>
+        ) : (
+          <PlainResult block={block} />
+        )}
       </div>
     </div>
   );
+}
+
+function PlainResult({ block }: BlockViewProps<"calculation">) {
+  const { latex, angleUnit } = block.content;
+  const { result, pending } = useMath(block.id, "evaluate", { latex, angleUnit });
+  return <Result result={result} pending={pending} />;
 }
 
 export function Result({ result, pending }: { result: CalculationResult | null; pending: boolean }) {
