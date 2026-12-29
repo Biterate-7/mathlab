@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 28 December 2026, after the removal of hand tracking, the camera and the AI service.
+Last updated 29 December 2026, after teaching the written words more: figures, tables, steps, comparisons and looser phrasing.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -10,7 +10,7 @@ to a server.
 | Area | State |
 | --- | --- |
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave, calculations and 2D graphs still work. Old notebooks open unchanged. |
-| Mathematics in words | Expressions, instructions, references ("this", "equation one"), corrections and derivations, read and worked out in the browser. Anything ambiguous is asked about. A graph or the area under a curve can be asked for. Other figures are made and changed by hand. |
+| Mathematics in words | Expressions, instructions, references ("this", "equation one"), corrections and derivations, read and worked out in the browser. Anything ambiguous is asked about. Tables, worked steps, comparisons, matrices, tangents, areas between curves, graphs and every kind of figure can be asked for, and figures changed ("make it 100 rectangles"). Everyday wording is accepted for most of it. A phrase that isn't understood is answered with close ones to press, where there are any. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
@@ -23,10 +23,10 @@ to a server.
 
 The engine does all of it, in the browser. Each answer says whether it was *verified* by an independent check or only *computed*.
 
-**Supported:** simplify, expand, factorise, substitute, evaluate, solve, rearrange, derivatives to the sixth order, implicit first
-derivatives, derivative at a point, worked derivative steps, integrals, limits, domain, intercepts, stationary points and their kind,
+**Supported:** simplify, expand, factorise, complete the square, substitute, evaluate, solve, rearrange, derivatives to the sixth order, implicit first
+derivatives, derivative at a point, tangents and normals, worked derivative steps, integrals, limits, domain, intercepts, stationary points and their kind,
 monotonicity, asymptotes, symmetry, comparing functions and naming transformations, tables, matrices to 6 × 6, sums and series,
-areas, volumes of revolution, measurements of standard solids.
+areas under and between curves, volumes of revolution, measurements of standard solids.
 
 **Supported with limits**
 
@@ -41,15 +41,16 @@ areas, volumes of revolution, measurements of standard solids.
 - Systems: linear ones with one solution or none, and a few others. Not infinitely many solutions.
 - Range: refused where it can't be established. Monotonicity: refused for periodic functions.
 - Worked steps exist for derivatives only.
-- Worked steps, comparing functions, tables of values, and matrix operations such as the inverse are in the engine, but nothing in
-  the interface asks for them. Tables already in a notebook still show.
+- Tangents and normals are for functions, not for curves given by an equation such as a circle.
+- The area between two curves runs between their outermost meeting points. Where they meet again and again, or never, it needs limits.
 
 **Not supported:** inequalities, differential equations, multiple integrals, statistics.
 
 ## Known issues
 
 - Words are understood in English only, from a written grammar. A phrase it doesn't know is refused, not guessed, and offered back for
-  editing. Questions and requests for an explanation are refused too.
+  editing, with others to try. Open questions, such as why something is so, are refused too. A misspelt instruction is put right, but
+  only carried out once it has been accepted.
 - Reloading the page discards entries still waiting to be accepted. Equation names are shown, but can only be given in words.
 - Not tried in any browser but Chromium. 3D is tested with software rendering, and was measured with a graphics card too.
 - Mathematics in a PDF is drawn as outlines. It prints sharply but can't be selected, searched or read by a screen reader.
@@ -64,11 +65,11 @@ areas, volumes of revolution, measurements of standard solids.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | 945 pass |
-| Browser, production build | 53 of 54 pass. The other passes about 7 times in 10, see below |
+| Unit and integration | 1078 pass |
+| Browser, production build | All 57 pass. One of them can fail on a busy computer, see below |
 
-The test that turns a drawn profile into a solid fails when several pages start the maths engine at once: its first answer then takes
-longer than the engine's own limit, and the figure says "This takes too long to work out". The version before the removals failed as often.
+The test that turns a drawn profile into a solid can fail when several pages start the maths engine at once: its first answer then takes
+longer than the engine's own limit, and the figure says "This takes too long to work out". It failed 3 times in 10 when this was measured.
 
 Before Phase 3 changed anything, 31 of the 39 browser tests passed on this computer. The rest timed out while the maths engine
 loaded. The engine now starts loading when the app opens, and the tests wait up to 15 seconds instead of 5.

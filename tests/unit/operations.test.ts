@@ -66,6 +66,49 @@ describe("algebra", () => {
   });
 });
 
+describe("completing the square", () => {
+  const complete = (expression: string): Operation => ({ op: "transform", expression, into: "completed-square" });
+  it.each([
+    ["x^2+6x+5", L`\left(x+3\right)^2-4`],
+    ["x^2-4x+4", L`\left(x-2\right)^2`],
+    ["x^2+9", "x^2+9"],
+    ["2x^2+8x+1", L`2\left(x+2\right)^2-7`],
+    ["-x^2+2x", L`-\left(x-1\right)^2+1`],
+    ["x^2+x", L`\left(x+\frac{1}{2}\right)^2-\frac{1}{4}`],
+    ["t^2+2t", L`\left(t+1\right)^2-1`],
+    ["f(x)=x^2+2x", L`f(x)=\left(x+1\right)^2-1`],
+    ["x^2+6x=7", L`\left(x+3\right)^2-16=0`],
+  ])("%s", (expression, expected) => {
+    const v = value(complete(expression));
+    expect([v.latex, v.check.status]).toEqual([expected, "verified"]);
+  });
+  it.each(["x^3+1", "2x+1", L`\sin x`, "5"])("refuses %s", (expression) => {
+    expect(problem(complete(expression))).toMatch(/quadratic/);
+  });
+});
+
+describe("tangents and normals", () => {
+  const line = (expression: string, at: string, isNormal = false): Operation => ({ op: "tangent", expression, variable: null, at, isNormal });
+  it.each([
+    ["x^2", "2", "y=4x-4", L`y=-\frac{1}{4}x+\frac{9}{2}`],
+    ["y=x^3", "0", "y=0", "x=0"],
+    [L`\sin x`, "0", "y=x", "y=-x"],
+    ["e^x", "0", "y=x+1", "y=-x+1"],
+    [L`\frac{1}{x}`, "1", "y=-x+2", "y=x"],
+  ])("%s at %s", (expression, at, tangent, normal) => {
+    for (const [isNormal, expected] of [[false, tangent], [true, normal]] as const) {
+      const v = value(line(expression, at, isNormal));
+      expect([v.latex, v.check.status]).toEqual([expected, "verified"]);
+    }
+  });
+  it("refuses a corner, a gap and anything but a function", () => {
+    expect(problem(line(L`\left|x\right|`, "0"))).toMatch(/slope|derivative/);
+    expect(problem(line(L`\frac{1}{x}`, "0"))).toMatch(/defined|derivative/);
+    expect(problem(line("x^2+y^2=1", "0"))).toMatch(/for a function/);
+    expect(problem(line("x^2", "a"))).toMatch(/has to be a number/);
+  });
+});
+
 describe("solving", () => {
   it.each([
     ["x^2-5x+6=0", L`x=2,\quad x=3`],

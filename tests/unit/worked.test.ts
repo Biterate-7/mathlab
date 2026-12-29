@@ -3,7 +3,7 @@ import { fitGraph } from "@/lib/graph/fit";
 import { figureDefinitions } from "@/lib/notebook/figure-definitions";
 import type { FigureKind, FigureOf } from "@/lib/notebook/figures";
 import { workOut } from "@/lib/visualisation/worked";
-import { areaOf, graphOf } from "@/lib/words/drawings";
+import { graphOf } from "@/lib/words/drawings";
 import { math } from "./words-kit";
 
 const worked = <K extends FigureKind>(kind: K, patch: Partial<FigureOf<K>>) => workOut({ ...figureDefinitions[kind].create(), ...patch } as FigureOf<K>, math);
@@ -42,11 +42,8 @@ describe("what figures say about themselves", () => {
 });
 
 describe("pictures asked for in words", () => {
-  it("takes the function out of an integral", async () => {
-    expect(await areaOf("\\int_{0}^{1}x^3\\,dx", "0", "2", math)).toMatchObject({ expression: "x^3", from: "0", to: "2" });
-  });
   it("refuses what can’t be graphed, showing it as mathematics", async () => {
-    await expect(graphOf("\\int_0^x", math)).rejects.toThrow(/^\$\\int_0\^x\$ can’t be graphed: /);
+    await expect(graphOf(["\\int_0^x"], null, math)).rejects.toThrow(/^\$\\int_0\^x\$ can’t be graphed: /);
   });
   it("chooses a view that can be used even with nothing to go on", () => {
     const { viewport } = fitGraph([], null);

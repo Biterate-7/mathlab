@@ -1,130 +1,23 @@
 import { argsOf, headOf, RELATIONS } from "@/lib/math/mathjson";
-import type { Operation, OperationValue } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
-import { UnwritableError, writeLatex } from "@/lib/math/write-latex";
-import type { AngleUnit } from "@/lib/notebook/model";
+import { formulaOf } from "@/lib/notebook/figure-definitions";
 import type { Origin } from "@/lib/notebook/origin";
 import type { Calculate } from "@/lib/visualisation/worked";
-import { resolveTarget, type Entry, type Scene } from "./context";
+import type { Scene } from "./context";
 import { applyEdit, flatten, type Edit } from "./edits";
-import { CLEAR, variablesIn, type Reading } from "./grammar";
+import { variablesIn, type Reading } from "./grammar";
 import type { Action, SideOperation, Target } from "./interpret";
+import { planFigure, planFigureChange } from "./plan-figures";
+import { planBetween, planComparison, planGraph, planMatrix, planSteps, planTable, planTangent } from "./plan-results";
+import {
+  answered, attempt, byEngine, compact, fail, fromOf, hasRelation, operate, rawOf, requireReadable, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
+} from "./planning";
 
 /**
  * Works out what an instruction would put on the page, without putting it
  * there. The mathematics is done by MathLab's own engine. Where the words
  * could mean several things, each becomes an option with its own result.
  */
-
-export type Step =
-  | { kind: "equation"; latex: string; origin: Omit<Origin, "fingerprint"> | null; from: string[] }
-  | { kind: "text"; markdown: string }
-  | { kind: "graph"; expression: string; from: string[] }
-  | { kind: "area"; expression: string; lower: string; upper: string; from: string[] }
-  | { kind: "change"; id: string; latex: string }
-  | { kind: "remove"; id: string }
-  | { kind: "name"; id: string; name: string }
-  | { kind: "select"; id: string };
-
-export interface Option {
-  /** The mathematics to show for it. */
-  latex: string | null;
-  /** Tells it apart from the others, when the mathematics alone doesn't. */
-  label: string | null;
-  /** Something to know before relying on it. May contain maths between dollar signs. */
-  note: string | null;
-  /** How likely it is what was meant, from 0 to 1. */
-  weight: number;
-  choices: Reading["choices"];
-  step: Step;
-}
-
-/** What would happen, in a few words, with the likeliest option first. */
-export interface Plan {
-  summary: string;
-  options: Option[];
-}
-
-/** Why something can't be done, worded for the person. */
-export class PlanIssue extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "PlanIssue";
-  }
-}
-const fail = (message: string): never => {
-  throw new PlanIssue(message);
-};
-
-export interface PlanContext {
-  math: Calculate;
-  scene: Scene;
-  angleUnit: AngleUnit;
-  /** The block the person has selected, whatever is in it. */
-  selected: { id: string; preview: string } | null;
-  /** The letter work is in, once "use the same variable" has been asked for. */
-  variable: string | null;
-}
-
-export const isClear = (options: Option[]): boolean => options.length === 1 || (options[0]?.weight ?? 0) >= CLEAR;
-const MOST_OPTIONS = 4;
-
-function ranked(options: Option[]): Option[] {
-  const seen = new Map<string, Option>();
-  for (const option of options) {
-    const key = `${option.step.kind}:${"id" in option.step ? option.step.id : ""}:${option.latex}`;
-    const same = seen.get(key);
-    if (same) same.weight += option.weight;
-    else seen.set(key, { ...option });
-  }
-  return [...seen.values()].sort((a, b) => b.weight - a.weight).slice(0, MOST_OPTIONS);
-}
-
-/** Tries each way of taking the words. Those that come to nothing drop out, unless all do. */
-async function attempt<T>(ways: T[], run: (way: T) => Promise<Option[]>): Promise<Option[]> {
-  const options: Option[] = [];
-  let issue: PlanIssue | null = null;
-  for (const way of ways) {
-    try {
-      options.push(...(await run(way)));
-    } catch (error) {
-      if (!(error instanceof PlanIssue)) throw error;
-      issue ??= error;
-    }
-  }
-  if (options.length === 0) throw issue ?? new PlanIssue("MathLab couldn’t work this out.");
-  return ranked(options);
-}
-
-const write = (json: MathJson): string => {
-  try {
-    return writeLatex(json);
-  } catch (error) {
-    if (error instanceof UnwritableError) return fail("MathLab can’t write that down yet.");
-    throw error;
-  }
-};
-
-async function rawOf(latex: string, math: Calculate): Promise<MathJson> {
-  const parsed = await math("read", { latex });
-  return parsed.status === "parsed" ? parsed.json : fail(parsed.status === "issue" ? parsed.issue.message : "The expression is empty.");
-}
-/** Anything put on the page has to be readable by the engine, or at least well formed. */
-async function requireReadable(latex: string, math: Calculate): Promise<void> {
-  const parsed = await math("read", { latex });
-  if (parsed.status === "issue" && !["unsupported", "too-long", "unavailable"].includes(parsed.issue.code)) fail(parsed.issue.message);
-}
-
-async function operate(operation: Operation, math: Calculate): Promise<OperationValue> {
-  const result = await math("operate", operation);
-  return result.status === "done" ? result.value : fail(result.issue.message);
-}
-
-const byEngine = ({ check, operand }: OperationValue, operation: string) => ({ author: "engine", operation, check, operand }) as const;
-const answered = (value: OperationValue, operation: string, from: string[], weight: number, choices: Reading["choices"] = []): Option => ({
-  latex: value.latex, label: null, note: value.notes[0] ?? null, weight, choices,
-  step: { kind: "equation", latex: value.latex, origin: byEngine(value, operation), from },
-});
 
 // -------------------------------------------------------------- expressions
 
@@ -153,28 +46,9 @@ export async function planExpression(readings: Reading[], { math, scene }: PlanC
 
 // ------------------------------------------------------------- instructions
 
-/** An expression to act on, from the page or from the words themselves. */
-interface Subject {
-  latex: string;
-  entry: Entry | null;
-  weight: number;
-  choices: Reading["choices"];
-}
-
-function subjectsOf(target: Target, scene: Scene): Subject[] {
-  if (target.ref === "math") return target.readings.map((r) => ({ latex: r.latex, entry: null, weight: r.weight, choices: r.choices }));
-  const resolved = resolveTarget(target, scene);
-  if ("missing" in resolved) return fail(resolved.missing);
-  const { found, isUnsure } = resolved;
-  return found.map((entry) => ({ latex: entry.operand, entry, weight: isUnsure ? 1 / found.length : 1, choices: [] }));
-}
 const entryOf = (target: Target, scene: Scene): Subject[] => subjectsOf(target.ref === "math" ? { ref: "current" } : target, scene);
-const fromOf = (subject: Subject) => (subject.entry ? [subject.entry.id] : []);
-const hasRelation = (latex: string) => /=|<|>|\\(?:le|ge|ne|lt|gt)(?:q|)\b/.test(latex);
-
-const INTO = { simplified: "Simplify", expanded: "Expand", factorised: "Factorise" } as const;
-const UNCHANGED = { simplified: "This is already as simple as MathLab can make it.", expanded: "There’s nothing to expand here.", factorised: "MathLab can’t factorise this any further." } as const;
-const compact = (latex: string) => latex.replace(/\\(?:left|right|cdot|,)|\s/g, "");
+const INTO = { simplified: "Simplify", expanded: "Expand", factorised: "Factorise", "completed-square": "Complete the square" } as const;
+const UNCHANGED = { simplified: "This is already as simple as MathLab can make it.", expanded: "There’s nothing to expand here.", factorised: "MathLab can’t factorise this any further.", "completed-square": "Its square is already complete." } as const;
 
 export async function planAction(action: Action, context: PlanContext): Promise<Plan> {
   const { math, scene } = context;
@@ -229,8 +103,9 @@ export async function planAction(action: Action, context: PlanContext): Promise<
     case "solve": {
       const subjects = subjectsOf(action.target, scene);
       const variables = action.variables.length > 0 ? action.variables : context.variable ? [context.variable] : [];
+      const value = action.equals == null ? null : write(action.equals);
       const solve = async (equations: string[], from: string[], weight: number, choices: Reading["choices"]) => {
-        const latex = equations.map((e) => (hasRelation(e) ? e : `${e}=0`));
+        const latex = equations.map((e) => (value !== null ? `${formulaOf(e)}=${value}` : hasRelation(e) ? e : `${e}=0`));
         return [answered(await operate({ op: "solve", equations: latex, variables }, math), "solve", from, weight, choices)];
       };
       const summary = action.variables.length > 0 ? `Solve for ${action.variables.join(" and ")}` : "Solve";
@@ -251,24 +126,25 @@ export async function planAction(action: Action, context: PlanContext): Promise<
         options: await attempt(subjectsOf(action.target, scene), async (s) => [
           answered(await operate({ op: "analyse", expression: s.latex, variable: action.target.ref === "math" ? null : context.variable, aspect: action.aspect }, math), "analyse_function", fromOf(s), s.weight, s.choices),
         ]),
+        // "These repeat every π" is half of the answer.
+        isTold: true,
       };
 
-    case "graph":
-      return {
-        summary: "Draw the graph",
-        options: ranked(subjectsOf(action.target, scene).map((s) => ({
-          latex: s.latex, label: null, note: null, weight: s.weight, choices: s.choices, step: { kind: "graph", expression: s.latex, from: fromOf(s) },
-        }))),
-      };
-    case "area": {
-      const [lower, upper] = [write(action.from), write(action.to)];
-      return {
-        summary: `Show the area from ${lower} to ${upper}`,
-        options: ranked(subjectsOf(action.target, scene).map((s) => ({
-          latex: s.latex, label: null, note: null, weight: s.weight, choices: s.choices, step: { kind: "area", expression: s.latex, lower, upper, from: fromOf(s) },
-        }))),
-      };
+    case "graph": return planGraph(action, context);
+    case "table": return planTable(action, context);
+    case "steps": return planSteps(action, context);
+    case "compare": return planComparison(action, context);
+    case "matrix": return planMatrix(action, context);
+    case "tangent": return planTangent(action, context);
+    case "between": return planBetween(action, context);
+    case "change-figure": {
+      // "Change the function to x cubed" is about the line being worked on, unless that is a picture.
+      const { expression, ...others } = action.change;
+      const isPicture = context.blocks.some((b) => b.id === context.selected?.id && b.type === "visualisation");
+      if (expression === undefined || Object.keys(others).length > 0 || isPicture || scene.current === null) return planFigureChange(action.change, context);
+      return planCorrection([{ kind: "similar", to: expression }], [{ json: expression, latex: write(expression), weight: 1, choices: [] }], context);
     }
+    case "solid": case "area": case "revolve": case "surface": case "picture": case "play": return planFigure(action, context, (graph) => planGraph(graph, context));
 
     case "name":
       return { summary: `Call this (${action.name})`, options: about(entryOf(action.target, scene), (id) => ({ kind: "name", id, name: action.name })) };
@@ -444,7 +320,7 @@ async function planMove(terms: Reading[], target: Target, { math, scene }: PlanC
       if (moves.length === 0) {
         const factor = sides.findIndex((side) => headOf(side) === "InvisibleOperator" && argsOf(side).some((f) => text(f) === wanted));
         if (factor < 0) return fail(`$${term.latex}$ isn’t a term of $${s.latex}$.`);
-        return (await planBothSides("divide", [term], s.entry ? { ref: "current" } : target, { math, angleUnit: "radians", variable: null, selected: null, scene: s.entry ? { ...scene, current: scene.entries.indexOf(s.entry) } : scene })).options;
+        return (await planBothSides("divide", [term], s.entry ? { ref: "current" } : target, { math, angleUnit: "radians", variable: null, selected: null, blocks: [], scene: s.entry ? { ...scene, current: scene.entries.indexOf(s.entry) } : scene })).options;
       }
       return moves.map(({ latex, origin }) => ({
         latex, label: null, note: null, weight: (s.weight * term.weight) / moves.length, choices: term.choices, step: { kind: "equation", latex, origin, from: fromOf(s) } as const,
@@ -479,7 +355,13 @@ const missing = (edit: Edit, latex: string): string => {
 };
 
 /** Changes only what was named, in what is being worked on. */
-export async function planCorrection(edits: Edit[], whole: Reading[] | null, { math, scene }: PlanContext): Promise<Plan> {
+export async function planCorrection(edits: Edit[], whole: Reading[] | null, context: PlanContext): Promise<Plan> {
+  const { math, scene } = context;
+  const [edit] = edits;
+  // A figure's limits are changed on the figure.
+  if (edit?.kind === "slot" && /limit$/.test(edit.slot) && context.blocks.some((b) => b.id === context.selected?.id && b.type === "visualisation")) {
+    return planFigureChange(edit.slot === "lower limit" ? { from: edit.to } : { to: edit.to }, context);
+  }
   const subjects = entryOf({ ref: "current" }, scene);
   const summary = summaryOf(edits[0]!);
   const options = await attempt(subjects, async (s) => {

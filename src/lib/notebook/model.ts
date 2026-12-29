@@ -102,7 +102,7 @@ export type BlockType = keyof typeof blockContentSchemas;
 export type BlockContent<T extends BlockType = BlockType> = z.infer<(typeof blockContentSchemas)[T]>;
 
 export const BLOCK_TYPES = Object.keys(blockContentSchemas) as BlockType[];
-/** Types a person can add by hand. Tables are only in older notebooks. */
+/** Types a person can add by hand. Tables are worked out, when one is asked for in words. */
 export const INSERTABLE_TYPES = BLOCK_TYPES.filter((type) => type !== "table");
 export const isBlockType = (value: unknown): value is BlockType =>
   typeof value === "string" && Object.hasOwn(blockContentSchemas, value);

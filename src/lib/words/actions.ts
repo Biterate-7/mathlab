@@ -4,14 +4,24 @@ import type { Block, BlockContent, BlockLink, BlockOf, BlockType } from "@/lib/n
 import { nameMetadata, nameOf } from "@/lib/notebook/names";
 import { originMetadata, type Origin } from "@/lib/notebook/origin";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
-import { PlanIssue } from "./plan";
+import { PlanIssue } from "./planning";
+
+type Readable = Exclude<Block, { type: "unreadable" }>;
+type Deleted = NonNullable<ReturnType<WorkspaceApi["deleteBlock"]>>;
+
+/** When a block was last changed, before and after a change to it. Any other time means the person has edited it. */
+interface Times { was: number; at: number }
 
 type Change =
-  | { kind: "added"; blockId: string }
-  | { kind: "updated"; blockId: string; before: Exclude<Block, { type: "unreadable" }> }
-  | { kind: "named"; blockId: string; before: string | null }
-  | { kind: "deleted"; undo: NonNullable<ReturnType<WorkspaceApi["deleteBlock"]>> }
+  /** `removed` is what brings it back, once it has been undone. */
+  | { kind: "added"; blockId: string; at: number; removed: Deleted | null }
+  | { kind: "updated"; blockId: string; before: Readable["content"]; after: Readable["content"]; type: Readable["type"] } & Times
+  | { kind: "named"; blockId: string; before: string | null; after: string | null } & Times
+  | { kind: "deleted"; undo: Deleted }
   | { kind: "moved"; blockId: string; from: number };
+
+/** Blocks put back as they were count as unchanged since then, though putting them back was a change as well. */
+export type PutBack = Map<string, { now: number; as: number }>;
 
 interface Addition<T extends BlockType = BlockType> {
   type: T;
@@ -24,17 +34,28 @@ interface Addition<T extends BlockType = BlockType> {
 /**
  * The changes one entry makes to one page. Each is made through the
  * workspace, so it shows at once and is saved like any other edit, and all of
- * them can be undone together.
+ * them can be undone together, and put back.
  */
 export class NotebookActions {
   private readonly changes: Change[] = [];
-  /** When each block was last changed here. A later time means the person has edited it. */
-  private readonly touched = new Map<string, number>();
 
   constructor(
     private readonly api: WorkspaceApi,
     private readonly pageId: string,
+    private readonly putBack: PutBack,
   ) {}
+
+  private timeOf(blockId: string): number {
+    const time = this.api.getBlock(blockId)?.updatedAt ?? 0;
+    const last = this.putBack.get(blockId);
+    return last?.now === time ? last.as : time;
+  }
+
+  /** Makes a change that puts a block back as it was at a time. */
+  private restore(blockId: string, as: number, change: () => void): void {
+    change();
+    this.putBack.set(blockId, { now: this.api.getBlock(blockId)?.updatedAt ?? 0, as });
+  }
 
   private async idsOnPage(): Promise<string[]> {
     const page = await this.api.getPage(this.pageId);
@@ -49,26 +70,21 @@ export class NotebookActions {
     if (after !== null && !(await this.idsOnPage()).includes(after)) throw new PlanIssue("The block this follows is no longer on the page.");
     const id = await this.api.addBlock(this.pageId, spec, after ? { afterBlockId: after } : undefined);
     if (!this.api.getBlock(id)) throw new PlanIssue("This could not be added to the page.");
-    this.changes.push({ kind: "added", blockId: id });
-    this.touch(id);
+    this.changes.push({ kind: "added", blockId: id, at: this.timeOf(id), removed: null });
     return id;
   }
 
   update<T extends BlockType>(block: BlockOf<T>, patch: Partial<BlockContent<T>>): void {
+    const { content: before, type } = block as Readable;
+    const was = this.timeOf(block.id);
     this.api.updateBlock(block.id, block.type, patch);
-    this.changes.push({ kind: "updated", blockId: block.id, before: block as Exclude<Block, { type: "unreadable" }> });
-    this.touch(block.id);
+    this.changes.push({ kind: "updated", blockId: block.id, type, before, after: { ...before, ...patch } as Readable["content"], was, at: this.timeOf(block.id) });
   }
 
   name(block: Block, name: string | null): void {
+    const was = this.timeOf(block.id);
     this.api.setMetadata(block.id, nameMetadata(name));
-    this.changes.push({ kind: "named", blockId: block.id, before: nameOf(block) });
-    this.touch(block.id);
-  }
-
-  private touch(blockId: string): void {
-    const block = this.api.getBlock(blockId);
-    if (block) this.touched.set(blockId, block.updatedAt);
+    this.changes.push({ kind: "named", blockId: block.id, before: nameOf(block), after: name, was, at: this.timeOf(block.id) });
   }
 
   delete(blockId: string): void {
@@ -85,28 +101,50 @@ export class NotebookActions {
   /** Reverses everything, newest first. Blocks edited since are left as they are and counted. */
   undo(): { kept: number } {
     let kept = 0;
-    for (const change of this.changes.splice(0).reverse()) {
+    for (const change of this.changes.toReversed()) {
       if (change.kind === "deleted") {
         if (!this.api.restoreBlock(change.undo)) kept += 1;
+      } else if (!this.api.getBlock(change.blockId)) {
         continue;
-      }
-      const block = this.api.getBlock(change.blockId);
-      if (!block) continue;
-      if (change.kind === "moved") {
+      } else if (change.kind === "moved") {
         this.api.moveBlock(change.blockId, change.from);
-      } else if (block.updatedAt !== this.touched.get(block.id)) {
+      } else if (this.timeOf(change.blockId) !== change.at) {
         kept += 1;
-      } else if (change.kind === "named") {
-        this.api.setMetadata(change.blockId, nameMetadata(change.before));
-        this.touch(block.id);
       } else if (change.kind === "added") {
-        this.api.deleteBlock(change.blockId);
+        change.removed = this.api.deleteBlock(change.blockId);
       } else {
-        this.api.updateBlock(change.blockId, change.before.type, change.before.content);
-        this.touch(block.id);
+        this.set(change, change.before, change.was);
       }
     }
     return { kept };
+  }
+
+  /** Makes them all again after `undo`, oldest first, in the blocks they were made in. */
+  redo(): { kept: number } {
+    let kept = 0;
+    for (const change of this.changes) {
+      if (change.kind === "added") {
+        if (!change.removed || !this.api.restoreBlock(change.removed)) kept += 1;
+      } else if (change.kind === "deleted") {
+        change.undo = this.api.deleteBlock(change.undo.block.id) ?? change.undo;
+      } else if (!this.api.getBlock(change.blockId)) {
+        kept += 1;
+      } else if (change.kind === "moved") {
+        this.api.moveBlock(change.blockId, 0);
+      } else if (this.timeOf(change.blockId) !== change.was) {
+        kept += 1;
+      } else {
+        this.set(change, change.after, change.at);
+      }
+    }
+    return { kept };
+  }
+
+  private set(change: Extract<Change, Times>, to: Readable["content"] | string | null, as: number): void {
+    this.restore(change.blockId, as, () => {
+      if (change.kind === "named") this.api.setMetadata(change.blockId, nameMetadata(to as string | null));
+      else this.api.updateBlock(change.blockId, change.type, to as Readable["content"]);
+    });
   }
 }
 

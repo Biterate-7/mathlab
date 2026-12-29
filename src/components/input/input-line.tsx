@@ -44,13 +44,13 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
 
   const canSend = text.trim() !== "" && ready;
 
-  const send = () => {
-    if (text.trim() === "" && waiting > 0) return void words.submit("accept");
-    if (!canSend) return;
+  const send = (entry: string) => {
+    if (entry.trim() === "" && waiting > 0) return void words.submit("accept");
+    if (entry.trim() === "" || !ready) return;
     setRecalled(null);
     setText("");
-    typed.set(notebookId, [...(typed.get(notebookId) ?? []), text].slice(-50));
-    void words.submit(text);
+    typed.set(notebookId, [...(typed.get(notebookId) ?? []), entry].slice(-50));
+    void words.submit(entry);
   };
 
   const edit = (entry: string) => {
@@ -63,7 +63,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      send();
+      send(text);
     } else if (event.key === "Escape") {
       field.current?.blur();
     } else if ((event.key === "ArrowUp" && (text === "" || recalled !== null)) || (event.key === "ArrowDown" && recalled !== null)) {
@@ -83,11 +83,11 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
         if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false);
       }}
     >
-      <WordsNotice onEdit={edit} />
+      <WordsNotice onEdit={edit} onTry={send} />
       <form
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
-          send();
+          send(text);
         }}
         aria-label="Write in words"
         className="rounded-lg border border-line bg-panel focus-within:border-line-strong"
@@ -152,17 +152,26 @@ function UndoLast() {
   );
 }
 
-/** Why an entry did nothing, with the words kept so they can be put right. */
-function WordsNotice({ onEdit }: { onEdit(text: string): void }) {
+/** Why an entry did nothing, with the words kept so they can be put right, and others to try in their place. */
+function WordsNotice({ onEdit, onTry }: { onEdit(text: string): void; onTry(text: string): void }) {
   const notice = useWords((s) => s.notice);
   if (!notice) return null;
-  const { message, text } = notice;
+  const { message, text, suggestions } = notice;
   const isProblem = notice.kind === "problem";
   return (
     <div role={isProblem ? "alert" : "status"} data-testid="words-notice" className="mb-2 flex items-start gap-3 rounded-lg border border-line bg-canvas py-2 pr-2 pl-4">
       <div className="min-w-0 flex-1">
         {text && <p className="truncate text-[13px] text-muted" title={text}>“{text}”</p>}
         <p className={isProblem ? "text-danger" : ""}><InlineText text={message} /></p>
+        {suggestions.length > 0 && (
+          <div role="group" aria-label="Things to try" className="mt-1.5 mb-1 flex flex-wrap gap-1.5">
+            {suggestions.map((words) => (
+              <button key={words} type="button" onClick={() => onTry(words)} className="rounded border border-line-strong px-2.5 py-1 text-left text-[13px] hover:border-accent hover:bg-accent-soft">
+                {words}
+              </button>
+            ))}
+          </div>
+        )}
         {text && (
           <p className="mt-0.5 text-[13px]">
             <button type="button" onClick={() => onEdit(text)} className={LINK}>Edit and try again</button>

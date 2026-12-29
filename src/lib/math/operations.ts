@@ -37,11 +37,12 @@ export function operate(operation: Operation): OperationResult {
 
 function run(o: Operation): OperationValue {
   switch (o.op) {
-    case "transform": return transform(o.expression, o.into);
+    case "transform": return o.into === "completed-square" ? completeSquare(o.expression) : transform(o.expression, o.into);
     case "substitute": return substitute(o.expression, o.values);
     case "solve": return solve(o.equations, o.variables);
     case "differentiate": return differentiate(o.expression, o.variable, o.order, o.at);
     case "derivative_steps": return explainDerivative(o.expression, o.variable);
+    case "tangent": return tangent(o.expression, o.variable, o.at, o.isNormal);
     case "integrate": return integrate(o.expression, o.variable, o.from, o.to);
     case "limit": return limit(o.expression, o.variable, o.approaches, o.side);
     case "analyse": return analyse(o.expression, o.variable, o.aspect);
@@ -142,6 +143,43 @@ function transform(latex: string, into: keyof typeof TRANSFORMS): OperationValue
     notes,
   });
 }
+
+/** a(x + p)² + q, for anything quadratic in one of its letters. An equation keeps 0 on its right. */
+function completeSquare(latex: string): OperationValue {
+  const subject = readSubject(latex);
+  const body = TRANSFORMS.expanded(subject.body);
+  const { unknowns } = body;
+  const inPowersOf = (letter: string) => {
+    const coefficients = body.polynomialCoefficients(letter);
+    return coefficients?.length === 3 && coefficients.every((c) => !c.unknowns.includes(letter)) ? coefficients : null;
+  };
+  const variable = [subject.variable, "x", ...unknowns].find((v) => v !== null && unknowns.includes(v) && inPowersOf(v));
+  if (!variable) return stop("unsupported", "Only a quadratic, such as $x^2+6x+5$, has a square to complete.");
+  const [a, b, c] = inPowersOf(variable) as [Expr, Expr, Expr];
+  const inside = ce.function("Divide", [b, ce.function("Multiply", [ce.number(2), a])]).simplify();
+  const outside = ce.function("Subtract", [c, ce.function("Multiply", [a, ce.function("Square", [inside])])]).simplify();
+  const letter = toLatex(ce.symbol(variable));
+  const square = inside.isSame(0) ? `${letter}^2` : `\\left(${letter}${signed(inside)}\\right)^2`;
+  const text = `${times(a, square)}${outside.isSame(0) ? "" : signed(outside)}`;
+  const names = orderedNames([subject.body], variable);
+  if (compareAt(numeric(subject.body, names), numeric(readValue(text), names), names.length) !== "agree") refuse();
+  const name = subject.variable && nameLatex(subject.name, subject.variable);
+  const line = subject.sides ? `${text}=0` : name ? `${name}=${text}` : text;
+  return answer(line, verified("The result matches the original at 12 sample points."), { operand: line, exact: !isInexact(jsonOf(inside)) && !isInexact(jsonOf(outside)) });
+}
+/** With its sign in front, to follow something else. */
+const signed = (expr: Expr): string => {
+  const text = show(expr);
+  return text.startsWith("-") ? text : `+${text}`;
+};
+/** A number in front of something, left out when it is 1. */
+const times = (factor: Expr, what: string): string => {
+  if (factor.isSame(1)) return what;
+  if (factor.isSame(-1)) return `-${what}`;
+  const text = grouped(factor);
+  // \pi x, where running them together would make another command.
+  return `${text}${/\\[a-zA-Z]+$/.test(text) && /^[a-zA-Z]/.test(what) ? " " : ""}${what}`;
+};
 
 function substitute(latex: string, values: { symbol: string; value: string }[]): OperationValue {
   const subject = readSubject(latex);
@@ -331,6 +369,40 @@ function differentiate(latex: string, asked: string | null, order: number, at: s
     operand: name ? line : text,
     exact: !isInexact(jsonOf(result)),
     notes: names.length === 1 ? [...cornerNotes(subject, result, variable), ...domainNotes(subject, result, variable)] : [`${names.slice(1).join(", ")} held constant.`],
+  });
+}
+
+/** The line touching a curve at a point, or crossing it at right angles there. */
+function tangent(latex: string, asked: string | null, at: string, isNormal: boolean): OperationValue {
+  const subject = readSubject(latex);
+  if (subject.kind === "equation") stop("unsupported", "MathLab finds these for a function, such as $y=x^2$, and not yet for a curve given by an equation.");
+  const variable = variableOf(subject, asked);
+  only(subject.body, variable);
+  const point = readValue(at);
+  if (point.unknowns.length > 0) stop("undefined-symbol", "The point has to be a number.");
+  // This refuses a point where there is no slope, such as a corner.
+  differentiate(latex, variable, 1, at);
+  const put = (e: Expr) => e.subs({ [variable]: point }).simplify();
+  const [slope, height] = [put(derivativeOf(subject.body, variable)), put(subject.body)];
+  const [x, y, m] = [describe(point), describe(height), describe(slope)];
+  const where = `$${pointLatex(x.latex, y.latex)}$, where the gradient is $${m.latex}$`;
+  const notes = [isNormal ? `It crosses the curve at right angles at ${where}.` : `It touches the curve at ${where}.`, ...(usesAngles(subject.body) ? [RADIANS] : [])];
+  if (isNormal && slope.isSame(0)) {
+    return answer(`${variable}${relation(x)}${x.latex}`, verified("The curve is level at this point."), { operand: `${variable}=${x.latex}`, exact: x.exact, notes });
+  }
+  const along = isNormal ? ce.function("Divide", [ce.number(-1), slope]).simplify() : slope;
+  const start = ce.function("Subtract", [height, ce.function("Multiply", [along, point])]).simplify();
+  const f = original(subject, [variable]);
+  const value = (e: Expr) => e.N().re;
+  const isClose = (p: number, q: number, tolerance: number) => Math.abs(p - q) <= tolerance * (1 + Math.abs(p) + Math.abs(q));
+  const meets = isClose(f(value(point)), value(along) * value(point) + value(start), 1e-8);
+  if (!meets || !isClose(slopeOf(f)(value(point)), value(slope), 1e-5)) refuse();
+  const [d, c] = [describe(along), describe(start)];
+  const exact = d.exact && c.exact;
+  const [steep, begins] = exact ? [along, start] : [readValue(d.latex), readValue(c.latex)];
+  const line = steep.isSame(0) ? show(begins) : `${times(steep, variable)}${begins.isSame(0) ? "" : signed(begins)}`;
+  return answer(`y${exact ? "=" : "\\approx "}${line}`, verified(`It passes through the point, and the slope of the curve measured there numerically ${isNormal ? "is at right angles to it" : "is the same"}.`), {
+    operand: `y=${line}`, exact, notes,
   });
 }
 
@@ -597,7 +669,7 @@ function table({ expressions, variable: asked, from, to, rows }: Extract<Operati
     if (text.relation === "≈") rounded = true;
     return text.latex;
   };
-  const values = Array.from({ length: rows }, (_, i) => Number((from + ((to - from) * i) / (rows - 1)).toPrecision(12)));
+  const values = Array.from({ length: rows }, (_, i) => Number((from + ((to - from) * i) / (rows - 1)).toPrecision(15)));
   const body = values.map((x) => [cell(x), ...functions.map((f) => cell(f(x)))]);
   const columns = [variable, ...subjects.map((s) => nameLatex(s.name, s.variable ?? variable) ?? toLatex(s.body))];
   const formulas = subjects.map((s, i) => (s.name ? `${columns[i + 1]}=${toLatex(s.body)}` : toLatex(s.body)));

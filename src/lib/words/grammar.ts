@@ -916,10 +916,15 @@ class Parser {
 
   private series(head: "Sum" | "Product"): MathJson {
     this.pos += 1;
-    const range = (): MathJson => {
-      const variable = this.primary();
-      if (typeof variable !== "string" || !this.relationOp()) this.fail();
-      this.pos += 1;
+    /** `letter` is what is counted when the words don't say, as in "the sum of k squared from 1 to 10". */
+    const range = (letter: string | null = null): MathJson => {
+      const next = this.tokens[this.pos + 1];
+      const isNamed = this.peek()?.kind === "id" && next?.kind === "op" && (next.op === "is" || next.op in RELATION_LATEX);
+      const variable = letter !== null && !isNamed ? letter : this.primary();
+      if (letter === null || isNamed) {
+        if (typeof variable !== "string" || !this.relationOp()) this.fail();
+        this.pos += 1;
+      }
       const isTo = (t: Token) => t.kind === "op" && t.op === "to";
       const from = this.apart(() => this.until(this.find(isTo), () => this.sum()));
       this.expect("to");
@@ -937,7 +942,10 @@ class Parser {
     // "the sum of x and y"
     const link = this.find((t) => t.kind === "op" && (t.op === "and" || t.op === "from"));
     const first = this.apart(() => this.until(link, () => this.sum()));
-    if (this.take("from")) return [head, headOf(first) === "Add" ? bracketed(first) : first, range()];
+    if (this.take("from")) {
+      const letters = variablesIn(first);
+      return [head, headOf(first) === "Add" ? bracketed(first) : first, range(letters.length === 1 ? letters[0] : null)];
+    }
     this.expect("and");
     const second = this.apart(() => this.product());
     return head === "Sum" ? ["Add", first, second] : multiplied([first, second].map((x) => (headOf(x) === "Add" ? bracketed(x) : x)));

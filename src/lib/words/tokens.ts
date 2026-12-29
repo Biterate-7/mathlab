@@ -299,6 +299,10 @@ export function tokenise(text: string): Token[] {
   return tokens;
 }
 
+/** Words that belong to the sentence rather than to the mathematics beside them. */
+const SENTENCE = new Set(["the", "of", "and", "or", "is", "to", "if", "as", "by", "all", "from", "point", "wrt", "comma", "otherwise"]);
+export const isMaths = (token: Token): boolean => token.kind === "num" || token.kind === "id" || token.kind === "fn" || (token.kind === "op" && !SENTENCE.has(token.op));
+
 /** Sentences start with a capital too, so one counts only where it is usual in mathematics. */
 const isFormal = (before: Token | undefined): boolean =>
   before?.kind === "op" && ["union", "intersection", "matrix", "det", "Subset", "Element"].includes(before.op);

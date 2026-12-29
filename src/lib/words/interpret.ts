@@ -1,9 +1,13 @@
 import { headOf } from "@/lib/math/mathjson";
-import type { FunctionAspect } from "@/lib/math/operation-types";
+import type { FunctionAspect, MatrixOperation } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
 import type { Edit, Slot } from "./edits";
+import { figureActionOf, type FigureAction } from "./figure-words";
 import { isAmbiguous, isRelation, parseWords, type Preferences, type Reading } from "./grammar";
-import { repairsIn, tidy, tokenise, type Token } from "./tokens";
+import { rephrased } from "./loosely";
+import { count, FIND, letter, MAKE, modifiers, one, rangeIn, read, strip, tail, targetOf, targetsOf } from "./phrases";
+import { requestOf } from "./requests";
+import { isMaths, repairsIn, tidy, tokenise } from "./tokens";
 
 /**
  * Decides what someone meant by what they wrote: mathematics to write down,
@@ -15,7 +19,9 @@ import { repairsIn, tidy, tokenise, type Token } from "./tokens";
 /** Which expression an instruction is about. */
 export type Target =
   /** "last" is the latest on the page or waiting, "previous" the one before what is being worked on. */
-  | { ref: "current" | "previous" | "last" | "all" }
+  | { ref: "previous" | "last" | "all" }
+  /** "The derivative" is one that has been worked out, or could be. */
+  | { ref: "current"; as?: "derivative" }
   | { ref: "nth"; n: number }
   /** By the label it was given, or as a function's letter. */
   | { ref: "named"; name: string }
@@ -24,25 +30,35 @@ export type Target =
 export type SideOperation = "add" | "subtract" | "multiply" | "divide" | "square" | "cube" | "square root" | "ln";
 
 export type Action =
-  | { do: "transform"; into: "simplified" | "expanded" | "factorised"; target: Target }
+  | { do: "transform"; into: "simplified" | "expanded" | "factorised" | "completed-square"; target: Target }
   | { do: "differentiate"; variable: string | null; order: number; at: Reading[] | null; target: Target }
   | { do: "integrate"; variable: string | null; from: MathJson | null; to: MathJson | null; target: Target }
   | { do: "limit"; variable: string; approaches: MathJson; target: Target }
-  | { do: "solve"; variables: string[]; target: Target }
+  /** `equals` is what it should come to, when that isn't written in it. */
+  | { do: "solve"; variables: string[]; target: Target; equals?: MathJson | null }
   /** `from` is an equation whose value for its letter is put in, as in "substitute equation two into equation one". */
   | { do: "substitute"; symbol: string | null; value: Reading[]; from: Target | null; target: Target }
   | { do: "evaluate"; target: Target }
   | { do: "both-sides"; operation: SideOperation; value: Reading[] | null; target: Target }
   | { do: "move"; term: Reading[]; target: Target }
   | { do: "analyse"; aspect: FunctionAspect; target: Target }
-  | { do: "graph"; target: Target }
-  | { do: "area"; from: MathJson; to: MathJson; target: Target }
+  /** `others` are drawn with it. `isAdded` puts them on a graph that is already there. */
+  | { do: "graph"; target: Target; others: Target[]; range: [number, number] | null; isAdded: boolean }
+  /** `of` is something other than a derivative, which has no worked steps. */
+  | { do: "steps"; of: string | null; variable: string | null; target: Target }
+  | { do: "table"; targets: Target[]; variable: string | null; range: [number, number] | null; step: number | null; rows: number | null }
+  | { do: "compare"; wants: "difference" | "meeting"; targets: Target[] }
+  | { do: "matrix"; operation: MatrixOperation; targets: Target[] }
+  | { do: "tangent"; isNormal: boolean; at: Reading[] | null; target: Target }
+  /** The area between two curves, or between one and the axis. */
+  | { do: "between"; from: MathJson | null; to: MathJson | null; targets: Target[]; /** Asked for as a picture. */ isDrawn: boolean }
+  | FigureAction
   | { do: "name"; name: string; target: Target }
   | { do: "remove"; target: Target }
   | { do: "select"; target: Target }
   | { do: "same-variable" };
 
-export type Control = { control: "accept" | "accept-all" | "reject" | "undo" | "redo" } | { control: "choose"; n: number };
+export type Control = { control: "accept" | "accept-all" | "reject" | "undo" | "redo" | "help" } | { control: "choose"; n: number };
 
 export type Interpretation = {
   /** From 0 to 1, by how the words were understood. */
@@ -89,99 +105,13 @@ const LEAD = new RegExp(
 /** Someone writing what they are about to do, which is not asking for it to be done. */
 const NARRATION = /^(?:i|we|you)(?:'m|'re|'ll| am| are| will| need| have| want| can| could| should| must| might| would like)?(?: now| then| just| also)? ?(?:going to|need to|have to|want to|got to|to)?\b/i;
 
-const strip = (text: string, pattern: RegExp): string => {
-  let rest = text;
-  for (let match = pattern.exec(rest); match && match[0] !== ""; match = pattern.exec(rest)) rest = rest.slice(match[0].length);
-  return rest;
-};
-const tail = (text: string) => text.replace(/[\s,.!?;:]+$/, "").replace(/[\s,]+(?:please|for me|now)$/i, "").trim();
-
-// ------------------------------------------------------------------ parsing
-
-const read = (text: string, options: InterpretOptions): Reading[] | null => {
-  const outcome = parseWords(text, options.preferences);
-  return outcome.status === "read" ? outcome.readings : null;
-};
-/** For places where only one meaning can be used. */
-const one = (text: string, options: InterpretOptions): MathJson | null => read(text, options)?.[0]?.json ?? null;
-const letter = (text: string | undefined, options: InterpretOptions): string | null => {
-  const json = text === undefined ? null : one(text, options);
-  return typeof json === "string" ? json : null;
-};
-
-const NUMBERS = "one two three four five six seven eight nine ten".split(" ");
-const PLACES = "first second third fourth fifth sixth seventh eighth ninth tenth".split(" ");
-const count = (word: string): number | null => {
-  const n = /^\d+/.exec(word) ? parseInt(word, 10) : Math.max(NUMBERS.indexOf(word), PLACES.indexOf(word)) + 1;
-  return n > 0 ? n : null;
-};
-
-const NOUN = "(?:equation|expression|function|result|answer|derivative|integral|quadratic|polynomial|cubic|brackets?|fraction|line|one|working|sum|product|term|step|formula|curve|matrix|limit)";
-const CURRENT = new RegExp(`^(?:this|that|it|the|these)?\\s*(?:(?:current|resulting|new|whole|entire|same|final)\\s+)?${NOUN}?$`, "i");
-const LAST = new RegExp(`^(?:the )?(?:last|latest|most recent)(?: ${NOUN})?$`, "i");
-const PREVIOUS = new RegExp(`^(?:the )?(?:previous|preceding|earlier|prior)(?: ${NOUN})?$|^(?:the )?${NOUN} (?:above|before)$`, "i");
-const NTH = new RegExp(`^(?:the )?(${PLACES.join("|")}|\\d+(?:st|nd|rd|th)) ${NOUN}$`, "i");
-const NAMED = new RegExp(`^(?:the )?(?:equation|expression|function|line) (${NUMBERS.join("|")}|\\d+|[a-z]|star)$`, "i");
-const ALL = /^(?:both(?: of (?:them|these))?|both equations|these(?: two)?(?: equations)?|the(?: two| simultaneous) equations|them(?: both)?|the system|all of them|(?:these |them )?simultaneously|equations? (?:one|1) and (?:two|2))$/i;
-
-function targetOf(text: string, options: InterpretOptions): Target | null {
-  const rest = tail(text).replace(/\b(?:again|here|there|as well|too)$/i, "").trim();
-  if (CURRENT.test(rest)) return { ref: "current" };
-  if (LAST.test(rest)) return { ref: "last" };
-  if (PREVIOUS.test(rest)) return { ref: "previous" };
-  if (ALL.test(rest)) return { ref: "all" };
-  const nth = NTH.exec(rest);
-  if (nth) return { ref: "nth", n: count(nth[1]!.toLowerCase())! };
-  const named = NAMED.exec(rest);
-  if (named) return { ref: "named", name: String(count(named[1]!.toLowerCase()) ?? named[1]!.toLowerCase()) };
-  const f = /^([fgh])(?: of [a-z])?$/i.exec(rest);
-  if (f) return { ref: "named", name: f[1]!.toLowerCase() };
-  const readings = read(rest, options);
-  return readings && { ref: "math", readings };
-}
-
-/** Takes "with respect to x", "from 0 to 1" and "at x equals 2" off the end of an instruction. */
-function modifiers(text: string, options: InterpretOptions) {
-  let rest = text;
-  let variable: string | null = null;
-  let range: [MathJson, MathJson] | null = null;
-  let at: { symbol: string | null; value: Reading[] } | null = null;
-  const cut = (pattern: RegExp, take: (match: RegExpExecArray) => boolean) => {
-    const match = pattern.exec(rest);
-    if (match && take(match)) rest = `${rest.slice(0, match.index)}`.trim();
-  };
-  for (let i = 0; i < 2; i += 1) {
-    cut(/[\s,]*\bwith respects? to (\S+)$/i, (m) => (variable = letter(m[1], options)) !== null);
-    cut(/[\s,]*\b(?:from|between) (.+?) (?:to|and) (.+)$/i, (m) => {
-      const [low, high] = [one(m[1]!, options), one(m[2]!, options)];
-      if (low === null || high === null) return false;
-      range = [low, high];
-      return true;
-    });
-    cut(/[\s,]*\b(?:at|when|where|for) ([a-z]+) (?:equals|is|=|is equal to) (.+)$/i, (m) => {
-      const [symbol, value] = [letter(m[1], options), read(m[2]!, options)];
-      if (symbol === null || !value || isRelation(value[0]!.json)) return false;
-      at = { symbol, value };
-      return true;
-    });
-    cut(/[\s,]*\bat (.+)$/i, (m) => {
-      const value = read(m[1]!, options);
-      if (!value || isRelation(value[0]!.json)) return false;
-      at = { symbol: null, value };
-      return true;
-    });
-  }
-  return { rest, variable, range, at } as { rest: string; variable: string | null; range: [MathJson, MathJson] | null; at: { symbol: string | null; value: Reading[] } | null };
-}
-
 // -------------------------------------------------------------- instructions
 
 const ORDER: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5 };
 const ASPECTS: [RegExp, FunctionAspect][] = [
-  [/^domain$/, "domain"], [/^range$/, "range"], [/^(?:x |y )?intercepts?$/, "intercepts"], [/^asymptotes?$/, "asymptotes"], [/^symmetr(?:y|ies)$/, "symmetry"],
+  [/^domain$/, "domain"], [/^range$/, "range"], [/^(?:x |y )?intercepts?$/, "intercepts"], [/^asymptotes?$/, "asymptotes"], [/^symmetr(?:y|ies)$/, "symmetry"], [/^monotonicity$/, "monotonicity"],
   [/^(?:stationary|turning|critical) points?$|^(?:local )?(?:maximums?|maxima|minimums?|minima|maximum and minimum)(?: points?)?$|^vertex$/, "stationary_points"],
 ];
-const FIND = "(?:find|calculate|work out|compute|get|determine|give me|show me|take|evaluate|what is|what's|what are)";
 
 /** `null` when the words are not an instruction, "unclear" when they start like one. */
 function actionOf(text: string, options: InterpretOptions): Action | "unclear" | null {
@@ -273,13 +203,10 @@ function actionOf(text: string, options: InterpretOptions): Action | "unclear" |
   }
   if ((m = /^where (?:is|does) (?:it|this|that|the (?:function|graph|curve)) (?:increasing|decreasing|increase|decrease)/i.exec(t))) return { do: "analyse", aspect: "monotonicity", target: { ref: "current" } };
 
-  if ((m = /^(?:visuali[sz]e|show(?: me)?|shade|draw) the area (?:under|beneath|below|of)\b(.*)$/i.exec(t))) {
-    const { rest, range } = modifiers(m[1]!.trim(), options);
-    return range ? on(targetOf(rest, options), (target) => ({ do: "area", from: range[0], to: range[1], target })) : "unclear";
-  }
-  if ((m = /^(?:plot|graph|draw|sketch|show me)\b(?: me)?(?: (?:the|a) (?:graph|curve|plot)(?: of)?)?(.*)$/i.exec(t))) {
-    const target = targetOf(m[1]!, options);
-    return target ? { do: "graph", target } : /^(?:plot|graph)/i.test(t) ? "unclear" : null;
+  if ((m = /^(?:plot|graph|draw|sketch|show me)\b(?: me)?(?: (?:the |a )?(?:graphs?|curves?|plots?)(?: of)?\b)?(.*)$/i.exec(t)) || (m = new RegExp(`^${MAKE} (?:a|the) (?:graph|plot)(?: (?:of|for|showing))?\\b(.*)$`, "i").exec(t))) {
+    const { rest, range } = rangeIn(m[1]!.replace(/ (?:all )?(?:together|at once|at the same time)$/i, "").trim(), options);
+    const targets = targetsOf(rest, options);
+    return targets ? { do: "graph", target: targets[0]!, others: targets.slice(1), range, isAdded: false } : /^(?:plot|graph)/i.test(t) ? "unclear" : null;
   }
   if ((m = /^(?:delete|remove|erase|get rid of) (?:the |this |that )?((?:(?:last|previous|first|second|third) )?(?:line|equation|expression|entry|step|one|graph|text)(?: \w+)?)$/i.exec(t))) {
     return on(targetOf(m[1]!, options), (target) => ({ do: "remove", target }));
@@ -364,6 +291,9 @@ function correctionOf(text: string, isCorrecting: boolean, options: InterpretOpt
     const words = m[1]!;
     for (const link of words.matchAll(/ (?:to|with|into|by|for) /gi)) {
       const [before, after] = [part(words.slice(0, link.index)), part(words.slice(link.index + link[0].length))];
+      // "Change it to x cubed" gives the whole of it over again.
+      const again = /^(?:it|this|that|(?:this |that )?(?:equation|expression|function))$/i.test(before) ? read(after, options) : null;
+      if (again) return { edits: again.map((r): Edit => ({ kind: "similar", to: r.json })), whole: again };
       const [f, g] = [functionName(before), functionName(after)];
       if (f && g) return { edits: [{ kind: "function", from: f, to: g }], whole: null };
       const from = one(before, options);
@@ -416,10 +346,6 @@ const STOPWORDS = new Set("a an the is are was were be been of to in on at by fo
 /** Signs that words are meant for another person. */
 const SOCIAL = /\b(?:you|your|you're|yours|guys|mum|mom|dad|thanks|thank|hello|hey|hi|bye|goodbye|lunch|dinner|breakfast|hungry|tomorrow|yesterday|tonight|weekend|phone|homework|teacher|coffee|water|music|video|movie|football|weather|please|sorry|love|he|she|they|him|her|did|going out|what time)\b/gi;
 const ASKING = /^(?:why|how|what|which|when|where|who|explain|describe|compare|create|make|build|draw|show|tell|give|prove|rotate|find|list|write|is|are|does|do|did|can|could|would|will|should)\b|\?\s*$/i;
-
-/** Function words that belong to the sentence rather than to the mathematics beside them. */
-const SENTENCE = new Set(["the", "of", "and", "or", "is", "to", "if", "as", "by", "all", "from", "point", "wrt", "comma", "otherwise"]);
-const isMaths = (token: Token): boolean => token.kind === "num" || token.kind === "id" || token.kind === "fn" || (token.kind === "op" && !SENTENCE.has(token.op));
 
 /**
  * Prose with the mathematics in it set as mathematics: "the derivative is two
@@ -480,6 +406,7 @@ const CONTROLS: [RegExp, Control["control"]][] = [
   [/^(?:reject(?: (?:it|that|this))?|no|nope|discard(?: (?:it|that|this))?|cancel(?: that| it)?|never ?mind|ignore that|forget (?:it|that)|that's (?:wrong|not right))$/i, "reject"],
   [/^(?:undo(?: (?:it|that|this|the last (?:step|change|one)))?|scratch that|take that back|(?:delete|remove) (?:that|it))$/i, "undo"],
   [/^(?:redo(?: (?:it|that))?|put (?:it|that) back)$/i, "redo"],
+  [/^(?:help|(?:some )?examples?|(?:show|give) me (?:some )?examples|what (?:can|could|do) (?:i|you|mathlab) (?:do|say|ask|write|type|understand)(?: (?:here|for))?)$/i, "help"],
 ];
 function controlOf(text: string): Control | null {
   const t = tail(text);
@@ -505,13 +432,18 @@ export function interpret(entry: string, options: InterpretOptions = {}): Interp
   const isCorrecting = CORRECTING.test(text);
   if (isCorrecting) text = strip(strip(text, CORRECTING), FILLER);
 
+  const asked = strip(text, POLITE);
+  // "Turn this into a solid" and "change the radius to six" would otherwise pass for corrections.
+  const figure = figureActionOf(asked, options);
+  if (figure && figure !== "unclear") return { intent: "instruction", action: figure, confidence: 0.93 * doubt };
+
   const correction = correctionOf(text, isCorrecting, options);
   if (correction === "unclear") return { intent: "unclear", word: null, isInstruction: true, confidence: 0.3 };
   if (correction) return { intent: "correction", ...correction, confidence: 0.92 * doubt };
 
-  const asked = strip(text, POLITE);
   // "What is the derivative" is a question to answer. "Can you help me" is not.
-  const action = actionOf(asked, options);
+  const ways = [requestOf(asked, options), looselyOf(asked, options), actionOf(asked, options), figure];
+  const action = ways.find((way) => way !== null && way !== "unclear") ?? (ways.includes("unclear") ? "unclear" : null);
   if (action && action !== "unclear") {
     const isInline = "target" in action && action.target.ref === "math";
     return { intent: action.do === "select" ? "reference" : "instruction", action, confidence: (isInline ? 0.9 : 0.93) * doubt };
@@ -541,6 +473,15 @@ export function interpret(entry: string, options: InterpretOptions = {}): Interp
   const isAboutMaths = tokens.some((t) => t.kind === "word" && VOCABULARY.has(words.slice(t.at, t.end).toLowerCase()));
   if (maths >= 3 && maths / (maths + foreign) >= 0.7 && !isAboutMaths && !NARRATION.test(asked)) return { intent: "unclear", word: outcome.status === "failed" ? outcome.word : null, isInstruction: false, confidence: 0.4 };
   return proseIntent(isCorrecting ? text : mended.replace(FILLER, (m) => (/^(?:um|uh|er|ah|hmm|ok|okay)/i.test(m) ? "" : m)), options);
+}
+
+/** An instruction in other words than the usual ones. */
+function looselyOf(text: string, options: InterpretOptions): Action | null {
+  for (const words of rephrased(tail(text))) {
+    const action = requestOf(words, options) ?? figureActionOf(words, options) ?? actionOf(words, options);
+    if (action && action !== "unclear") return action;
+  }
+  return null;
 }
 
 /** A lone number or letter is as likely to be a stray word as mathematics. */

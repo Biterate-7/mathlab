@@ -6,7 +6,7 @@ import { markdownToRichText } from "@/lib/notebook/markdown";
 import { useWorkspace } from "@/lib/store";
 import { useWords, words } from "@/lib/words";
 import { isBelow } from "@/lib/words/context";
-import type { Option } from "@/lib/words/plan";
+import { draftOf, type Option } from "@/lib/words/planning";
 import type { Proposal } from "@/lib/words/session";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
@@ -32,8 +32,8 @@ function Waiting({ proposal }: { proposal: Proposal }) {
   const [draft, setDraft] = useState<string | null>(null);
   const card = useRef<HTMLElement>(null);
   const option = chosen === null ? null : (options[chosen] ?? null);
-  const markdown = option?.step.kind === "text" ? option.step.markdown : null;
-  const canEdit = option !== null && !["remove", "name", "select"].includes(option.step.kind);
+  const isText = option?.step.kind === "text";
+  const editable = option && draftOf(option);
   const others = chosen === null ? [] : options.map((o, i) => ({ o, i })).filter(({ i }) => i !== chosen);
 
   useEffect(() => {
@@ -69,7 +69,7 @@ function Waiting({ proposal }: { proposal: Proposal }) {
         </div>
       ) : draft !== null ? (
         <div className="writing-surface mt-1.5 rounded border border-line-strong bg-canvas px-3 py-1.5" onKeyDown={(e) => e.key === "Escape" && setDraft(null)}>
-          {markdown === null ? (
+          {!isText ? (
             <MathField label="Edit before adding" className="text-[21px]" value={draft} onChange={setDraft} onEnter={(latex) => void words.accept(id, latex)} onEscape={() => setDraft(null)} onReady={(handle) => handle.focus("end")} />
           ) : (
             <AutoTextarea autoFocus aria-label="Edit before adding" value={draft} onChange={(e) => setDraft(e.target.value)} className="leading-6" />
@@ -100,8 +100,8 @@ function Waiting({ proposal }: { proposal: Proposal }) {
             <Check size={14} aria-hidden /> {reason === "remove" ? "Remove" : "Accept"}
           </button>
         )}
-        {canEdit && draft === null && (
-          <button type="button" onClick={() => setDraft(markdown ?? option.latex ?? "")} className={QUIET}>
+        {editable !== null && draft === null && (
+          <button type="button" onClick={() => setDraft(editable)} className={QUIET}>
             <Pencil size={13} aria-hidden /> Edit
           </button>
         )}
@@ -117,6 +117,7 @@ function Shown({ option, className, isLarge = false }: { option: Option; classNa
   if (option.step.kind === "text") return <RichTextView doc={markdownToRichText(option.step.markdown)} />;
   return (
     <>
+      {isLarge && option.step.kind === "equation" && option.step.before && <RichTextView doc={markdownToRichText(option.step.before)} />}
       {option.latex && <MathStatic latex={option.latex} display={isLarge} className={className} />}
       {option.label && <span className="ml-2 text-[12px] text-muted"><InlineText text={option.label} /></span>}
     </>

@@ -76,7 +76,7 @@ test("words that aren’t understood are kept, and nothing is sent anywhere", as
   const sent: string[] = [];
   page.on("request", (request) => request.method() !== "GET" && sent.push(request.url()));
   const notice = page.getByTestId("words-notice");
-  for (const [words, why] of [["x squared plus", "stops part way"], ["Create a sphere with radius 4", "didn’t understand"], ["Can you help me?", "didn’t understand"]] as const) {
+  for (const [words, why] of [["x squared plus", "stops part way"], ["Draw me a cylinder with a hole in it", "didn’t understand"], ["Can you help me?", "didn’t understand"]] as const) {
     await write(page, words);
     await expect(notice).toContainText(words);
     await expect(notice).toContainText(why);
@@ -103,6 +103,57 @@ test("a graph and an area can be asked for", async ({ page }) => {
   await reload(page);
   await expect(page.locator("[data-block-id]")).toHaveCount(3);
   expect(errors).toEqual([]);
+});
+
+test("figures are made in words, then changed, and the changes taken back", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  await write(page, "Create a sphere with radius 4");
+  const figure = page.locator("[data-block-type=visualisation]");
+  await expect(figure.getByLabel("Results")).toContainText("268.08");
+  await write(page, "Make it bigger");
+  await expect(figure.getByLabel("Results")).toContainText("904.77");
+  await write(page, "Turn it into a cylinder with height 5");
+  await expect(figure.getByLabel("Results")).toContainText("565.48");
+  await write(page, "undo");
+  await write(page, "undo");
+  await expect(figure.getByLabel("Results")).toContainText("268.08");
+  await write(page, "Show the area under x squared from 0 to 2 with 10 rectangles");
+  await expect(figure).toHaveCount(2);
+  // What was just made is brought into view.
+  await expect(figure.nth(1)).toBeInViewport({ ratio: 0.6 });
+  await write(page, "Make it 100 rectangles");
+  await expect(figure.nth(1).getByLabel("Results")).toContainText("2.6666");
+  await expect(figure.nth(1)).toContainText("100");
+  await reload(page);
+  await expect(figure).toHaveCount(2);
+  expect(errors).toEqual([]);
+});
+
+test("tables, steps and comparisons can be asked for", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  await write(page, "Make a table of x squared from 0 to 3");
+  await expect(page.locator("[data-block-type=table] tbody tr")).toHaveCount(4);
+  await write(page, "Show the steps for differentiating x squared times sine x");
+  await expect(page.locator("[data-block-type=text]")).toContainText("Product rule");
+  await write(page, "Where do x squared and x plus 6 meet");
+  await expect.poll(async () => (await latexIn(page)).at(-1)).toContain("-2,4");
+  expect(errors).toEqual([]);
+});
+
+test("a phrase that isn’t understood offers some that are, to press", async ({ page }) => {
+  await start(page);
+  await write(page, "x squared");
+  await page$(page).toEqual(["x^2"]);
+  await write(page, "Explain why the derivative is 2x");
+  const tries = page.getByTestId("words-notice").getByRole("group", { name: "Things to try" });
+  await expect(tries.getByRole("button")).toHaveText(["Show the steps for differentiating this", "Differentiate this"]);
+  await tries.getByRole("button", { name: "Differentiate this" }).click();
+  await expect(page.getByTestId("words-notice")).toHaveCount(0);
+  await expect.poll(async () => (await latexIn(page)).at(-1)).toContain("2x");
+  await field(page).press("ArrowUp");
+  await expect(field(page)).toHaveValue("Differentiate this");
 });
 
 test("Ctrl+K reaches the line from inside an equation, which stays selected until it is let go", async ({ page }) => {

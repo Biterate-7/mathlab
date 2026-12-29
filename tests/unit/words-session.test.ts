@@ -53,7 +53,7 @@ describe("adding what was written", () => {
   });
   it("offers back an instruction it can’t carry out", async () => {
     const s = await words();
-    for (const line of ["Explain why the discriminant is negative", "Create a sphere with radius 4"]) {
+    for (const line of ["Explain why the discriminant is negative", "Draw me a cylinder with a hole in it"]) {
       await s.write(line);
       expect(s.state().notice).toMatchObject({ kind: "problem", text: line });
     }
@@ -206,6 +206,36 @@ describe("corrections", () => {
     await s.write("redo");
     await s.settled();
     expect(s.page()).toEqual(["x^2+5x+2=0"]);
+  });
+  it("takes back one change after another, then puts them all back", async () => {
+    const s = await words();
+    await s.write("x squared");
+    await s.write("call this f");
+    await s.write("change the exponent to 3");
+    await s.write("change the exponent to 4");
+    const [block] = s.blocks();
+    const seen = [];
+    for (let i = 0; i < 4; i += 1) {
+      s.session.undo();
+      seen.push([s.page()[0], s.blocks()[0]?.metadata.name]);
+    }
+    expect(seen).toEqual([["x^3", "f"], ["x^2", "f"], ["x^2", undefined], [undefined, undefined]]);
+    for (let i = 0; i < 4; i += 1) await s.session.redo();
+    expect(s.page()).toEqual(["x^4"]);
+    expect(s.blocks()[0]).toMatchObject({ id: block!.id, metadata: { name: "f" } });
+    s.session.undo();
+    expect(s.page()).toEqual(["x^3"]);
+  });
+  it("won’t take back what was made once it has been edited by hand, however much was undone before", async () => {
+    const s = await words();
+    await s.write("x squared");
+    await s.write("change the exponent to 3");
+    s.session.undo();
+    await new Promise((r) => setTimeout(r, 5));
+    s.ws.updateBlock(s.blocks()[0]!.id, "equation", { latex: "x+99" });
+    await s.session.redo();
+    s.session.undo();
+    expect(s.page()).toEqual(["x+99"]);
   });
   it("asks which three", async () => {
     const s = await words();

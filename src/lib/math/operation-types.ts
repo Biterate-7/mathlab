@@ -23,11 +23,13 @@ export type MatrixOperation =
 
 /** Expressions are LaTeX. `variable` may be null when the expression makes it plain. */
 export type Operation =
-  | { op: "transform"; expression: string; into: "simplified" | "expanded" | "factorised" }
+  | { op: "transform"; expression: string; into: "simplified" | "expanded" | "factorised" | "completed-square" }
   | { op: "substitute"; expression: string; values: { symbol: string; value: string }[] }
   | { op: "solve"; equations: string[]; variables: string[] }
   | { op: "differentiate"; expression: string; variable: string | null; order: number; at: string | null }
   | { op: "derivative_steps"; expression: string; variable: string | null }
+  /** The line that touches a curve at a point, or the one that crosses it there at right angles. */
+  | { op: "tangent"; expression: string; variable: string | null; at: string; isNormal: boolean }
   | { op: "integrate"; expression: string; variable: string | null; from: string | null; to: string | null }
   | { op: "limit"; expression: string; variable: string | null; approaches: string; side: "both" | "left" | "right" }
   | { op: "analyse"; expression: string; variable: string | null; aspect: FunctionAspect }
