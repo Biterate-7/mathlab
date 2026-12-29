@@ -77,7 +77,7 @@ const PHRASES: Record<Kind, string[]> = {
   number: ["Show it as a decimal", "Show it as a percentage", "Show it as a fraction", "Show more decimal places", "Round it to 2 decimal places", "Round it to 3 significant figures", "Give the exact answer", "Work this out"],
   matrix: ["Find the determinant", "Find the inverse", "Find the eigenvalues", "Find the eigenvectors", "Transpose this", "Find the rank", "Find the trace"],
   vector: ["Find the magnitude", "Find the unit vector", "Find the distance between these", "Find the angle between these"],
-  complex: ["Find the modulus", "Find the argument", "Find the conjugate", "Write it in polar form", "Simplify this"],
+  complex: ["Show it on an Argand diagram", "Find the modulus", "Find the argument", "Find the conjugate", "Write it in polar form", "Simplify this"],
   derivative: ["Find where it is zero", "Show the working", "Plot the derivative", "Find the second derivative", "Evaluate it at x = …"],
   integral: ["Show the area", "Change the upper limit to …", "Change the limits to 0 and …", "Show it as a decimal"],
   tangent: ["Find the normal", "Find the turning points"],

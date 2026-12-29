@@ -1,3 +1,4 @@
+import { complexPlot } from "./argand";
 import { CompileError, compile } from "./compile";
 import { RELATIONS, argsOf, headOf, someNode } from "./mathjson";
 import type { MathIssue, MathJson } from "./types";
@@ -99,6 +100,8 @@ function classify(json: MathJson): PlotResult {
   const point = pointOf(json);
   if (point) return point;
   const head = headOf(json) ?? "";
+  const complex = head === "Equal" && definedParameter(argsOf(json)[0]!) ? null : complexPlot(json);
+  if (complex) return { status: "plot", plot: complex };
   if (!RELATIONS.has(head)) {
     if (uses(json, "y")) return failure("syntax", "Write this as an equation, such as x² + y² = 4.");
     return { status: "plot", plot: { kind: "y-of-x", f: compile(json, ["x"]) } };
@@ -135,4 +138,17 @@ function classify(json: MathJson): PlotResult {
 export function looksGraphable(latex: string): boolean {
   const withoutCommands = latex.replace(/\\(begin|end)\{[^}]*\}/g, "\\matrix ").replace(/\\[a-zA-Z]+/g, (c) => (c === "\\matrix" ? "#" : " "));
   return !withoutCommands.includes("#") && /(^|[^a-zA-Z])[xy]|[xy]([^a-zA-Z]|$)/.test(withoutCommands);
+}
+
+/** The same for complex numbers: 3 + 4i, or an equation about z. */
+export function looksComplex(latex: string): boolean {
+  if (/\\(begin|sum|prod|int)(?![a-zA-Z])/.test(latex)) return false;
+  const [left, right, extra] = latex.replace(/\\imaginaryI(?![a-zA-Z])/g, "i").replace(/\\exponentialE(?![a-zA-Z])/g, "e").replace(/\\(?:operatorname|mathrm)\{[a-zA-Z]+\}|\\[a-zA-Z]+/g, " ").split("=");
+  if (extra !== undefined || /[<>,]/.test(latex)) return false;
+  const letters = (text: string) => new Set(text.match(/[a-zA-Z]/g)?.filter((c) => c !== "e"));
+  const isNumber = (text: string) => { const found = letters(text); return found.size === 1 && found.has("i"); };
+  if (right === undefined) return isNumber(left!);
+  if (/^\s*[a-hj-wzA-Z](_\w|_\{\w+\})?\s*$/.test(left!)) return isNumber(right);
+  const all = letters(left! + right);
+  return all.has("z") && [...all].every((c) => c === "z" || c === "i");
 }

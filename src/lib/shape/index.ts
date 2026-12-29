@@ -1,5 +1,6 @@
+import { complexNumber } from "@/lib/math/argand";
 import { compile } from "@/lib/math/compile";
-import { canWrite, latexOf, significant } from "@/lib/math/formula";
+import { add, canWrite, latexOf, significant, times } from "@/lib/math/formula";
 import { RELATIONS, argsOf, headOf, someNode } from "@/lib/math/mathjson";
 import { definedParameter, pathOf, tupleOf } from "@/lib/math/plot";
 import type { MathJson } from "@/lib/math/types";
@@ -40,6 +41,8 @@ function read(json: MathJson, window: Window): Shape | null {
   }
   const point = pointAt(json);
   if (point) return point;
+  const number = complexNumber(json);
+  if (number) return complexAt(number.name, ...number.at);
   if (!RELATIONS.has(headOf(json) ?? "")) return uses(json, "y") ? null : functionOf(json, "x", (right) => right);
   if (headOf(json) !== "Equal") return null;
   const [left, right] = argsOf(json) as [MathJson, MathJson];
@@ -92,6 +95,19 @@ function pointAt(json: MathJson): Shape | null {
     shift: (dx, dy, w) => make(snapX(px + dx, w), snapY(py + dy, w)),
   });
   return make(x, y);
+}
+
+/** A complex number, which stays one when it is moved onto an axis: 3 + 0i is still a point, and 3 would be a line. */
+function complexAt(name: string | null, re: number, im: number): Shape {
+  const imaginary: MathJson = im === 0 ? ["Multiply", 0, "i"] : times(im, "i");
+  const number = im === 0 ? ["Add", re, imaginary] : add(re, imaginary);
+  return {
+    name: "Complex number",
+    json: name === null ? number : ["Equal", name, number],
+    controls: () => [{ id: "point", label: name ?? "Complex number", x: re, y: im, moves: "both" }],
+    drag: (_, to, w) => complexAt(name, snapX(to.x, w), snapY(to.y, w)),
+    shift: (dx, dy, w) => complexAt(name, snapX(re + dx, w), snapY(im + dy, w)),
+  };
 }
 
 /** Circles and upright ellipses, whichever way their equation is written. */

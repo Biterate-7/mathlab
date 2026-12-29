@@ -232,3 +232,27 @@ test("an equation can be graphed, and hovering a curve reads off its coordinates
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + unit);
   await expect(graph.getByTestId("trace")).toContainText(/^\((0|−?0\.0\d*), −(1|0\.99\d*)\)$/);
 });
+
+test("complex numbers and equations in z are drawn as they are typed", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const graph = await add(page, "Graph", "z=3+4i");
+  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(graph.locator("math-field").nth(1)).toBeFocused();
+  // Typed as on a keyboard: without Shift, that key is a backslash.
+  await page.keyboard.press("Shift+Backslash");
+  await page.keyboard.type("z-1");
+  await page.keyboard.press("Shift+Backslash");
+  await page.keyboard.type("=2");
+  await expect.poll(async () => drawn(await curvePath(graph, COLORS.red))).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(graph.locator("math-field").nth(2)).toBeFocused();
+  await page.keyboard.type("arg(z)=pi/4");
+  await expect.poll(async () => (await curvePath(graph, COLORS.green)).some((d) => d.length > 20)).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(graph.locator("math-field").nth(3)).toBeFocused();
+  await page.keyboard.type("z^2=-1");
+  await expect(graph.getByText("Both sides have to be real")).toBeVisible();
+  expect(errors).toEqual([]);
+});

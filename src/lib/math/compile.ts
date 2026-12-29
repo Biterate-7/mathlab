@@ -175,7 +175,7 @@ function compileNode(json: MathJson, slots: Slots): Compiled {
     const constant = CONSTANTS[json];
     if (constant !== undefined) return () => constant;
     if (json === "i" || json === "ImaginaryUnit") {
-      return fail("unsupported", "Complex numbers can’t be graphed here.");
+      return fail("unsupported", "Complex numbers are graphed on their own, as in 3 + 4i or |z| = 2.");
     }
     return fail("undefined-symbol", `${displaySymbol(json)} has no value here. Graphs can use x and y.`);
   }

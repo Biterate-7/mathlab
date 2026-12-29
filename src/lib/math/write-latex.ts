@@ -178,6 +178,10 @@ function write(json: MathJson): string {
     case "Sqrt": return `\\sqrt{${inside(a)}}`;
     case "Root": return b === 2 ? `\\sqrt{${inside(a)}}` : `\\sqrt[${write(b)}]{${inside(a)}}`;
     case "Abs": { const text = inside(a); return isTall(text) ? `\\left|${text}\\right|` : `|${text}|`; }
+    // Without brackets, Re z wouldn't be read back.
+    case "Argument": return `\\arg${bracket(inside(a))}`;
+    case "Real": return `\\operatorname{Re}${bracket(inside(a))}`;
+    case "Imaginary": return `\\operatorname{Im}${bracket(inside(a))}`;
     case "Factorial": return `${within(a, ATOM)}!`;
     case "Degrees": return `${within(a, ATOM)}^\\circ`;
     case "Percent": return `${within(a, ATOM)}\\%`;

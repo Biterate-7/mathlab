@@ -130,6 +130,8 @@ const FUNCTIONS: [string, string][] = Object.entries({
   Sin: "sine|sin", Cos: "cosine|cos", Tan: "tangent|tan",
   Sec: "secant|sec", Csc: "cosecant|cosec|csc", Cot: "cotangent|cot",
   Ln: "natural logarithm|natural log|ln|l n", Log: "logarithm|log",
+  // Written by TYPED, since these are words more often than functions.
+  Argument: "argumentof", Real: "realpartof", Imaginary: "imaginarypartof",
 }).flatMap(([head, phrases]) => phrases.split("|").map((p): [string, string] => [p, head]));
 
 const CONSTANTS: [string, string][] = [
@@ -170,6 +172,8 @@ const REPAIRS: [RegExp, string][] = [
 
 /** How functions, powers and matrices are typed on a computer. */
 const TYPED: [RegExp, string][] = [
+  // Only in an equation, such as arg(z) = π/4. "Find arg z" asks for it to be worked out.
+  [/\barg(?=\s?(?:\(|z\b)[^=]*=)/gi, " argumentof "], [/\bre(?=\s?(?:\(|z\b)[^=]*=)/gi, " realpartof "], [/\bim(?=\s?(?:\(|z\b)[^=]*=)/gi, " imaginarypartof "],
   [/\*\*/g, "^"], [/\bsqrt\b/gi, " square root of "], [/\bcbrt\b/gi, " cube root of "], [/\babs ?\(([^()|]*)\)/gi, " |$1| "], [/\babs(?= ?\()/gi, " absolute value of "], [/\bexp ?\(/gi, " e^("],
   [/\ba(sin|cos|tan)(?= ?\()/gi, "arc$1"], [/\blog(?:_\{?|)(\d+)\}? ?(?=\(|[a-z]\b)/gi, " log base $1 of "], [/\b(sin|cos|tan|sec|cot|ln|log)(x|theta)\b/gi, "$1 $2"], [/\bint (?=.*\bd ?[a-z]\b)/gi, " integral of "],
   [/\[\s*\[([^[\]]+)\]\s*[,;]\s*\[([^[\]]+)\]\s*(?:[,;]\s*\[([^[\]]+)\]\s*)?\]/g, " matrix $1; $2; $3 "], [/\[\s*([^[\];]+(?:;[^[\];]+)+)\]/g, " matrix $1 "], [/(\bmatrix [^;]+;[^;]+); (?=\s|$)/g, "$1 "],

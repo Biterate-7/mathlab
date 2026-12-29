@@ -11,7 +11,7 @@ export const LEXICON = {
   // ------------------------------------------------ asking for something
   find: `find|find out|calculate|work out|determine|compute|get|give|tell|list|identify|locate|state|spot|see|know|figure out|obtain|look for|discover|provide|what|which|how|want|need|look at|let me see|let me know|
     read off|pick out|establish|search for|check|test|explore|investigate|discuss|describe|report|analyse|analyze|study|examine|do|go|take|is there|are there|have|happen|start|ask|say|use|apply|perform|carry out|run|try|put|write down|write out`,
-  show: "show|display|reveal|present|bring up|let me look at|demonstrate|illustrate",
+  show: "show|display|reveal|present|bring up|let me look at|demonstrate|illustrate|represent",
   mark: "mark|label|highlight|pinpoint|put a dot|put dot|put a point|indicate|annotate|circle|flag|point out|add label|put label|show label|add dot|add marker|add point|emphasise|dot|show where|tag|identify on|mark on|label on",
   make: "make|break|break up|break down|split|create|build|construct|produce|generate|turn into|convert|convert to|change to|write|rewrite|express|put into|put it into|give in|transform into|separate|split up|resolve|put in|recast|rephrase|separate into|set|made|be made|stick|pop|throw|whack|bung",
   where: "where|at what point|at which point|when|for what value|for which value|for what x|what value|which value|what value of x|which value of x|what x|which x|at what x|at which x|whereabouts|position|location|place|coordinate|value|which point|what point|what interval|which interval|on what interval|over what interval|for what interval|which x value|what x value|which of the value|over which value|over which value of x|over what value|over what value of x|for which x value|on which part|which part|what part",
@@ -124,7 +124,7 @@ export const LEXICON = {
   bigger: "bigger|larger|taller|enlarge|increase the size|expand the size|big|large|full size|make big|blow it up|more space|double the size|too small|expand the graph|expand the picture|blow up the graph|blow up the picture|scale up|increase the graph size|graph size bigger|increase size",
   smaller: "smaller|shorter|shrink|reduce the size|decrease the size|small|tiny|less space|compact size|half the size|too big|too large|scale down|decrease the graph size|reduce the graph size|halve the size",
   picture: "graph|plot|chart|diagram|picture|axis|drawing|sketch|figure",
-  graphs: "graph|plot|chart|diagram|drawing|sketch",
+  graphs: "graph|plot|chart|diagram|drawing|sketch|argand diagram|argand|argand plane|complex plane",
   grid: "grid|gridline|grid line|square in the background|background line|graph paper|line in the background",
   numbers: "number on the axis|axis label|axis number|label on the axis|scale number|axis scale|tick label|tick|number along the axis|axis value",
   hide: "hide|take off|turn off|switch off|get rid of|remove|delete|erase|drop|clear|take away|lose|no|without|rub out|disappear|not show|knock off|knock|do not want|take out of|do not show|stop show|away with|no more|ditch|scrap|kill",
@@ -231,7 +231,8 @@ export const LEXICON = {
   distribution: "poisson|geometric distribution|exponential distribution|uniform distribution|t distribution|hypergeometric|cumulative",
   expected: "expected value|expectation|expected number",
   chart: "histogram|bar chart|box plot|boxplot|box and whisker|scatter plot|scatter graph|scatter diagram|pie chart|stem and leaf|cumulative frequency|dot plot|frequency polygon",
-  construct: "construct a|bisector|perpendicular bisector|loci|locus|compass|protractor|tessellation|similar triangle|congruent|parallelogram|trapezoid shape|hexagon|pentagon|polygon",
+  locus: "locus|loci",
+  construct: "construct a|bisector|perpendicular bisector|compass|protractor|tessellation|similar triangle|congruent|parallelogram|trapezoid shape|hexagon|pentagon|polygon",
 } as const satisfies Record<string, string>;
 
 export type Concept = keyof typeof LEXICON;

@@ -264,6 +264,8 @@ function pairOf(s: Sentence): Target[] {
   if (targets.length === 1 && s.has("original")) return [{ ref: "original" }, { ref: "current" }];
   return targets.length === 1 && targets[0]!.ref !== "math" ? [{ ref: "all" }] : targets;
 }
+/** About complex numbers: one is written down, or whatever is being worked on is said to be one. */
+const isOfComplex = (s: Sentence): boolean => (s.subjects.length > 0 ? s.subjects.every((x) => hasI(x.readings[0]!.json) || variablesIn(x.readings[0]!.json).join() === "z") : s.parts.unknown.length === 0);
 const NOUNS: Concept[] = ["graphs", "picture", "plot", "subject", "point"];
 /** Ideas that ask for the same thing from another side, and would otherwise count against it. */
 const WHERE: Concept[] = [...NOUNS, "where", "find", "show", "answer"];
@@ -327,6 +329,12 @@ const FUNCTIONS: Intent[] = [
       const [target, ...others] = s.targets();
       return { do: "graph", target: target!, others, range: range && range[0] !== null && range[1] !== null ? [range[0], range[1]] : null, isAdded: false };
     },
+  },
+  {
+    id: "plot_complex", group: "functions", ways: ["draw complex", "plot complex", "show complex graphs", "graphs complex", "draw locus", "plot locus", "show locus", "find locus", "graphs locus", "locus"], with: [...NOUNS, "find", "show", "draw", "plot", "look", "make", "answer", "complex", "equal", "modulus"], not: ["add", "another", "mark"], takes: 6,
+    // A locus is given by an equation in z. One of points that are only described has to be constructed.
+    when: isOfComplex,
+    build: (s) => { const [target, ...others] = s.targets(); return { do: "graph", target: target!, others, range: null, isAdded: false }; },
   },
   {
     id: "add_to_graph", group: "functions", ways: ["add graphs", "add subject", "add another", "add:0.95", "another graphs", "another draw", "add plot", "add draw", "another plot"], with: [...NOUNS, "another", "add", "draw", "plot", "axes", "more", "derivative", "original", "modified", "find", "show"],
@@ -618,7 +626,7 @@ const WORKSPACE: Intent[] = [
     },
   },
   {
-    id: "mark", group: "workspace", ways: ["mark point", "mark", "add point"], with: ["graphs", "picture", "plot", "add", "find", "point"], when: (s) => s.subjects.length === 1 && isTuple(s.subjects[0]!.readings[0]!.json),
+    id: "mark", group: "workspace", ways: ["mark point", "mark", "add point"], with: ["graphs", "picture", "plot", "add", "find", "point"], when: (s) => s.subjects.length === 1 && (isTuple(s.subjects[0]!.readings[0]!.json) || hasI(s.subjects[0]!.readings[0]!.json)),
     build: (s) => ({ do: "graph", target: s.target(), others: [], range: null, isAdded: true }),
   },
   {
@@ -767,6 +775,7 @@ const UNSUPPORTED: { ways: string[]; topic: string; message: string; instead: st
   { ways: ["distribution", "distribution probability", "distribution expected"], topic: "other distributions", message: "MathLab knows the binomial and normal distributions, and no others yet.", instead: ["The probability of exactly 3 successes in 10 trials with probability 0.4"] },
   { ways: ["chart", "chart draw", "chart data"], topic: "statistical charts", message: "MathLab can’t draw statistical charts yet. It can summarise the numbers in a table.", instead: ["Summarise 2, 4, 4, 5, 9"] },
   { ways: ["construct"], topic: "geometric constructions", message: "Constructions are made on a diagram. Draw a shape or a line first, and then say what to construct on it.", instead: ["Draw a triangle ABC", "Draw a cylinder with radius 2 and height 5"] },
+  { ways: ["locus"], topic: "loci", message: "MathLab can draw a locus from its equation, but it can’t work one out from a description.", instead: ["Plot |z - 1| = 2"], when: (s) => !isOfComplex(s) },
   { ways: ["inversefunction"], topic: "inverse functions", message: "MathLab can’t find inverse functions in one step yet. Rearrange for the other letter instead.", instead: ["Make x the subject"] },
 ];
 /** Things that say an impossible request is only being described, or done another way. */

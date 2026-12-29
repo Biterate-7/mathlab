@@ -1,9 +1,10 @@
 import { argsOf, headOf, RELATIONS } from "@/lib/math/mathjson";
 import type { OperationValue } from "@/lib/math/operation-types";
+import { looksComplex } from "@/lib/math/plot";
 import { formulaOf } from "@/lib/notebook/figure-definitions";
 import { curvesOn, derivativeIn, isFact, sourceOf, type Entry, type Scene } from "./context";
 import { variablesIn } from "./grammar";
-import type { Action } from "./interpret";
+import type { Action, Target } from "./interpret";
 import {
   answeredFor, attempt, byEngine, combinations, drawnFrom, fail, fromOf, givenOf, located, MADE, operate, ranked, rawOf, subjectsOf, write, type Option, type Plan, type PlanContext, type Subject,
 } from "./planning";
@@ -227,6 +228,8 @@ export async function planBetween({ targets, from, to, isDrawn }: Asked<"between
 
 /** Whether something has a height for every x and y, which a flat graph can't show. */
 async function isSurface(latex: string, { math }: PlanContext): Promise<boolean> {
+  // z = 3 + 4i is a complex number, and z = x² + y² a surface.
+  if (looksComplex(latex)) return false;
   if (/^\s*z\s*=/.test(latex) || /^\s*[a-zA-Z]\s*(?:\\left)?\(\s*x\s*,\s*y\s*(?:\\right)?\)\s*=/.test(latex)) return true;
   const parsed = await math("read", { latex });
   if (parsed.status !== "parsed" || RELATIONS.has(headOf(parsed.json) ?? "") || (headOf(parsed.json) === "Delimiter" && headOf(argsOf(parsed.json)[0] ?? 0) === "Sequence")) return false;
@@ -241,7 +244,9 @@ async function derivativeOf({ scene, math, variable }: PlanContext): Promise<Sub
   return { latex: operand ?? latex, entry: null, weight: 1, choices: [] };
 }
 
-export async function planGraph({ target, others, range, isAdded }: Asked<"graph">, context: PlanContext): Promise<Plan> {
+export async function planGraph({ target: asked, others, range, isAdded }: Asked<"graph">, context: PlanContext): Promise<Plan> {
+  // "Plot z" means the number called that. The letter alone is nothing to draw.
+  const target: Target = asked.ref === "math" && asked.readings[0]?.json === "z" ? { ref: "named", name: "z" } : asked;
   const isNew = target.ref === "current" && target.as === "derivative" && others.length === 0 && context.scene.current !== null && !derivativeIn(context.scene);
   const ways = isNew ? [[await derivativeOf(context)]] : combinations([target, ...others], context.scene);
   if (others.length === 0 && !isAdded && (await isSurface(ways[0]![0]!.latex, context))) return surfacePlan(ways.map((way) => way[0]!), context);
