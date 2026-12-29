@@ -53,6 +53,8 @@ export const graphExpressionSchema = z.object({
   latex: z.string(),
   color: graphColorSchema.catch("blue"),
   visible: z.boolean().catch(true),
+  /** A point that has been marked, with its coordinates written beside it. */
+  isMarked: z.boolean().optional().catch(undefined),
 });
 export type GraphExpression = z.infer<typeof graphExpressionSchema>;
 

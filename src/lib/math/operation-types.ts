@@ -9,7 +9,10 @@ export type FunctionAspect =
   | "stationary_points"
   | "monotonicity"
   | "asymptotes"
-  | "symmetry";
+  | "symmetry"
+  | "inflections"
+  | "concavity"
+  | "continuity";
 
 export type MatrixOperation =
   | "determinant"
@@ -19,7 +22,42 @@ export type MatrixOperation =
   | "add"
   | "eigenvalues"
   | "trace"
-  | "rank";
+  | "rank"
+  | "eigenvectors";
+
+export type PolynomialOperation = "partial-fractions" | "divide" | "coefficient" | "degree";
+
+export type StatisticsMeasure =
+  | "mean" | "median" | "mode" | "range" | "variance" | "standard-deviation" | "quartiles" | "interquartile-range" | "sum" | "count" | "maximum" | "minimum"
+  | "summary" | "correlation" | "regression";
+
+export type Distribution = { kind: "binomial"; trials: string; chance: string } | { kind: "normal"; mean: string; deviation: string };
+export type ProbabilityRange = { relation: "=" | "<" | "<=" | ">" | ">="; value: string } | { between: [string, string] };
+
+export type VectorOperation = "dot" | "cross" | "magnitude" | "unit" | "angle" | "distance" | "midpoint";
+export type ComplexOperation = "modulus" | "argument" | "conjugate" | "real-part" | "imaginary-part" | "polar-form";
+
+/** How a graph is moved. Distances and factors are LaTeX, and whatever isn't given stays as it is. */
+export interface CurveMove {
+  right?: string;
+  up?: string;
+  /** Away from the y-axis, by this factor. */
+  stretchAcross?: string;
+  /** Away from the x-axis, by this factor. */
+  stretchUp?: string;
+  /** In the x-axis. */
+  isFlipped?: boolean;
+  /** In the y-axis. */
+  isMirrored?: boolean;
+}
+
+export interface NumberStyle {
+  as: "decimal" | "fraction" | "percent";
+  /** Null for as many as show seven figures. */
+  places: number | null;
+  /** Significant figures, in place of `places`. */
+  figures?: number;
+}
 
 /** Expressions are LaTeX. `variable` may be null when the expression makes it plain. */
 export type Operation =
@@ -35,7 +73,18 @@ export type Operation =
   | { op: "analyse"; expression: string; variable: string | null; aspect: FunctionAspect }
   | { op: "compare"; first: string; second: string; variable: string | null }
   | { op: "table"; expressions: string[]; variable: string | null; from: number; to: number; rows: number }
-  | { op: "matrix"; operation: MatrixOperation; matrices: string[] };
+  | { op: "matrix"; operation: MatrixOperation; matrices: string[] }
+  /** `by` is what to divide by, unless `expression` is already a fraction. `power` picks out a coefficient. */
+  | { op: "polynomial"; operation: PolynomialOperation; expression: string; by: string | null; power: number | null; variable: string | null }
+  | { op: "statistics"; measure: StatisticsMeasure; data: string[][] }
+  | { op: "probability"; distribution: Distribution; range: ProbabilityRange }
+  | { op: "vector"; operation: VectorOperation; vectors: string[] }
+  | { op: "complex"; operation: ComplexOperation; value: string }
+  /** The largest or smallest value between two ends. */
+  | { op: "extreme"; expression: string; variable: string | null; wants: "maximum" | "minimum"; from: string; to: string }
+  | { op: "move_curve"; expression: string; variable: string | null; move: CurveMove }
+  /** The same lines with their numbers written another way. */
+  | { op: "present"; lines: string[]; style: NumberStyle };
 
 /**
  * How far an answer has been tested. "verified" means a second method agreed;

@@ -1,18 +1,27 @@
 import { answer, describe, pointLatex, show, type Described } from "./answer";
 import { compareFunctions } from "./compare";
 import { compile } from "./compile";
+import { concavity, continuity, inflections } from "./curvature";
 import { box, ce, isInexact, limited, OperationError, stop, toLatex, type Expr } from "./engine";
 import { formatDecimal } from "./evaluate";
 import {
   asymptotesOf, covers, derivativeOf, domainOf, limitAt, only, rangeOf, setLatex, singularitiesOf, stationaryPoints, symmetryOf, trendsOf, type Domain,
 } from "./functions";
+import { solveInequality } from "./inequality";
 import { solveSystem } from "./linear";
 import { headOf, someNode } from "./mathjson";
 import { operateOnMatrices } from "./matrix";
+import { extreme } from "./extremes";
+import { moveCurve } from "./moves";
 import { compareAt, computed, hasCorner, numeric, orderedNames, quadrature, sameEverywhere, slopeOf, verified, type RealFunction } from "./numeric";
 import type { Operation, OperationResult, OperationValue, ResultPart } from "./operation-types";
+import { operateOnPolynomial } from "./polynomials";
+import { present } from "./present";
+import { probability } from "./probability";
+import { measureData } from "./statistics";
 import { derivativeSteps } from "./steps";
 import { jsonOf, nameLatex, readSubject, readValue, variableOf, type Subject } from "./subject";
+import { operateOnComplex, operateOnVectors } from "./vectors";
 import { condensed, realZeros, symbolicSolutions, turns, type Zeros } from "./zeros";
 
 /**
@@ -49,6 +58,14 @@ function run(o: Operation): OperationValue {
     case "compare": return compareFunctions(o.first, o.second, o.variable);
     case "table": return table(o);
     case "matrix": return operateOnMatrices(o.operation, o.matrices);
+    case "polynomial": return operateOnPolynomial(o.operation, o.expression, o.by, o.variable, o.power);
+    case "statistics": return measureData(o.measure, o.data);
+    case "probability": return probability(o.distribution, o.range);
+    case "vector": return operateOnVectors(o.operation, o.vectors);
+    case "complex": return operateOnComplex(o.operation, o.value);
+    case "extreme": return extreme(o.expression, o.variable, o.wants, o.from, o.to);
+    case "move_curve": return moveCurve(o.expression, o.variable, o.move);
+    case "present": return present(o.lines, o.style);
   }
 }
 
@@ -225,6 +242,8 @@ function substitute(latex: string, values: { symbol: string; value: string }[]):
 function solve(equations: string[], variables: string[]): OperationValue {
   if (equations.length === 0) stop("incomplete", "There is no equation to solve.");
   if (equations.length > 1 || variables.length > 1) return solveSystem(equations, variables);
+  const inequality = solveInequality(equations[0]!, variables[0] ?? null);
+  if (inequality) return inequality;
   const subject = readSubject(equations[0]!);
   const notes: string[] = [];
   let { body } = subject;
@@ -577,6 +596,9 @@ function analyse(latex: string, asked: string | null, aspect: Extract<Operation,
   const list = (parts: ResultPart[]) => parts.map((p) => p.latex).join(",\\quad ");
 
   switch (aspect) {
+    case "inflections": return inflections(subject, variable);
+    case "concavity": return concavity(subject, variable);
+    case "continuity": return continuity(subject, variable);
     case "domain": {
       const domain = domainOf(subject, variable);
       const notes = domain.repeating ? ["Here $n$ is any integer."] : [];

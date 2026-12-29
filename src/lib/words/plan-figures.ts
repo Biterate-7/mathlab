@@ -1,8 +1,9 @@
 import { describeFigure, figureDefinitions, figureLabel, formulaOf, integralLatex, readIntegral, readSum, sumLatex } from "@/lib/notebook/figure-definitions";
-import type { Figure, FigureKind, FigureOf } from "@/lib/notebook/figures";
+import type { Figure, FigureKind, FigureOf, Shape } from "@/lib/notebook/figures";
 import type { BlockOf } from "@/lib/notebook/model";
 import { trackOf } from "@/lib/visualisation/playback";
 import { workOut } from "@/lib/visualisation/worked";
+import type { Check } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
 import { alike, edited, newSolid, settled, suits, whatIn, type FigureEdit } from "./figure-edits";
 import type { FigureAction } from "./figure-words";
@@ -131,6 +132,64 @@ async function planPicture({ view, target }: Asked<"picture">, context: PlanCont
   if (view) fail("Only a sum with limits can be shown like that, such as “the sum of k squared from 1 to 10”.");
   if (subjects.some((s) => readIntegral(s.entry?.latex ?? s.latex))) return planArea({ do: "area", from: null, to: null, method: "none", strips: null, target }, context);
   return draw({ do: "graph", target, others: [], range: null, isAdded: false });
+}
+
+// -------------------------------------------------------------- measuring
+
+const MEASURE = { volume: "volume", surface: "surface area", section: "area of the cut" } as const;
+const EXAMPLE: Record<Shape, string> = { cube: "sides of 3", cuboid: "length 2, width 3 and height 4", sphere: "radius 4", cylinder: "radius 2 and height 5", cone: "radius 3 and height 5", plane: "length 2 and width 3" };
+type Size = { symbol: string; formula: string; latex: string; exact: boolean; decimal: string | null; check: Check };
+
+/** How big a solid on the page is, from the same working as is shown beside it. */
+export async function planMeasure({ of, shape }: Extract<Action, { do: "measure" }>, context: PlanContext): Promise<Plan> {
+  const isSolid = ({ content: { figure } }: Shown) => (shape === null ? ["solid", "revolution", "form"].includes(figure.kind) : figure.kind === "solid" && figure.shape === shape);
+  const selected = selectedIn(context);
+  const block = selected && isSolid(selected) ? selected : shownIn(context).findLast(isSolid);
+  const what = of.map((m) => MEASURE[m]).join(" and ");
+  if (!block) return fail(`There’s no ${shape ?? "solid"} on this page to find the ${what} of.`, [`Draw a ${shape ?? "cylinder"} with ${EXAMPLE[shape ?? "cylinder"]}`]);
+  const { figure } = block.content;
+  const summary = `Find the ${what}`;
+  const line = ({ symbol, formula, latex, exact, decimal, check }: Size): Option => {
+    const written = `${symbol}=${formula}${exact ? "=" : "\\approx "}${latex}${decimal ? `${isShort(latex, decimal) ? "=" : "\\approx "}${decimal}` : ""}`;
+    return { latex: written, label: null, note: null, weight: 1, choices: [], step: { kind: "equation", latex: written, from: [], origin: { author: "engine", operation: "measure", check, operand: latex } } };
+  };
+  if (figure.kind === "solid") {
+    const { radius, height, width, length, section } = figure;
+    const result = await context.math("solid", { shape: figure.shape, radius, height, width, length, section });
+    if (result.status === "issue") return fail(result.issue.message);
+    const { measurements, section: cut } = result.value;
+    const sizes = of.map((m): Size => {
+      if (m === "section") return cut ? { ...cut, symbol: "A", check: { status: "computed", how: "Worked out from the formula." } } : fail(`The ${figure.shape} isn’t cut anywhere yet.`, ["Cut it in half"]);
+      return measurements.find((x) => (m === "volume" ? x.name === "Volume" : x.name !== "Volume")) ?? fail("A plane is flat, so it has no volume.", ["Find the area"]);
+    });
+    return several(summary, sizes.map(line));
+  }
+  if (figure.kind === "revolution" && of.join() === "volume") {
+    const { expression, from, to, axis, parameters } = figure;
+    const result = await context.math("revolution", { expression, from, to, axis, parameters: parameters.map(({ symbol, value }) => ({ symbol, value })) });
+    if (result.status === "issue") return fail(result.issue.message);
+    const { volume, integral, method } = result.value;
+    return several(summary, [line({ ...volume, symbol: "V", formula: integral, check: { status: "computed", how: method } })]);
+  }
+  // A drawn solid is only measured as it is built.
+  const { facts, issue } = await workOut(figure, context.math);
+  if (issue) return fail(issue.message);
+  const found = of.map((m) => facts.find((f) => f.name === { volume: "Volume", surface: "Surface area", section: "" }[m]) ?? fail(`MathLab can’t work out the ${MEASURE[m]} of this one.`));
+  return several(summary, found.map(({ latex }): Option => ({ latex, label: null, note: null, weight: 1, choices: [], step: { kind: "equation", latex, from: [], origin: { author: "engine", operation: "measure", check: { status: "computed", how: "Worked out from the shape as it is drawn." }, operand: null } } })));
+}
+/** 729/8 is 91.125 exactly, and 15π is only near 47.124. */
+const isShort = (latex: string, decimal: string): boolean => {
+  const [, top, bottom] = /^\\frac\{(\d+)\}\{(\d+)\}$/.exec(latex) ?? [];
+  if (top === undefined || !/^\d+(?:\.\d+)?$/.test(decimal)) return false;
+  const [whole, places = ""] = decimal.split(".");
+  return BigInt(top) * 10n ** BigInt(places.length) === BigInt(whole! + places) * BigInt(bottom!);
+};
+/** Volume and surface area together are one line. */
+function several(summary: string, options: Option[]): Plan {
+  const [first, ...others] = options as [Option, ...Option[]];
+  if (others.length === 0) return { summary, options: [first] };
+  const latex = options.map((o) => o.latex).join(",\\quad ");
+  return { summary, options: [{ ...first, latex, step: { ...(first.step as Extract<Option["step"], { kind: "equation" }>), latex, origin: { ...(first.step as Extract<Option["step"], { kind: "equation" }>).origin!, operand: null } } }] };
 }
 
 // --------------------------------------------------------------- changing

@@ -1,6 +1,7 @@
 import { headOf } from "@/lib/math/mathjson";
-import type { FunctionAspect, MatrixOperation } from "@/lib/math/operation-types";
+import type { ComplexOperation, CurveMove, FunctionAspect, MatrixOperation, NumberStyle, PolynomialOperation, StatisticsMeasure, VectorOperation } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
+import type { Shape } from "@/lib/notebook/figures";
 import type { Edit, Slot } from "./edits";
 import { figureActionOf, type FigureAction } from "./figure-words";
 import { isAmbiguous, isRelation, parseWords, type Preferences, type Reading } from "./grammar";
@@ -20,28 +21,36 @@ import { isMaths, repairsIn, tidy, tokenise } from "./tokens";
 export type Target =
   /** "last" is the latest on the page or waiting, "previous" the one before what is being worked on. */
   | { ref: "previous" | "last" | "all" }
-  /** "The derivative" is one that has been worked out, or could be. */
-  | { ref: "current"; as?: "derivative" }
-  | { ref: "nth"; n: number }
+  /**
+   * "The derivative" is one that has been worked out, or could be. "source" is
+   * for what was never said to be the derivative: after d/dx(x³) = 3x², "find
+   * the turning points" is about x³.
+   */
+  | { ref: "current"; as?: "derivative" | "source" }
+  /** Counted among the curves of a graph, where there is one with that many, or else the lines of the page. */
+  | { ref: "nth"; n: number; of?: "curve" }
   /** By the label it was given, or as a function's letter. */
   | { ref: "named"; name: string }
+  /** Something as it was before it was last changed, and as it is now. */
+  | { ref: "original" | "modified" }
   | { ref: "math"; readings: Reading[] };
 
 export type SideOperation = "add" | "subtract" | "multiply" | "divide" | "square" | "cube" | "square root" | "ln";
 
 export type Action =
   | { do: "transform"; into: "simplified" | "expanded" | "factorised" | "completed-square"; target: Target }
-  | { do: "differentiate"; variable: string | null; order: number; at: Reading[] | null; target: Target }
+  | { do: "differentiate"; variable: string | null; order: number; at: Reading[] | null; target: Target; /** Both sides of an equation, rather than a formula. */ isImplicit?: boolean }
   | { do: "integrate"; variable: string | null; from: MathJson | null; to: MathJson | null; target: Target }
   | { do: "limit"; variable: string; approaches: MathJson; target: Target }
   /** `equals` is what it should come to, when that isn't written in it. */
-  | { do: "solve"; variables: string[]; target: Target; equals?: MathJson | null }
+  | { do: "solve"; variables: string[]; target: Target; equals?: MathJson | null; /** It was the roots that were asked for. */ isRoots?: boolean; /** Where it is more or less than that, rather than equal to it. */ relation?: "<" | ">" }
   /** `from` is an equation whose value for its letter is put in, as in "substitute equation two into equation one". */
   | { do: "substitute"; symbol: string | null; value: Reading[]; from: Target | null; target: Target }
   | { do: "evaluate"; target: Target }
   | { do: "both-sides"; operation: SideOperation; value: Reading[] | null; target: Target }
   | { do: "move"; term: Reading[]; target: Target }
-  | { do: "analyse"; aspect: FunctionAspect; target: Target }
+  /** `only` keeps the parts asked for, as when someone wants the highest point and not the lowest. */
+  | { do: "analyse"; aspect: FunctionAspect; only?: Part; target: Target }
   /** `others` are drawn with it. `isAdded` puts them on a graph that is already there. */
   | { do: "graph"; target: Target; others: Target[]; range: [number, number] | null; isAdded: boolean }
   /** `of` is something other than a derivative, which has no worked steps. */
@@ -53,10 +62,76 @@ export type Action =
   /** The area between two curves, or between one and the axis. */
   | { do: "between"; from: MathJson | null; to: MathJson | null; targets: Target[]; /** Asked for as a picture. */ isDrawn: boolean }
   | FigureAction
+  /** How big a solid on the page is. */
+  | { do: "measure"; of: SolidMeasure[]; shape: Shape | null }
+  | { do: "polynomial"; operation: PolynomialOperation; by: Reading[] | null; /** The term whose coefficient is wanted. */ term: Reading[] | null; /** Which half of a division is wanted. */ part: "quotient" | "remainder" | null; variable: string | null; target: Target }
+  /** Without `data`, the numbers in the table being worked on. */
+  | { do: "statistics"; measure: StatisticsMeasure; data: Reading[][] | null }
+  /** Numbers written down, to ask things about. */
+  | { do: "data"; lists: Reading[][] }
+  | { do: "probability"; distribution: ChanceModel; range: ChanceRange }
+  /** The mean or spread of a distribution, or of values with their own chances. */
+  | { do: "moment"; of: "mean" | "variance" | "standard-deviation"; distribution: ChanceModel | { kind: "listed"; values: Reading[]; chances: Reading[] } }
+  | { do: "count"; ways: "combinations" | "permutations"; from: Reading; taking: Reading }
+  | { do: "vector"; operation: VectorOperation; targets: Target[] }
+  | { do: "complex"; operation: ComplexOperation; target: Target }
+  | { do: "move-curve"; move: CurveMove; target: Target }
+  /** The largest or smallest value between two ends. */
+  | { do: "extreme"; wants: "maximum" | "minimum"; from: MathJson; to: MathJson; target: Target }
+  /** Puts points of interest on the graph. */
+  | { do: "mark"; what: Interest[]; target: Target; others: Target[] }
+  | { do: "change-graph"; change: GraphChange }
+  | { do: "change-table"; change: TableChange }
+  /** Writes the numbers of an answer another way. */
+  | { do: "present"; style: NumberStyle | "exact" | "more" | "fewer"; target: Target }
+  /** The ends of an integral that has been worked out. */
+  | { do: "change-limits"; from: MathJson | null; to: MathJson | null }
+  /** Written down, as one step of several. */
+  | { do: "write"; readings: Reading[] }
+  /** Words that could mean either, with nothing to tell which. */
+  | { do: "either"; ways: { label: string; action: Action }[] }
+  /** Understood, and beyond what MathLab can do. */
+  | { do: "unsupported"; topic: string; message: string; instead: string[] }
+  /** Understood, but something that is needed was left out. */
+  | { do: "incomplete"; message: string; instead: string[] }
   | { do: "name"; name: string; target: Target }
   | { do: "remove"; target: Target }
   | { do: "select"; target: Target }
   | { do: "same-variable" };
+
+export type SolidMeasure = "volume" | "surface" | "section";
+export type Part = "x" | "y" | "maximum" | "minimum" | "increasing" | "decreasing" | "vertical" | "horizontal";
+export type Interest = "roots" | "intercepts" | "y-intercept" | "stationary_points" | "maximum" | "minimum" | "inflections" | "meeting" | "point";
+export type ChanceModel = { kind: "binomial"; trials: Reading; chance: Reading } | { kind: "normal"; mean: Reading; deviation: Reading };
+export type ChanceRange = { relation: "=" | "<" | "<=" | ">" | ">="; value: Reading } | { between: [Reading, Reading] };
+
+/** Something to do to a graph that is already on the page. */
+export interface GraphChange {
+  /** More than 1 to look closer. */
+  zoom?: number;
+  /** What to look at. */
+  around?: Interest | "origin" | { x: MathJson; y: MathJson | null };
+  /** The height of the picture, as a number of times what it is. */
+  size?: number;
+  show?: { grid?: boolean; axes?: boolean; labels?: boolean };
+  across?: [MathJson, MathJson];
+  upwards?: [MathJson, MathJson];
+  /** Chooses the view afresh, to suit what is drawn. */
+  isFitted?: boolean;
+  isEqual?: boolean;
+  /** Which way to look, as a share of what is showing. */
+  pan?: [number, number];
+  /** Which curve to take off, put back or hide. "others" is all but the first. */
+  curve?: { which: number | "last" | "others" | { readings: Reading[] }; change: "remove" | "hide" | "show" | { color: "blue" | "red" | "green" | "violet" | "ochre" | "graphite" } };
+  /** Points that were marked are taken off again. */
+  isUnmarked?: boolean;
+}
+export interface TableChange {
+  from?: MathJson;
+  to?: MathJson;
+  step?: MathJson | "finer" | "coarser";
+  rows?: number;
+}
 
 export type Control = { control: "accept" | "accept-all" | "reject" | "undo" | "redo" | "help" } | { control: "choose"; n: number };
 
@@ -120,7 +195,7 @@ function actionOf(text: string, options: InterpretOptions): Action | "unclear" |
   const on = <A extends Action>(target: Target | null, make: (target: Target) => A): A | "unclear" => (target ? make(target) : "unclear");
 
   if ((m = /^(?:use|keep) the same (?:variable|letter)(?: as before)?$/i.exec(t))) return { do: "same-variable" };
-  if ((m = /^(?:(?:call|label|name|number|mark) (?:this|that|it|the \w+)(?: equation| expression| one)?(?: as)?(?: equation)?|(?:this|that) is equation) (\w+)$/i.exec(t))) {
+  if ((m = /^(?:(?:call|label|name|number|mark) (?:this|that|it|the (?:\w+ )?(?:equation|expression|function|one|line|curve|result|answer|derivative|integral|formula|matrix|vector))(?: equation| expression| one)?(?: as)?(?: equation)?|(?:this|that) is equation) (\w+)$/i.exec(t))) {
     return { do: "name", name: String(count(m[1]!.toLowerCase()) ?? m[1]!), target: { ref: "current" } };
   }
 
@@ -192,7 +267,7 @@ function actionOf(text: string, options: InterpretOptions): Action | "unclear" |
       const letters = [letter(wanted[1], options), wanted[2] ? letter(wanted[2], options) : null].filter((x) => x !== null);
       if (letters.length > 0) [variables, words] = [letters, words.slice(0, wanted.index).trim()];
     }
-    return on(variables.length > 1 && words === "" ? { ref: "all" } : targetOf(words, options), (target) => ({ do: "solve", variables, target }));
+    return on(variables.length > 1 && words === "" ? { ref: "all" } : targetOf(words, options), (target) => ({ do: "solve", variables, target, ...(/^(?:find|what are) (?:the )?(?:root|zero)/i.test(t) ? { isRoots: true } : {}) }));
   }
 
   if ((m = /^(?:substitute|plug in|plug|put in|sub in|sub|put) (.+)$/i.exec(t))) return substitution(m[1]!, options) ?? (/^put\b/i.test(t) ? null : "unclear");
@@ -234,6 +309,8 @@ function actionOf(text: string, options: InterpretOptions): Action | "unclear" |
 
 /** "two for x", "x equals two into the equation", "two into that". */
 function substitution(text: string, options: InterpretOptions): Action | null {
+  // "Put it back into brackets" isn't about putting a value in.
+  if (/\bbrackets?\b/i.test(text)) return null;
   const t = tail(text);
   const into = /^(.+?) (?:back )?(?:into|in to|in) (.+?)(?: for ([a-z]+))?$/i.exec(t);
   const [what, where, letterAfter] = into ? [into[1]!, into[2]!, into[3]] : [t, "", undefined];
@@ -404,7 +481,7 @@ const CONTROLS: [RegExp, Control["control"]][] = [
   [/^(?:accept|add|insert|keep) (?:all(?: of (?:them|these))?|everything|them all|both)$/i, "accept-all"],
   [/^(?:accept(?: (?:it|that|this))?|yes|yep|yeah|correct|that's (?:right|correct|it)|(?:add|insert|keep) (?:it|that)|looks (?:good|right)|confirm)$/i, "accept"],
   [/^(?:reject(?: (?:it|that|this))?|no|nope|discard(?: (?:it|that|this))?|cancel(?: that| it)?|never ?mind|ignore that|forget (?:it|that)|that's (?:wrong|not right))$/i, "reject"],
-  [/^(?:undo(?: (?:it|that|this|the last (?:step|change|one)))?|scratch that|take that back|(?:delete|remove) (?:that|it))$/i, "undo"],
+  [/^(?:(?:oops|whoops|oh no|no|sorry|wait|never ?mind|actually)[\s,]+)*(?:(?:undo|revert)(?: (?:it|that|this|the last (?:step|change|one|thing)|what (?:i|you) just did))?|scratch that|take (?:that|it) back|reverse (?:that|it|the last (?:step|change|one|thing))|go back(?: (?:a|one) step)?|step back|back a step|(?:delete|remove) (?:that|it))$/i, "undo"],
   [/^(?:redo(?: (?:it|that))?|put (?:it|that) back)$/i, "redo"],
   [/^(?:help|(?:some )?examples?|(?:show|give) me (?:some )?examples|what (?:can|could|do) (?:i|you|mathlab) (?:do|say|ask|write|type|understand)(?: (?:here|for))?)$/i, "help"],
 ];
@@ -487,6 +564,8 @@ function looselyOf(text: string, options: InterpretOptions): Action | null {
 /** A lone number or letter is as likely to be a stray word as mathematics. */
 function weightOf(json: MathJson, wasIntroduced: boolean): number {
   if (json === "i" || json === "a") return wasIntroduced ? 0.6 : 0.2;
+  // 0.75 isn't a stray word, where 5 may be.
+  if (typeof json === "number" && !Number.isInteger(json)) return 0.9;
   if (typeof json === "number" || typeof json === "string") return wasIntroduced ? 0.8 : 0.5;
   if (isRelation(json) || headOf(json) !== "InvisibleOperator") return 0.95;
   return 0.9;

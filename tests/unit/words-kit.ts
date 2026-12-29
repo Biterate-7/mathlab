@@ -27,15 +27,25 @@ async function notebook() {
 export async function words() {
   const page = await notebook();
   let active: string | null = null;
-  const session = new WordsSession({
-    api: page.api, math, settings: () => ({ angleUnit: "radians" }),
-    selection: { get: () => active, set: (id) => (active = id) },
-  });
-  session.open(page.notebookId, page.pageId);
+  const begin = () => {
+    const started = new WordsSession({
+      api: page.api, math, settings: () => ({ angleUnit: "radians" }),
+      selection: { get: () => active, set: (id) => (active = id) },
+    });
+    started.open(page.notebookId, page.pageId);
+    return started;
+  };
+  let session = begin();
   const state = () => session.store.getState();
   const latexOf = (block: Block) => (block.type === "equation" || block.type === "calculation" ? block.content.latex : block.type === "text" ? page.api.getBlock(block.id) && textOf(block) : `[${block.type}]`);
   return {
-    ...page, session, state,
+    ...page, state,
+    get session() { return session; },
+    /** As when the app is closed and opened again: the page is as it was, and nothing is selected. */
+    reopen: () => {
+      active = null;
+      session = begin();
+    },
     get active() { return active; },
     select: (id: string | null) => (active = id),
     write: (text: string) => session.submit(text),

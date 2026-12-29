@@ -85,7 +85,7 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
   return {
     setCurves(curves) {
       const reusable = new Map(drawn.map((d) => [d.curve.id, d]));
-      const isReused = (curve: Curve) => reusable.get(curve.id)?.curve.plot.kind === curve.plot.kind;
+      const isReused = (curve: Curve) => reusable.get(curve.id)?.curve.plot.kind === curve.plot.kind && reusable.get(curve.id)?.curve.label === curve.label;
       // Adding and removing things works everything out again, so it is only done for that.
       const isAltered = curves.length !== drawn.length || !curves.every(isReused);
       if (isAltered) board.suspendUpdate();
@@ -267,7 +267,9 @@ function drawCurve(board: JXG.Board, curve: Curve): Drawn {
           strokeColor: "#ffffff",
           strokeWidth: 1.5,
           fillColor: curve.color,
-          withLabel: false,
+          ...(curve.label === undefined
+            ? { withLabel: false }
+            : { withLabel: true, name: curve.label, label: { offset: curve.labelOffset ?? [8, 12], fontSize: 13, color: curve.color, strokeColor: curve.color, highlight: false, parse: false, useMathJax: false, cssClass: "graph-point-label", highlightCssClass: "graph-point-label" } }),
           highlight: false,
           fixed: true,
           showInfobox: false,

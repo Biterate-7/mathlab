@@ -1,13 +1,14 @@
 import { argsOf, headOf, RELATIONS } from "@/lib/math/mathjson";
 import type { OperationValue } from "@/lib/math/operation-types";
 import { formulaOf } from "@/lib/notebook/figure-definitions";
-import { derivativeIn, type Entry, type Scene } from "./context";
+import { curvesOn, derivativeIn, isFact, sourceOf, type Entry, type Scene } from "./context";
 import { variablesIn } from "./grammar";
 import type { Action } from "./interpret";
 import {
-  answered, attempt, byEngine, combinations, drawnFrom, fail, fromOf, operate, ranked, rawOf, subjectsOf, write, type Option, type Plan, type PlanContext, type Subject,
+  answeredFor, attempt, byEngine, combinations, drawnFrom, fail, fromOf, givenOf, located, MADE, operate, ranked, rawOf, subjectsOf, write, type Option, type Plan, type PlanContext, type Subject,
 } from "./planning";
 import { surfacePlan } from "./plan-figures";
+import { graphWith, sameCurve } from "./plan-maths";
 
 /** Tables, worked steps, comparisons, matrices, tangents, graphs, and areas between curves. */
 
@@ -48,7 +49,7 @@ export async function planTable({ targets, variable, range, step, rows }: Asked<
     options: await attempt(combinations(targets, context.scene), async (way) => {
       const { table, check, latex } = await operate({ op: "table", expressions: way.map((s) => s.latex), variable: variable ?? context.variable, from, to, rows: count }, context.math);
       return [{
-        latex, label: `From ${from} to ${Number(to.toPrecision(6))}, in ${count} rows`, note: null, weight: weightOf(way), choices: choicesOf(way), step: { kind: "table", content: table!, check, from: way.flatMap(fromOf) },
+        latex, label: `From ${from} to ${Number(to.toPrecision(6))}, in ${count} rows`, note: null, weight: weightOf(way), choices: choicesOf(way), step: { kind: "table", content: table!, check, from: way.flatMap(fromOf), given: way.map((s) => s.latex) },
       }];
     }),
   };
@@ -57,17 +58,15 @@ export async function planTable({ targets, variable, range, step, rows }: Asked<
 // ------------------------------------------------------------------ steps
 
 /** After d/dx(x³) = 3x², "show the steps" and "the tangent" are about x³. So is "the normal", after a tangent to it. */
-function sourceOf(subject: Subject, { entries }: Scene): Entry | null {
-  const { entry } = subject;
-  return entry && ["differentiate", "tangent", "normal"].includes(entry.origin?.operation ?? "") ? (entries.find((e) => entry.from.includes(e.id)) ?? null) : null;
-}
+const beforeIt = ({ entry }: Subject, scene: Scene): Entry | null => (entry ? sourceOf(entry, scene) : null);
+const subjectFrom = (entry: Entry, { weight, choices }: Subject): Subject => ({ latex: entry.operand, entry, weight, choices });
 
 export async function planSteps({ of, variable, target }: Asked<"steps">, context: PlanContext): Promise<Plan> {
   if (of) fail(`MathLab can show worked steps for derivatives only, so far, and not for ${of}.`);
   return {
     summary: "Differentiate, step by step",
     options: await attempt(subjectsOf(target, context.scene), async (s) => {
-      const source = sourceOf(s, context.scene);
+      const source = beforeIt(s, context.scene);
       const expression = source?.operand ?? s.latex;
       const value = await operate({ op: "derivative_steps", expression, variable: variable ?? context.variable }, context.math);
       const steps = value.steps!.map(({ rule, latex }, i) => `${i + 1}. ${rule}: $${latex}$`).join("\n");
@@ -75,7 +74,7 @@ export async function planSteps({ of, variable, target }: Asked<"steps">, contex
       const options = { latex: value.latex, label: null, note: value.notes[0] ?? null, weight: s.weight, choices: s.choices };
       // The answer is already there, so only the steps are missing.
       if (source) return [{ ...options, latex: null, step: { kind: "text", markdown } }];
-      return [{ ...options, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "differentiate"), from: fromOf(s), before: markdown } }];
+      return [{ ...options, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "differentiate", givenOf(s)), from: fromOf(s), before: markdown } }];
     }),
   };
 }
@@ -101,11 +100,11 @@ export async function planComparison({ wants, targets }: Asked<"compare">, { mat
       if (wants === "meeting" && !areSame(value)) {
         if (points.length === 0) return [{ ...shared, latex: null, step: { kind: "text", markdown: `${names}:${notes}` } }];
         const latex = points.join(",\\quad ");
-        const origin = byEngine({ ...value, operand: points.length === 1 ? latex : null }, "compare_functions");
+        const origin = byEngine({ ...value, operand: points.length === 1 ? latex : null }, "compare_functions", way.map((s) => s.latex));
         return [{ ...shared, latex, step: { kind: "equation", latex, origin, from, before: `${names} meet at:` } }];
       }
       const found = areSame(value) ? " They are the same." : points.length > 0 ? ` They meet at ${listed(points.map((p) => `$${p}$`))}.` : "";
-      return [{ ...shared, latex: value.latex, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "compare_functions"), from, before: `Comparing ${names}.${found}${notes}` } }];
+      return [{ ...shared, latex: value.latex, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "compare_functions", way.map((s) => s.latex)), from, before: `Comparing ${names}.${found}${notes}` } }];
     }),
   };
 }
@@ -113,8 +112,8 @@ export async function planComparison({ wants, targets }: Asked<"compare">, { mat
 // --------------------------------------------------------------- matrices
 
 const IS_MATRIX = /^\s*(?:[a-zA-Z]\s*=\s*)?(?:\\left\s*[([]\s*)?\\begin\{[a-zA-Z]*(?:matrix|array)\}/;
-const DONE: Record<Asked<"matrix">["operation"], string> = {
-  determinant: "Find the determinant", inverse: "Find the inverse", transpose: "Transpose", multiply: "Multiply the matrices", add: "Add the matrices", eigenvalues: "Find the eigenvalues", trace: "Find the trace", rank: "Find the rank",
+export const MATRIX: Record<Asked<"matrix">["operation"], string> = {
+  determinant: "Find the determinant", inverse: "Find the inverse", transpose: "Transpose", multiply: "Multiply the matrices", add: "Add the matrices", eigenvalues: "Find the eigenvalues", trace: "Find the trace", rank: "Find the rank", eigenvectors: "Find the eigenvectors",
 };
 
 export async function planMatrix({ operation, targets }: Asked<"matrix">, { math, scene }: PlanContext): Promise<Plan> {
@@ -124,26 +123,38 @@ export async function planMatrix({ operation, targets }: Asked<"matrix">, { math
   const now = scene.current === null ? -1 : entries.indexOf(scene.entries[scene.current]!);
   const matrices: Scene = { ...scene, entries, current: now >= 0 ? now : entries.length === 1 ? 0 : null };
   return {
-    summary: DONE[operation],
+    summary: MATRIX[operation],
     options: await attempt(combinations(targets.length > 0 ? targets : [{ ref: "all" }], matrices), async (way) => {
       const value = await operate({ op: "matrix", operation, matrices: way.map((s) => formulaOf(s.latex)) }, math);
-      return [answered(value, "matrix_operation", way.flatMap(fromOf), weightOf(way), choicesOf(way))];
+      const [only] = way;
+      const option = answeredFor(only!, value, "matrix_operation", weightOf(way), choicesOf(way));
+      return [way.length === 1 ? option : { ...option, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "matrix_operation"), from: way.flatMap(fromOf) } }];
     }),
   };
 }
 
 // ---------------------------------------------------------------- tangents
 
-export async function planTangent({ isNormal, at, target }: Asked<"tangent">, { math, scene, variable }: PlanContext): Promise<Plan> {
+export async function planTangent({ isNormal, at: asked, target }: Asked<"tangent">, context: PlanContext): Promise<Plan> {
+  const { math, scene, variable } = context;
   const name = isNormal ? "normal" : "tangent";
+  // After the tangent at x = 2, "the normal" is the one there too.
+  const before = scene.line === null ? undefined : scene.entries[scene.line]?.origin?.at;
+  const at = asked ?? (before === undefined ? null : [{ json: 0, latex: before, weight: 1, choices: [] }]);
   if (!at) return fail(`Say where, such as “the ${name} at x equals 2”.`);
   const ways = subjectsOf(target, scene).flatMap((s) => at.map((point) => ({ s, point })));
   return {
     summary: `Find the ${name}`,
+    isTold: asked === null,
     options: await attempt(ways, async ({ s, point }) => {
-      const source = sourceOf(s, scene);
-      const value = await operate({ op: "tangent", expression: source?.operand ?? s.latex, variable, at: point.latex, isNormal }, math);
-      return [answered(value, name, source ? [source.id] : fromOf(s), s.weight * point.weight, [...s.choices, ...point.choices])];
+      const source = beforeIt(s, scene);
+      const about = source ? subjectFrom(source, s) : s;
+      const value = await operate({ op: "tangent", expression: about.latex, variable, at: point.latex, isNormal }, math);
+      const answer = located(answeredFor(about, value, name, s.weight * point.weight, [...s.choices, ...point.choices]), point.latex);
+      const option = asked === null ? { ...answer, note: `This is where $${variable ?? "x"}=${point.latex}$, as before.` } : answer;
+      // The line is drawn against the curve it touches, when that is on a graph.
+      const graph = graphWith([about.latex], context);
+      return [graph && value.operand ? { ...option, also: [{ kind: "redraw", id: graph.id, drawn: [{ latex: value.operand, from: MADE }], range: null }] } : option];
     }),
   };
 }
@@ -153,40 +164,51 @@ export async function planTangent({ isNormal, at, target }: Asked<"tangent">, { 
 /** The first part of a point such as (1, 1). */
 const across = (point: string): string => /^\\left\((.+),[^,]+\\right\)$/.exec(point)?.[1] ?? point;
 
-export async function planBetween({ targets, from, to, isDrawn }: Asked<"between">, { math, scene, variable }: PlanContext): Promise<Plan> {
+export async function planBetween({ targets, from, to, isDrawn }: Asked<"between">, { math, scene, variable, blocks, selected }: PlanContext): Promise<Plan> {
   if (isDrawn) fail("MathLab can’t shade between two curves yet, but it can work the area out. Start with “find the area between”.");
   if (targets.length > 2) fail("MathLab finds the area between two curves at a time.");
-  const given = from === null || to === null ? null : ([write(from), write(to)] as const);
+  // "Find that area", with a picture of one selected.
+  const [target] = targets;
+  const picture = blocks.find((b) => b.id === selected?.id);
+  const figure = targets.length === 1 && target!.ref === "current" && picture?.type === "visualisation" && picture.content.figure.kind === "area" ? picture.content.figure : null;
+  if (figure && figure.method !== "none") fail("This picture shows an estimate made of strips. Ask for the integral to get the exact area.", ["Integrate this"]);
+  const given = from !== null && to !== null ? ([write(from), write(to)] as const) : figure ? ([figure.from, figure.to] as const) : null;
+  if (figure) return { summary: "Find the area", options: await attempt([[{ latex: formulaOf(figure.expression), entry: null, weight: 1, choices: [] } as Subject]], areaOf) };
+  const options = () => attempt(combinations(targets, scene), areaOf);
+  // "Find the enclosed area" may be about the curve being worked on, or about the last two.
+  const isEither = given === null && targets.length === 1 && target!.ref === "current";
   return {
     summary: "Find the area",
-    options: await attempt(combinations(targets, scene), async (way): Promise<Option[]> => {
-      const [first, second] = way;
-      let [low, high] = given ?? [null, null];
-      if (low === null || high === null) {
-        const points = second ? pointsOf(await meeting(first!, second)) : await crossings(first!);
-        if (points.length < 2) return fail(`${second ? "The curves don’t meet twice" : "The curve doesn’t cross the axis twice"}, so say where the area starts and stops, such as “from 0 to 2”.`);
-        [low, high] = [across(points[0]!), across(points.at(-1)!)];
-      }
-      const measure = async (expression: string) => {
-        const result = await math("area", { expression, from: low, to: high, parameters: [] });
-        if (result.status === "issue") return fail(result.issue.message);
-        if (result.value.parameters.length > 0) return fail(`$${result.value.parameters[0]}$ has no value yet, so there’s no area to work out.`);
-        return result.value;
-      };
-      const apart = (a: Subject, b: Subject) => `\\left(${formulaOf(a.latex)}\\right)-\\left(${formulaOf(b.latex)}\\right)`;
-      let value = await measure(second ? apart(first!, second) : first!.latex);
-      // The upper curve goes first.
-      if (second && value.signed.value < 0) value = await measure(apart(second, first!));
-      const { geometric, signed } = value;
-      const isPlain = Math.abs(geometric.value - signed.value) <= 1e-9 * (1 + geometric.value);
-      const latex = `A=${isPlain ? `${value.integral}` : ""}${isPlain ? (geometric.exact ? "=" : "\\approx ") : ""}${geometric.latex}`;
-      const note = isPlain ? null : second ? "The curves cross in between, so the areas on each side are added." : "Part of it is below the axis, and is counted as area all the same.";
-      return [{
-        latex, label: null, note, weight: weightOf(way), choices: choicesOf(way),
-        step: { kind: "equation", latex, origin: { author: "engine", operation: "area_between", check: geometric.check, operand: geometric.latex }, from: way.flatMap(fromOf), ...(note ? { before: `The area from $${low}$ to $${high}$. ${note}` } : {}) },
-      }];
-    }),
+    options: await (isEither ? options().catch((issue: unknown) => Promise.resolve().then(() => attempt(combinations([{ ref: "all" }], scene), areaOf)).catch(() => { throw issue; })) : options()),
   };
+
+  async function areaOf(way: Subject[]): Promise<Option[]> {
+    const [first, second] = way;
+    let [low, high] = given ?? [null, null];
+    if (low === null || high === null) {
+      const points = second ? pointsOf(await meeting(first!, second)) : await crossings(first!);
+      if (points.length < 2) return fail(`${second ? "The curves don’t meet twice" : "The curve doesn’t cross the axis twice"}, so say where the area starts and stops, such as “from 0 to 2”.`);
+      [low, high] = [across(points[0]!), across(points.at(-1)!)];
+    }
+    const measure = async (expression: string) => {
+      const result = await math("area", { expression, from: low, to: high, parameters: [] });
+      if (result.status === "issue") return fail(result.issue.message);
+      if (result.value.parameters.length > 0) return fail(`$${result.value.parameters[0]}$ has no value yet, so there’s no area to work out.`);
+      return result.value;
+    };
+    const apart = (a: Subject, b: Subject) => `\\left(${formulaOf(a.latex)}\\right)-\\left(${formulaOf(b.latex)}\\right)`;
+    let value = await measure(second ? apart(first!, second) : first!.latex);
+    // The upper curve goes first.
+    if (second && value.signed.value < 0) value = await measure(apart(second, first!));
+    const { geometric, signed } = value;
+    const isPlain = Math.abs(geometric.value - signed.value) <= 1e-9 * (1 + geometric.value);
+    const latex = `A=${isPlain ? `${value.integral}` : ""}${isPlain ? (geometric.exact ? "=" : "\\approx ") : ""}${geometric.latex}`;
+    const note = isPlain ? null : second ? "The curves cross in between, so the areas on each side are added." : "Part of it is below the axis, and is counted as area all the same.";
+    return [{
+      latex, label: null, note, weight: weightOf(way), choices: choicesOf(way),
+      step: { kind: "equation", latex, origin: { author: "engine", operation: "area_between", check: geometric.check, operand: geometric.latex, given: way.map((s) => s.latex) }, from: way.flatMap(fromOf), ...(note ? { before: `The area from $${low}$ to $${high}$. ${note}` } : {}) },
+    }];
+  }
 
   async function meeting(a: Subject, b: Subject): Promise<OperationValue> {
     const value = await operate({ op: "compare", first: a.latex, second: b.latex, variable }, math);
@@ -225,6 +247,15 @@ export async function planGraph({ target, others, range, isAdded }: Asked<"graph
   if (others.length === 0 && !isAdded && (await isSurface(ways[0]![0]!.latex, context))) return surfacePlan(ways.map((way) => way[0]!), context);
   if (range && range[0] >= range[1]) fail("A graph has to run from a smaller value to a larger one.");
   const graphs = context.blocks.filter((b) => b.type === "graph");
+  if (target.ref === "current" && others.length === 0) {
+    const [only] = ways.length === 1 ? ways[0]! : [];
+    const line = only?.entry;
+    // A number that was worked out has nothing to draw, unlike one written down to be drawn as a line.
+    if (line && isFact(line) && line.origin?.operation !== "fit_line" && variablesIn(await rawOf(only.latex, context.math)).length === 0 && !/\\left\(|\\text/.test(only.latex)) fail("That is a number rather than a function, so there’s nothing to draw.");
+  }
+  // The same graph isn't drawn twice over.
+  const twin = !isAdded && !range && ways.length === 1 ? graphs.find((g) => { const curves = curvesOn(g); return curves.length === ways[0]!.length && ways[0]!.every((s, i) => sameCurve(curves[i]!.latex, s.latex)); }) : undefined;
+  if (twin) return { summary: "Draw the graph", isTold: true, options: [{ latex: null, label: null, note: "This graph is already on the page.", weight: 1, choices: [], step: { kind: "select", id: twin.id } }] };
   const graph = graphs.find((b) => b.id === context.selected?.id) ?? (graphs.length === 1 ? graphs[0] : undefined);
   if (isAdded && !graph && graphs.length > 1) fail("There are several graphs on this page. Select the one to add it to first.");
   return {

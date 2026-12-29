@@ -70,7 +70,7 @@ const dimensionOf = (name: string): { key: Dimension; factor: number } => {
   return { key: n === "radius" || n === "height" || n === "length" ? n : "width", factor: 1 };
 };
 
-const CLAUSES = /\s*,\s*(?:and\s+)?|\s+(?:with|having)\s+|\s+and\s+(?!(?:a|one|three) (?:half|quarters?)\b)|\s+(?=(?:cut|sliced)\b)/i;
+const CLAUSES = /\s*,\s*(?:and\s+)?|\s+(?:with|having)\s+|\s+and\s+(?!(?:a|one|three) (?:half|quarters?)\b)|\s+(?=(?:cut|sliced)\b)|(?<=\d)\s+(?=(?:base )?(?:radius|diameter|height|width|length|depth)\b(?: of| is| =)? ?\d)/i;
 /** "Radius 4 and height 6", "3 by 4 by 5", "6 tall", "cut in half". Null if any of it is something else. */
 function sizesIn(text: string, options: InterpretOptions): { sizes: Partial<Record<Dimension, number>>; cut: Cut | null } | null {
   const sizes: Partial<Record<Dimension, number>> = {};

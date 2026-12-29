@@ -1,3 +1,4 @@
+import type { Plot } from "@/lib/math/plot";
 import type { Viewport } from "@/lib/notebook/model";
 
 /** Beyond these spans, double precision makes plots misleading. */
@@ -48,3 +49,21 @@ export function formatCoordinate(value: number, span: number): string {
   const trimmed = text.includes(".") ? text.replace(/\.?0+$/, "") : text;
   return (trimmed === "-0" ? "0" : trimmed).replace("-", "−");
 }
+
+/**
+ * Where a point's label goes so that the curve through it doesn't run across
+ * the words: under a lowest point, over a highest, and to the clear side of a slope.
+ */
+export function labelOffset(point: { x: number; y: number }, plots: Plot[], length: number): [number, number] {
+  const through = plots.find((p) => p.kind === "y-of-x" && Math.abs(p.f(point.x) - point.y) <= 1e-6 * (1 + Math.abs(point.y)));
+  if (through?.kind !== "y-of-x") return [8, 12];
+  const step = 0.05 * (1 + Math.abs(point.x));
+  const [before, after] = [through.f(point.x - step) - point.y, through.f(point.x + step) - point.y];
+  const middle = -3.2 * length;
+  if (before >= 0 && after >= 0) return [middle, -15];
+  if (before <= 0 && after <= 0) return [middle, 15];
+  return [8, after > before ? -13 : 13];
+}
+
+/** A point as it is written beside it, to three decimal places at most. */
+export const coordinatesOf = ({ x, y }: { x: number; y: number }): string => `(${formatCoordinate(x, 1)}, ${formatCoordinate(y, 1)})`;

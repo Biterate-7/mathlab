@@ -12,6 +12,12 @@ const originSchema = z.object({
   check: z.object({ status: z.enum(["verified", "computed"]), how: z.string() }).nullable().catch(null),
   /** What the block stands for when it is graphed or operated on. */
   operand: z.string().nullable().catch(null),
+  /** What it was worked out from, where no block on the page says it: the functions in a table, or something only ever written in words. */
+  given: z.array(z.string()).optional().catch(undefined),
+  /** The answer as it was first given, before its numbers were written another way. */
+  first: z.string().optional().catch(undefined),
+  /** Where on a curve it is about: the 2 in the tangent at x = 2. */
+  at: z.string().optional().catch(undefined),
   fingerprint: z.string(),
 });
 export type Origin = z.infer<typeof originSchema>;

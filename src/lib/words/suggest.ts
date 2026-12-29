@@ -1,6 +1,7 @@
 import { headOf } from "@/lib/math/mathjson";
 import { interpret, type InterpretOptions } from "./interpret";
 import { read } from "./phrases";
+import { slips } from "./spelling";
 import { isMaths, tidy, tokenise } from "./tokens";
 
 /** What to offer when something isn't understood. Everything offered is something MathLab would do if it were written. */
@@ -11,6 +12,7 @@ export interface Surroundings {
   hasFigure: boolean;
 }
 const MOST = 3;
+export { slips };
 
 // --------------------------------------------------------------- spelling
 
@@ -24,18 +26,6 @@ const WORDS = (
 const ORDINARY = "with within width this that then there their where what when which while since sing single make take give from into have does show some same than them time times line lines point value degree place plant plate trace phone alone gone bone came game shape volume stable able cable fable label weight right light eight night draws drew grape carve serve nerve verse reverse converse limited sold solved solves tangents turned turns burning above other could would should area form more cute fine mine nine wine side size plots pilot blot slot plane planes cones cubes unit units".split(" ");
 const KNOWN = new Set([...WORDS, ...ORDINARY]);
 
-/** How many letters have to be put in, left out, swapped or changed to turn one word into another. */
-export function slips(a: string, b: string): number {
-  const rows = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
-  for (let i = 1; i <= a.length; i += 1) {
-    for (let j = 1; j <= b.length; j += 1) {
-      const same = a[i - 1] === b[j - 1] ? 0 : 1;
-      rows[i]![j] = Math.min(rows[i - 1]![j]! + 1, rows[i]![j - 1]! + 1, rows[i - 1]![j - 1]! + same);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) rows[i]![j] = Math.min(rows[i]![j]!, rows[i - 2]![j - 2]! + 1);
-    }
-  }
-  return rows[a.length]![b.length]!;
-}
 /** The same words with those that look like slips put right. Null when there are none. */
 export function respelled(text: string): string | null {
   const fixed = text.replace(/[a-z]{4,}/gi, (word) => {

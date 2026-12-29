@@ -8,6 +8,10 @@ export interface Curve {
   plot: Plot;
   /** Drawn thicker, because it is chosen, or dashed, because nothing has been decided about it. */
   look?: "chosen" | "proposed";
+  /** Written beside a point. */
+  label?: string;
+  /** How far from the point its label starts, in pixels across and up. */
+  labelOffset?: [number, number];
 }
 
 /** Filled areas drawn beneath the curves, in graph coordinates. */

@@ -36,7 +36,7 @@ export function operateOnMatrices(operation: MatrixOperation, latex: string[]): 
   const [na, nb] = [numbers(a), b ? numbers(b) : []];
   const plain = grids.every((g) => numbers(g).flat().every(Number.isFinite));
   const square = a.length === a[0]!.length;
-  if (["determinant", "inverse", "eigenvalues", "trace"].includes(operation) && !square) stop("unsupported", `Only a square matrix has ${operation === "eigenvalues" ? "eigenvalues" : operation === "inverse" ? "an inverse" : `a ${operation}`}.`);
+  if (["determinant", "inverse", "eigenvalues", "eigenvectors", "trace"].includes(operation) && !square) stop("unsupported", `Only a square matrix has ${operation === "eigenvalues" || operation === "eigenvectors" ? operation : operation === "inverse" ? "an inverse" : `a ${operation}`}.`);
   if (operation === "multiply" && a[0]!.length !== b.length) stop("unsupported", `These can’t be multiplied: the first has ${count(a[0]!.length, "column")} and the second has ${count(b.length, "row")}.`);
   if (operation === "add" && (a.length !== b.length || a[0]!.length !== b[0]!.length)) stop("unsupported", "Only matrices of the same size can be added.");
 
@@ -98,5 +98,31 @@ export function operateOnMatrices(operation: MatrixOperation, latex: string[]): 
         : computed("Found by the symbolic engine.");
       return answer(parts.map((p) => p.latex).join(",\\quad "), how, { parts: parts.map(({ latex: l, label }) => ({ latex: l, label })), exact: parts.every((p) => p.exact) });
     }
+    case "eigenvectors": return eigenvectors(na, plain, argsOf(jsonOf(engine("Eigenvalues"))).map(box), argsOf(jsonOf(engine("Eigenvectors"))).map((row) => argsOf(row).map(box)));
   }
+}
+
+/** Each eigenvector beside its eigenvalue, shown only if the matrix really does no more than stretch it. */
+function eigenvectors(matrix: number[][], isPlain: boolean, values: Expr[], vectors: Expr[][]): OperationValue {
+  if (!isPlain || vectors.length === 0) return stop("unsupported", "MathLab couldn’t find the eigenvectors of this matrix.");
+  if (values.some((v) => Math.abs(v.N().im || 0) > 1e-9)) return stop("unsupported", "The eigenvalues of this matrix aren’t real, and MathLab finds only real eigenvectors.");
+  const seen: number[][] = [];
+  const parts = vectors.flatMap((vector) => {
+    const v = vector.map((c) => c.N().re);
+    const longest = v.reduce((best, c, i) => (Math.abs(c) > Math.abs(v[best]!) ? i : best), 0);
+    if (!(Math.abs(v[longest]!) > 1e-12)) return [];
+    const image = matrix.map((row) => row.reduce((sum, x, k) => sum + x * v[k]!, 0));
+    const stretch = image[longest]! / v[longest]!;
+    if (!image.every((c, i) => Math.abs(c - stretch * v[i]!) < 1e-7 * (1 + Math.abs(c)))) return stop("unsupported", "MathLab’s answer failed its own check, so it isn’t shown.");
+    const value = values.find((l) => Math.abs(l.N().re - stretch) < 1e-7 * (1 + Math.abs(stretch))) ?? stop("unsupported", "MathLab’s answer failed its own check, so it isn’t shown.");
+    const unit = v.map((c) => c / v[longest]!);
+    if (seen.some((other) => other.every((c, i) => Math.abs(c - unit[i]!) < 1e-9))) return [];
+    seen.push(unit);
+    const [d, column] = [describe(value), vector.map((c) => describe(c))];
+    return [{ latex: `\\lambda${d.exact ? "=" : "\\approx "}${d.latex}:\\ \\begin{pmatrix}${column.map((c) => c.latex).join(" \\\\ ")}\\end{pmatrix}`, label: null, isExact: d.exact && column.every((c) => c.exact) }];
+  });
+  return answer(parts.map((p) => p.latex).join(",\\quad "), verified("The matrix only stretches each one, by its eigenvalue."), {
+    parts: parts.map(({ latex, label }) => ({ latex, label })), exact: parts.every((p) => p.isExact),
+    notes: ["Any multiple of an eigenvector is one too.", ...(parts.length < matrix.length ? ["This matrix has fewer independent eigenvectors than rows."] : [])],
+  });
 }

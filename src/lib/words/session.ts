@@ -1,21 +1,26 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createId } from "@/lib/id";
-import { blockDefinitions, blockLabel } from "@/lib/notebook/block-definitions";
+import { blockDefinitions, blockLabel, getBlockPlainText } from "@/lib/notebook/block-definitions";
 import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { markdownToRichText } from "@/lib/notebook/markdown";
 import type { AngleUnit, Block, BlockLink } from "@/lib/notebook/model";
 import type { WorkspaceApi } from "@/lib/notebook/workspace-api";
 import type { Calculate } from "@/lib/visualisation/worked";
 import { NotebookActions, type PutBack, previewOf } from "./actions";
+import { aboutIn, completionsFor, type Completion } from "./complete";
 import { expressionsOf, sceneOf, type PendingEntry, type Scene } from "./context";
-import { drawnOn, graphOf, redrawn } from "./drawings";
+import { drawnOn, graphOf, redrawn, regraphed, viewOf } from "./drawings";
 import { alike, edited as changed, settled, showing } from "./figure-edits";
 import type { AmbiguityKind, Preferences } from "./grammar";
 import { CONFIDENCE, interpret, type Interpretation } from "./interpret";
 import { planAction, planCorrection, planExpression } from "./plan";
+import { count } from "./phrases";
 import { sketchOf } from "./plan-figures";
-import { draftOf, fail, isClear, PlanIssue, type Drawn, type Option, type Plan, type PlanContext, type Step } from "./planning";
+import { draftOf, fail, isClear, MADE, NothingToDo, PlanIssue, type Drawn, type Option, type Plan, type PlanContext, type Step } from "./planning";
+import { previewFor, type Preview } from "./preview";
 import { examplesFor, respelled, suggestionsFor, type Surroundings } from "./suggest";
+import type { Operation } from "./understanding/operation";
+import { understand } from "./understanding/understand";
 
 /**
  * Takes what was written in words and turns it into entries in the notebook. What
@@ -49,8 +54,16 @@ export interface Notice {
   suggestions: string[];
 }
 
+/** One of the things asked for, in a few words, and how it is going. */
+export interface ProgressStep {
+  label: string;
+  status: "todo" | "doing" | "done" | "asking" | "failed" | "skipped";
+}
+
 export interface WordsState {
   proposals: Proposal[];
+  /** What was understood from the last request, and how far it has got. Empty when it asked for nothing. */
+  progress: ProgressStep[];
   notice: Notice | null;
   working: number;
   /** What was last put on the page, while it can still be taken back. */
@@ -77,17 +90,35 @@ interface Change {
   actions: NotebookActions;
 }
 
+/** Several things asked for at once, part way through. */
+interface Run {
+  /** The whole of what was written. */
+  text: string;
+  operations: Operation[];
+  /** The next to be done. */
+  at: number;
+  /** Those that came to nothing, by id. What waits for them can't be done either. */
+  failed: Set<string>;
+  issues: { words: string; message: string; instead: string[] }[];
+  notes: string[];
+  steps: ProgressStep[];
+}
+
 const NEVER: never[] = [];
 /** For a picture, which is drawn from the page rather than worked out as an answer. */
 const DRAWN = { author: "engine", operation: null, check: null, operand: null } as const;
 
 export class WordsSession {
-  readonly store: StoreApi<WordsState> = createStore(() => ({ proposals: [], notice: null, working: 0, undoable: null, redoable: false }));
+  readonly store: StoreApi<WordsState> = createStore(() => ({ proposals: [], progress: [], notice: null, working: 0, undoable: null, redoable: false }));
   private readonly preferences = new Map<AmbiguityKind, { pick: number; times: number }>();
   private queue: Promise<unknown> = Promise.resolve();
   private done: Change[] = [];
   private undone: Change[] = [];
   private readonly putBack: PutBack = new Map();
+  /** What is left of a request, by the proposal it is waiting for. */
+  private readonly held = new Map<string, Run>();
+  /** What lines said before they were first changed, by the block. */
+  private readonly originals = new Map<string, string>();
   private lastMade: string | null = null;
   private variable: string | null = null;
   private lastVariable: string | null = null;
@@ -108,7 +139,8 @@ export class WordsSession {
     this.place = { notebookId, pageId };
     this.lastMade = this.variable = this.lastVariable = null;
     [this.done, this.undone] = [[], []];
-    this.store.setState({ notice: null, undoable: null, redoable: false });
+    this.originals.clear();
+    this.store.setState({ notice: null, progress: [], undoable: null, redoable: false });
   }
 
   /** Things are taken one at a time, in the order they were written. */
@@ -127,7 +159,10 @@ export class WordsSession {
         await this.take(text);
       } catch (error) {
         if (!(error instanceof PlanIssue)) console.error("An entry could not be used", error);
-        this.tell("problem", error instanceof PlanIssue ? error.message : "Something went wrong. Your page is unchanged.", text);
+        // The notice says what went wrong. Something that was already so hasn't failed.
+        if (error instanceof NothingToDo) this.report([]);
+        else this.store.setState((s) => ({ progress: s.progress.map((step) => (step.status === "doing" ? { ...step, status: "failed" } : step)) }));
+        this.tell("problem", error instanceof PlanIssue ? error.message : "Something went wrong. Your page is unchanged.", text, error instanceof PlanIssue ? error.instead : []);
       }
     });
   }
@@ -138,6 +173,22 @@ export class WordsSession {
   }
   dismissNotice(): void {
     this.store.setState({ notice: null });
+  }
+  private report(steps: ProgressStep[]): void {
+    this.store.setState({ progress: steps.map((step) => ({ ...step })) });
+  }
+
+  /** How words would be taken if they were sent now, and ways to finish them. Nothing is changed by asking. */
+  async consider(text: string): Promise<{ preview: Preview | null; completions: Completion[] }> {
+    if (!this.place) return { preview: null, completions: [] };
+    try {
+      const { scene, blocks } = await this.context();
+      const completions = completionsFor(text, aboutIn(scene, blocks, this.options.selection.get()));
+      return { preview: previewFor(text, scene, { preferences: this.preferences as Preferences }), completions };
+    } catch (error) {
+      if (!(error instanceof PlanIssue)) console.error("What was typed could not be read", error);
+      return { preview: null, completions: [] };
+    }
   }
 
   // --------------------------------------------------------- understanding
@@ -154,41 +205,121 @@ export class WordsSession {
   }
 
   private async take(text: string): Promise<void> {
+    this.report([]);
+    // A number on its own picks one of the ways being offered.
+    const pick = /^(\d|one|two|three|four)[.)]?$/i.exec(text);
+    const asked = pick && this.state.proposals.findLast((p) => p.pageId === this.place?.pageId && p.chosen === null);
+    const n = pick ? (count(pick[1]!.toLowerCase()) ?? Number(pick[1])) : 0;
+    if (asked?.options[n - 1]) return this.pickOut(asked, n - 1);
     // LaTeX means what it says.
+    if (/\\[a-zA-Z]/.test(text)) return this.takeOne(latexMeaning(text), text);
     const options = { preferences: this.preferences as Preferences };
-    let meaning = /\\[a-zA-Z]/.test(text) ? latexMeaning(text) : interpret(text, options);
+    const { operations, missed, problem } = understand(text, options);
+    if (operations.length > 1 || missed.length > 0) {
+      this.dismissNotice();
+      if (problem) throw new PlanIssue(problem);
+      const issues = missed.map((words) => ({ words, message: "wasn’t understood.", instead: [] }));
+      return this.carryOut({ text, operations, at: 0, failed: new Set(), issues, notes: [], steps: operations.map(({ record }) => ({ label: record.words, status: "todo" })) });
+    }
+    let { meaning } = operations[0]!;
     if (["conversation", "explanation", "unclear"].includes(meaning.intent)) {
       const spelled = respelled(text);
       const again = spelled === null ? null : interpret(spelled, options);
       // A guess at the spelling is always checked.
       if (again?.intent === "instruction" && again.confidence >= CONFIDENCE.act) meaning = { ...again, confidence: CONFIDENCE.ask };
     }
-    if (meaning.intent !== "noise") this.dismissNotice();
+    if (problem && (meaning.intent === "instruction" || meaning.intent === "reference")) throw new PlanIssue(problem);
+    await this.takeOne(meaning, text);
+  }
 
+  private async takeOne(meaning: Interpretation, text: string): Promise<void> {
+    if (meaning.intent !== "noise") this.dismissNotice();
     switch (meaning.intent) {
       case "noise": return;
       case "conversation": return this.notUnderstood(text);
       case "unfinished": return this.tell("info", "That stops part way. Edit it to finish it.", text);
-      case "unclear":
-        if (meaning.isInstruction) {
-          const steps = inSteps(text);
-          if (steps.length < 2 || !steps.every((step) => isSimpleInstruction(interpret(step)))) return this.notUnderstood(text);
-          for (const step of steps) await this.take(step);
-          return;
-        }
-        return this.notUnderstood(text, meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.");
+      case "unclear": return this.notUnderstood(text, meaning.isInstruction ? undefined : meaning.word ? `“${meaning.word}” wasn’t understood.` : "That wasn’t understood.");
       case "control": return this.control(meaning);
       default: {
-        if (meaning.intent === "instruction" && meaning.action.do === "same-variable") {
-          this.variable = this.lastVariable ?? "x";
-          return this.tell("info", `Working in $${this.variable}$.`);
-        }
-        const context = await this.context();
-        const plan = await this.plan(meaning, context);
-        this.remember(meaning);
-        await this.settle(plan, text, meaning.confidence, context.scene);
+        const step: ProgressStep = { label: "", status: "doing" };
+        const outcome = await this.perform(meaning, text, step, () => this.report([step]));
+        if (outcome.note !== null) this.tell("info", outcome.note);
+        // Writing something down speaks for itself.
+        if (meaning.intent === "expression" || meaning.intent === "explanation" || !step.label) return this.report([]);
+        step.status = outcome.waiting ? "asking" : "done";
+        this.report([step]);
       }
     }
+  }
+
+  /** Works one thing out against the page as it is now, and does it or asks about it. */
+  private async perform(meaning: Interpretation, text: string, step: ProgressStep, onLabel: () => void): Promise<{ waiting: Proposal | null; note: string | null }> {
+    if (meaning.intent === "instruction" && meaning.action.do === "same-variable") {
+      this.variable = this.lastVariable ?? "x";
+      return { waiting: null, note: `Working in $${this.variable}$.` };
+    }
+    const context = await this.context();
+    const plan = await this.plan(meaning, context);
+    step.label = plan.summary;
+    onLabel();
+    this.remember(meaning);
+    return this.settle(plan, text, meaning.confidence, context.scene);
+  }
+
+  /**
+   * Does several things in order. Each is worked out only when its turn comes,
+   * so that it can use what the ones before it made. One that can't be done
+   * doesn't undo the rest, and only what was waiting for it is left out.
+   */
+  private async carryOut(run: Run): Promise<void> {
+    const { operations, steps, failed } = run;
+    const show = () => this.report(steps);
+    for (; run.at < operations.length; run.at += 1) {
+      const { record, meaning } = operations[run.at]!;
+      const step = steps[run.at]!;
+      if (record.dependsOn.some((id) => failed.has(id))) {
+        failed.add(record.id);
+        step.status = "skipped";
+        continue;
+      }
+      step.status = "doing";
+      show();
+      try {
+        const { waiting, note } = await this.perform(meaning, record.words, step, show);
+        if (note !== null) run.notes.push(note);
+        if (waiting) {
+          step.status = "asking";
+          this.held.set(waiting.id, run);
+          return show();
+        }
+        step.status = "done";
+      } catch (error) {
+        if (error instanceof NothingToDo) {
+          run.notes.push(error.message);
+          step.status = "done";
+          continue;
+        }
+        if (!(error instanceof PlanIssue)) console.error("Part of an entry could not be used", error);
+        failed.add(record.id);
+        step.status = "failed";
+        run.issues.push({ words: record.words, message: error instanceof PlanIssue ? error.message : "Something went wrong with this part.", instead: error instanceof PlanIssue ? error.instead : [] });
+      }
+    }
+    show();
+    this.finish(run);
+  }
+
+  /** Says what couldn't be done, if anything, and what is worth knowing about the rest. */
+  private finish({ text, operations, failed, issues, notes, steps }: Run): void {
+    if (issues.length === 0) return notes.length > 0 ? this.tell("info", [...new Set(notes)].join(" ")) : undefined;
+    const done = operations.length - failed.size;
+    const instead = [...new Set(issues.flatMap((i) => i.instead))].slice(0, 3);
+    if (done === 0) return this.tell("problem", issues[0]!.message.startsWith("wasn’t") ? `“${issues[0]!.words}” ${issues[0]!.message}` : issues[0]!.message, text, instead);
+    const said = issues.map(({ words, message }) => (message.startsWith("wasn’t") ? `“${words}” ${message}` : `“${words}” couldn’t be done. ${message}`));
+    const skipped = steps.filter((s) => s.status === "skipped").length;
+    if (skipped > 0) said.push(`${skipped === 1 ? "One step was" : `${skipped} steps were`} left out because of that.`);
+    // Only what wasn't done is worth trying again.
+    this.tell("problem", said.join(" "), issues.map((i) => i.words).join(", then "), instead);
   }
 
   private async plan(meaning: Interpretation, context: PlanContext): Promise<Plan> {
@@ -226,14 +357,15 @@ export class WordsSession {
     return {
       selected: block ? { id: block.id, preview: previewOf(block).slice(0, 80) || blockLabel(block) } : null,
       math: this.options.math, angleUnit: this.options.settings().angleUnit, variable: this.variable,
-      blocks, scene: sceneOf(blocks, pending, block?.id ?? null, this.lastMade, selected !== this.selectedThen),
+      blocks, scene: sceneOf(blocks, pending, block?.id ?? null, this.lastMade, selected !== this.selectedThen, this.originals),
     };
   }
 
   // ------------------------------------------------------------- deciding
 
-  /** Puts it on the page if it is certain. Otherwise it waits. */
-  private async settle(plan: Plan, text: string, confidence: number, scene: Scene): Promise<void> {
+  /** Puts it on the page if it is certain. Otherwise it waits, and what is waiting is returned. */
+  private async settle(plan: Plan, text: string, confidence: number, scene: Scene): Promise<{ waiting: Proposal | null; note: string | null }> {
+    const settled = (note: string | null = null) => ({ waiting: null, note });
     const [best] = plan.options;
     const clear = isClear(plan.options);
     const removes = best!.step.kind === "remove";
@@ -243,19 +375,21 @@ export class WordsSession {
     // Picking something out changes nothing, and a proposal isn't on the page yet.
     if (isSure && step.kind === "select") {
       if (!scene.entries.find((e) => e.id === step.id)?.isPending) this.options.selection.set(step.id);
-      return;
+      return settled(plan.isTold ? best!.note : null);
     }
     // Writing the answer after MathLab has worked it out doesn't add it twice.
-    const current = scene.current === null ? undefined : scene.entries[scene.current];
+    const current = scene.line === null ? undefined : scene.entries[scene.line];
     if (isSure && scene.isFresh && step.kind === "equation" && step.origin === null && current?.origin?.author === "engine" && current.latex === step.latex) {
-      this.tell("info", "That’s already there.");
-      return;
+      return settled("That’s already there.");
     }
-    if (isSure && step.kind === "play") return this.play(step);
+    if (isSure && step.kind === "play") {
+      this.play(step);
+      return settled();
+    }
     const target = "id" in step ? this.state.proposals.find((p) => p.id === step.id) : undefined;
     if (target) {
       this.amend(target, plan, clear);
-      return;
+      return settled();
     }
 
     const blockIds = (await this.blocks()).map((b) => b.id);
@@ -268,11 +402,11 @@ export class WordsSession {
     };
     if (isSure) {
       await this.apply(proposal, best!);
-      if (plan.isTold && best!.note) this.tell("info", best!.note);
-      return;
+      return settled(plan.isTold ? best!.note : null);
     }
     this.store.setState((s) => ({ proposals: [...s.proposals, proposal] }));
     this.selectedThen = selected;
+    return { waiting: proposal, note: null };
   }
 
   /** Corrections and names for something still waiting change it where it is. */
@@ -311,7 +445,20 @@ export class WordsSession {
       const option = proposal?.options[proposal.chosen ?? -1];
       if (!proposal || !option) return false;
       try {
-        await this.apply(proposal, edited === undefined || edited === draftOf(option) ? option : await this.asEdited(option, edited));
+        // Rejecting it, or putting it on the page, lets go of what was waiting for it.
+        const run = this.held.get(id);
+        this.held.delete(id);
+        try {
+          await this.apply(proposal, edited === undefined || edited === draftOf(option) ? option : await this.asEdited(option, edited));
+        } catch (error) {
+          if (run) this.held.set(id, run);
+          throw error;
+        }
+        if (run) {
+          run.steps[run.at]!.status = "done";
+          run.at += 1;
+          await this.carryOut(run);
+        } else if (this.state.progress.some((step) => step.status === "asking")) this.report(this.state.progress.map((step) => (step.status === "asking" ? { ...step, status: "done" } : step)));
         return true;
       } catch (error) {
         if (!(error instanceof PlanIssue)) console.error("A proposal could not be added", error);
@@ -348,6 +495,8 @@ export class WordsSession {
   }
 
   reject(id: string): void {
+    // The rest of the request was to follow on from this.
+    if (this.held.delete(id) || this.state.progress.some((step) => step.status === "asking")) this.report([]);
     this.store.setState((s) => ({ proposals: s.proposals.filter((p) => p.id !== id) }));
   }
 
@@ -371,6 +520,7 @@ export class WordsSession {
     const selected = this.options.selection.get();
     const actions = new NotebookActions(api, proposal.pageId, this.putBack);
     const id = await this.make(actions, step, proposal);
+    for (const more of option.also ?? []) await this.make(actions, id === null ? more : renamed(more, MADE, id), proposal);
     const change: Change = { label: labelOf(step), selected, id, actions };
     this.done.push(change);
     this.undone = [];
@@ -394,7 +544,7 @@ export class WordsSession {
       proposals: proposals.flatMap((p, i): Proposal[] => {
         if (p.id === proposalId) return NEVER;
         if (blockId === null) return [p];
-        const options = p.options.map((o) => ({ ...o, step: renamed(o.step, proposalId, blockId) }));
+        const options = p.options.map((o) => ({ ...o, step: renamed(o.step, proposalId, blockId), ...(o.also ? { also: o.also.map((step) => renamed(step, proposalId, blockId)) } : {}) }));
         return [{ ...p, options, after: index >= 0 && i > index && p.after === proposals[index]!.after ? blockId : p.after }];
       }),
     });
@@ -426,22 +576,43 @@ export class WordsSession {
     const text = (markdown: string, below: string | null) => actions.add({ type: "text", content: { doc: markdownToRichText(markdown) }, links: [], origin: null }, below);
     switch (step.kind) {
       case "equation": {
-        const above = step.before ? [await text(step.before, after)] : [];
+        // Several questions about the same numbers only need them written out once.
+        const isSaid = step.before !== undefined && (page?.blocks.slice(0, ids.indexOf(after ?? "") + 1).slice(-6).some((b) => b.type === "text" && getBlockPlainText(b).trim() === step.before!.trim()) ?? false);
+        const above = step.before && !isSaid ? [await text(step.before, after)] : [];
         return filling(...above, await actions.add({ type: "equation", content: { latex: step.latex }, origin: step.origin, links: linked("derived-from", step.from) }, above[0] ?? after));
       }
       case "text": return filling(await text(step.markdown, after));
       case "table":
         return filling(await actions.add({
-          type: "table", content: step.content, origin: { author: "engine", operation: "make_table", check: step.check, operand: null }, links: linked("derived-from", step.from),
+          type: "table", content: step.content, origin: { author: "engine", operation: "make_table", check: step.check, operand: null, given: step.given }, links: linked("derived-from", step.from),
         }, after));
       case "graph": {
-        const content = await graphOf(step.drawn.map(latest), step.range, math);
+        const content = await graphOf(step.drawn.map(latest), step.range, math, step.marks);
         return filling(await actions.add({ type: "graph", content, links: linked("graphs", step.drawn.map((d) => d.from)), origin: DRAWN }, after));
       }
       case "redraw": {
         const block = need(step.id);
         if (block.type !== "graph") return fail("That is no longer a graph.");
-        actions.update(block, await drawnOn(block.content, step.drawn.map(latest), step.range, math));
+        actions.update(block, await drawnOn(block.content, step.drawn.map(latest), step.range, math, step.marks));
+        return block.id;
+      }
+      case "regraph": {
+        const block = need(step.id);
+        if (block.type !== "graph") return fail("That is no longer a graph.");
+        const changed = regraphed(block.content, step.change);
+        actions.update(block, step.change.swap ? { ...changed, ...(await viewOf({ ...block.content, ...changed }, math)) } : changed);
+        return block.id;
+      }
+      case "retable": {
+        const block = need(step.id);
+        if (block.type !== "table") return fail("That is no longer a table.");
+        actions.update(block, step.content, { author: "engine", operation: "make_table", check: step.check, operand: null, given: step.given });
+        return block.id;
+      }
+      case "restate": {
+        const block = need(step.id);
+        if (block.type !== "equation") return fail("Only an equation can be written another way.");
+        actions.update(block, { latex: step.latex }, step.origin);
         return block.id;
       }
       case "figure": {
@@ -462,8 +633,11 @@ export class WordsSession {
         if (block.type === "graph") actions.update(block, await redrawn(block.content, step.latex, math));
         else if (block.type === "visualisation") actions.update(block, { figure: await settled(showing(block.content.figure, step.latex), math) });
         else if (block.type !== "equation" && block.type !== "calculation") return fail("Only an equation can be changed like this.");
-        else if (block.type === "equation") actions.update(block, { latex: step.latex });
-        else actions.update(block, { latex: step.latex });
+        else {
+          if (!this.originals.has(block.id)) this.originals.set(block.id, block.content.latex);
+          if (block.type === "equation") actions.update(block, { latex: step.latex });
+          else actions.update(block, { latex: step.latex });
+        }
         return block.id;
       }
       case "name": {
@@ -508,6 +682,12 @@ export class WordsSession {
     });
   }
 
+  /** Saying which one was meant is enough. There is no need to accept it too. */
+  private pickOut({ id, chosen }: Proposal, index: number): void {
+    this.choose(id, index);
+    if (chosen === null) void this.accept(id);
+  }
+
   private async control(meaning: Extract<Interpretation, { intent: "control" }>): Promise<void> {
     const here = this.state.proposals.filter((p) => p.pageId === this.place?.pageId);
     const last = here.at(-1);
@@ -524,23 +704,18 @@ export class WordsSession {
       case "help": return this.tell("info", "Write mathematics in words, such as “x squared plus three x”, or say what to do with it. For example:", null, examplesFor(await this.surroundings()));
       case "choose": {
         const waiting = here.findLast((p) => p.chosen === null) ?? last;
-        if (waiting?.options[meaning.n - 1]) this.choose(waiting.id, meaning.n - 1);
+        if (waiting?.options[meaning.n - 1]) this.pickOut(waiting, meaning.n - 1);
       }
     }
   }
 }
-
-/** "Factorise this and then solve it" is two instructions. */
-const inSteps = (text: string): string[] => text.split(/,? (?:and then|and also|and|then) (?=(?:factori[sz]e|expand|simplify|solve|differentiate|integrate|graph|plot|draw|sketch|show|find|make|rotate|visuali[sz]e|compare|tabulate|complete the square|substitute|evaluate|square|cut|use|play|call)\b)/i);
-const isSimpleInstruction = (meaning: Interpretation): boolean =>
-  meaning.intent === "instruction" && (meaning.action.do === "solve" || !("target" in meaning.action) || meaning.action.target.ref !== "all");
 
 const isEmpty = (block: Exclude<Block, { type: "unreadable" }>) => (blockDefinitions[block.type].isEmpty as (content: unknown) => boolean)(block.content);
 
 const labelOf = (step: Step): string =>
   step.kind === "figure" && step.figure.kind === "area"
     ? "Area added"
-    : { equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "" }[step.kind];
+    : { regraph: "Graph changed", retable: "Table changed", restate: "Rewritten", equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "" }[step.kind];
 
 const renamed = (step: Step, from: string, to: string): Step => {
   const swap = (id: string) => (id === from ? to : id);

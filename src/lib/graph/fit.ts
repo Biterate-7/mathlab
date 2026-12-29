@@ -4,6 +4,16 @@ import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
 const SAMPLES = 240;
 const inside = (v: Viewport, x: number, y: number) => x >= v.xMin && x <= v.xMax && y >= v.yMin && y <= v.yMax;
 
+/** Whether a view shows enough of each curve to be worth keeping. */
+export function showsWell(plots: Plot[], view: Viewport): boolean {
+  return plots.every((plot) => {
+    if (plot.kind === "point") return inside(view, plot.x, plot.y);
+    if (plot.kind !== "y-of-x") return true;
+    const ys = Array.from({ length: SAMPLES + 1 }, (_, i) => plot.f(view.xMin + ((view.xMax - view.xMin) * i) / SAMPLES));
+    return ys.filter((y) => y >= view.yMin && y <= view.yMax).length >= SAMPLES * 0.12;
+  });
+}
+
 /**
  * Chooses what part of the plane a new graph shows. The usual view is kept when
  * it shows the curves well; otherwise the axes are scaled apart to fit them.

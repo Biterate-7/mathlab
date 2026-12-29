@@ -5,7 +5,8 @@ import type { Figure } from "@/lib/notebook/figures";
 import type { AngleUnit, Block, BlockContent } from "@/lib/notebook/model";
 import type { Origin } from "@/lib/notebook/origin";
 import type { Calculate } from "@/lib/visualisation/worked";
-import { isFact, resolveTarget, type Entry, type Scene } from "./context";
+import { isFact, pairIn, resolveTarget, type Entry, type Scene } from "./context";
+import type { GraphEdit } from "./drawings";
 import type { FigureEdit } from "./figure-edits";
 import { CLEAR, type Reading } from "./grammar";
 import type { Target } from "./interpret";
@@ -22,10 +23,17 @@ export type Step =
   /** `before` is text to go above it, in light Markdown. */
   | { kind: "equation"; latex: string; origin: Omit<Origin, "fingerprint"> | null; from: string[]; before?: string }
   | { kind: "text"; markdown: string }
-  | { kind: "graph"; drawn: Drawn[]; range: [number, number] | null }
+  /** `marks` are points to pick out, with their coordinates beside them. */
+  | { kind: "graph"; drawn: Drawn[]; range: [number, number] | null; marks?: string[] }
   /** Draws more on a graph that is already there, or shows another part of it. */
-  | { kind: "redraw"; id: string; drawn: Drawn[]; range: [number, number] | null }
-  | { kind: "table"; content: BlockContent<"table">; check: Check; from: string[] }
+  | { kind: "redraw"; id: string; drawn: Drawn[]; range: [number, number] | null; marks?: string[] }
+  /** Changes how a graph is shown, or which of its curves are. */
+  | { kind: "regraph"; id: string; change: GraphEdit; label: string }
+  /** Works a table out again, over other values. */
+  | { kind: "retable"; id: string; content: BlockContent<"table">; check: Check; given: string[] }
+  /** Writes an answer again in place, still as MathLab's own work. */
+  | { kind: "restate"; id: string; latex: string; origin: Omit<Origin, "fingerprint"> }
+  | { kind: "table"; content: BlockContent<"table">; check: Check; from: string[]; given: string[] }
   | { kind: "figure"; figure: Figure; drawn: Drawn | null }
   | { kind: "refigure"; id: string; change: FigureEdit }
   | { kind: "play"; id: string; isPlaying: boolean }
@@ -45,7 +53,10 @@ export interface Option {
   weight: number;
   choices: Reading["choices"];
   step: Step;
+  /** Done along with it, and undone along with it. `MADE` stands for what the first step makes. */
+  also?: Step[];
 }
+export const MADE = "$made";
 
 /** What would happen, in a few words, with the likeliest option first. */
 export interface Plan {
@@ -57,13 +68,19 @@ export interface Plan {
 
 /** Why something can't be done, worded for the person. */
 export class PlanIssue extends Error {
-  constructor(message: string) {
+  /** `instead` is what could be written in its place. */
+  constructor(message: string, readonly instead: string[] = []) {
     super(message);
     this.name = "PlanIssue";
   }
 }
-export const fail = (message: string): never => {
-  throw new PlanIssue(message);
+/** It is already as it was asked to be. Nothing has gone wrong, and what comes next can go on. */
+export class NothingToDo extends PlanIssue {}
+export const already = (message: string): never => {
+  throw new NothingToDo(message);
+};
+export const fail = (message: string, instead: string[] = []): never => {
+  throw new PlanIssue(message, instead);
 };
 
 export interface PlanContext {
@@ -84,7 +101,7 @@ export function draftOf({ step, latex }: Option): string | null {
     case "text": return step.markdown;
     case "change": return latex;
     case "equation": return step.before ? null : latex;
-    case "graph": case "redraw": return step.drawn.length === 1 ? latex : null;
+    case "graph": case "redraw": return step.drawn.length === 1 && !step.marks?.length ? latex : null;
     case "figure": return step.drawn?.latex ?? null;
     default: return null;
   }
@@ -96,7 +113,7 @@ const MOST_OPTIONS = 4;
 export function ranked(options: Option[]): Option[] {
   const seen = new Map<string, Option>();
   for (const option of options) {
-    const key = `${option.step.kind}:${"id" in option.step ? option.step.id : ""}:${option.latex ?? option.label}`;
+    const key = `${option.step.kind}:${"id" in option.step ? option.step.id : ""}:${option.latex ?? option.label}${option.step.kind === "graph" || option.step.kind === "redraw" ? (option.step.marks ?? []).join() : ""}`;
     const same = seen.get(key);
     if (same) same.weight += option.weight;
     else seen.set(key, { ...option });
@@ -144,11 +161,20 @@ export async function operate(operation: Operation, math: Calculate): Promise<Op
   return result.status === "done" ? result.value : fail(result.issue.message);
 }
 
-export const byEngine = ({ check, operand }: OperationValue, operation: string) => ({ author: "engine", operation, check, operand }) as const;
+export const byEngine = ({ check, operand }: OperationValue, operation: string, given?: string[]): Omit<Origin, "fingerprint"> => ({ author: "engine", operation, check, operand, ...(given ? { given } : {}) });
 export const answered = (value: OperationValue, operation: string, from: string[], weight: number, choices: Reading["choices"] = []): Option => ({
   latex: value.latex, label: null, note: value.notes[0] ?? null, weight, choices,
   step: { kind: "equation", latex: value.latex, origin: byEngine(value, operation), from },
 });
+/** An answer about one expression, which is remembered when it isn't on the page itself. */
+export const answeredFor = (subject: Subject, value: OperationValue, operation: string, weight = subject.weight, choices = subject.choices): Option => ({
+  latex: value.latex, label: null, note: value.notes[0] ?? null, weight, choices,
+  step: { kind: "equation", latex: value.latex, origin: byEngine(value, operation, givenOf(subject)), from: fromOf(subject) },
+});
+
+/** Remembers where on a curve an answer is about, so that "there" can mean it. */
+export const located = (option: Option, at: string | null): Option =>
+  at !== null && option.step.kind === "equation" && option.step.origin ? { ...option, step: { ...option.step, origin: { ...option.step.origin, at } } } : option;
 
 // --------------------------------------------------------------- subjects
 
@@ -161,11 +187,26 @@ export interface Subject {
 }
 
 export function subjectsOf(target: Target, scene: Scene): Subject[] {
-  if (target.ref === "math") return target.readings.map((r) => ({ latex: r.latex, entry: null, weight: r.weight, choices: r.choices }));
+  if (target.ref === "math") return target.readings.map((r) => ({ latex: r.latex, entry: definedBy(r.latex, scene), weight: r.weight, choices: r.choices })).map((s) => (s.entry ? { ...s, latex: s.entry.operand } : s));
   const resolved = resolveTarget(target, scene);
   if ("missing" in resolved) return fail(resolved.missing);
   const { found, isUnsure } = resolved;
   return found.map((entry) => ({ latex: entry.operand, entry, weight: isUnsure ? 1 / found.length : 1, choices: [] }));
+}
+const CALL = /^([a-zA-Z])(?:\\left)?\((.+?)(?:\\right)?\)$/;
+const DEFINITION = /^\s*([a-zA-Z])\s*(?:\\left)?\(\s*([a-zA-Z])\s*(?:\\right)?\)\s*=(?!.*=)/;
+/** The line that says what f(x) is, for "differentiate f(x)" and "plot f(x)". */
+function definedBy(latex: string, scene: Scene): Entry | null {
+  const call = CALL.exec(latex.trim());
+  if (!call) return null;
+  return scene.entries.findLast((e) => { const is = DEFINITION.exec(e.latex); return is !== null && !e.isPending && is[1] === call[1] && is[2] === call[2]!.trim(); }) ?? null;
+}
+/** What f is, and what goes into it, for f(3) when a line says what f(x) is. */
+export function calledIn(latex: string, scene: Scene): { entry: Entry; symbol: string; value: string } | null {
+  const call = CALL.exec(latex.trim());
+  if (!call || call[2]!.includes("(")) return null;
+  const entry = scene.entries.findLast((e) => DEFINITION.exec(e.latex)?.[1] === call[1]);
+  return entry ? { entry, symbol: DEFINITION.exec(entry.latex)![2]!, value: call[2]!.trim() } : null;
 }
 /**
  * The ways of taking several things at once, likeliest first. "These two" are
@@ -173,7 +214,11 @@ export function subjectsOf(target: Target, scene: Scene): Subject[] {
  */
 export function combinations(targets: Target[], scene: Scene): Subject[][] {
   if (targets.length === 1 && targets[0]!.ref === "all") {
-    const pair = scene.entries.filter((e) => !isFact(e) && !e.isDrawn).slice(-2);
+    const compared = pairIn(scene);
+    if (compared) return [compared.map((entry) => ({ latex: entry.operand, entry, weight: 1, choices: [] }))];
+    // Two curves on the graph being looked at are "these two" before anything written elsewhere.
+    const isLooking = scene.drawn.length === 2 && (scene.isOnGraph || scene.entries.filter((e) => !isFact(e) && !e.isDrawn).length < 2);
+    const pair = isLooking ? scene.drawn : scene.entries.filter((e) => !isFact(e) && !e.isDrawn).slice(-2);
     if (pair.length < 2) fail("That needs two things, and there is only one on this page. Say what the other is, or write it down first.");
     return [pair.map((entry) => ({ latex: entry.operand, entry, weight: 1, choices: [] }))];
   }
@@ -184,8 +229,10 @@ export function combinations(targets: Target[], scene: Scene): Subject[][] {
   const weight = (way: Subject[]) => way.reduce((product, s) => product * s.weight, 1);
   return (apart.length > 0 ? apart : ways).sort((a, b) => weight(b) - weight(a)).slice(0, MOST_OPTIONS);
 }
-export const drawnFrom = (subject: Subject): Drawn => ({ latex: subject.latex, from: subject.entry?.id ?? null });
-export const fromOf = (subject: Subject) => (subject.entry ? [subject.entry.id] : []);
+export const drawnFrom = (subject: Subject): Drawn => ({ latex: subject.latex, from: subject.entry && !subject.entry.isApart ? subject.entry.id : null });
+export const fromOf = (subject: Subject) => (subject.entry && !subject.entry.isApart ? [subject.entry.id] : []);
+/** What to keep of something that has no line of its own to go back to. */
+export const givenOf = (subject: Subject): string[] | undefined => (subject.entry && !subject.entry.isApart ? undefined : [subject.latex]);
 export const hasRelation = (latex: string) => /=|<|>|\\(?:le|ge|ne|lt|gt)(?:q|)\b/.test(latex);
 
 export const compact = (latex: string) => latex.replace(/\\(?:left|right|cdot|,)|\s/g, "");
