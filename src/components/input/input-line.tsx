@@ -158,7 +158,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
           </button>
         </div>
       </form>
-      <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[12px] leading-4 text-faint">
+      <div className="mt-2 flex min-h-8 flex-wrap items-center gap-x-5 gap-y-1 px-1 text-[12px] leading-4 text-faint">
         {isWorking && !hasProgress && <span role="status" className="text-muted">Working…</span>}
         <Progress />
         {waiting > 0 && <WaitingCount count={waiting} />}
@@ -166,7 +166,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
         <UndoLast />
       </div>
       {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
-      <div className="flex h-6 items-center gap-3 overflow-x-auto px-1 text-[12px] leading-4 whitespace-nowrap text-faint [scrollbar-width:none]">
+      <div className="mt-1.5 flex h-8 items-center gap-3 overflow-x-auto px-1 text-[12px] leading-4 whitespace-nowrap text-faint [scrollbar-width:none]">
         {isFocused && text.trim() !== "" && preview && <Reading preview={preview} />}
         {isFocused && <Completions id={listId} completions={completions} marked={marked} onTake={take} />}
         <p id={hintId} className={!isFocused || completions.length > 0 || preview ? "sr-only" : ""}>
@@ -248,7 +248,7 @@ function Selection({ blockId }: { blockId: string }) {
   const isMaths = block.type === "equation" || block.type === "calculation" || block.type === "graph";
   const text = getBlockPlainText(block).replace(/\s+/g, " ").slice(0, 60);
   return (
-    <div className="flex h-4 min-w-0 items-center gap-1.5 text-muted" data-testid="words-selection">
+    <div className="flex min-h-8 min-w-0 items-center gap-2 text-muted" data-testid="words-selection">
       <span className="shrink-0">Working on {label.toLowerCase()}</span>
       <span className="max-w-64 min-w-0 overflow-hidden whitespace-nowrap text-ink">
         {isMaths && expressions.length > 0 ? <MathStatic latex={expressions.join(",\\ ").slice(0, 300)} /> : text}
