@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { completionsFor, everyPhrase, type Kind } from "@/lib/words/complete";
+import { readDiagram } from "@/lib/words/diagram-words";
 import { understand } from "@/lib/words/understanding/understand";
 import { words } from "./words-kit";
 
@@ -50,6 +51,7 @@ describe("what MathLab suggests when it can’t do something", () => {
 
   it("finds them in the code", () => expect(suggested.size).toBeGreaterThan(20));
   it.each([...suggested])("%s", (text) => {
+    if (readDiagram(text)) return;
     const { operations, missed, problem } = understand(text);
     expect(problem).toBeNull();
     expect(missed).toEqual([]);

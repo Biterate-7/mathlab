@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { blockLabel } from "@/lib/notebook/block-definitions";
 import type { Block } from "@/lib/notebook/model";
 import { isUnchanged, type BlockChange, type Diff } from "@/lib/versions/diff";
 import type { Contents } from "@/lib/versions/model";
 import { UNTITLED_PAGE } from "@/lib/notebook/model";
-import { StaticBlock } from "@/components/static/static-block";
+import { Diagrams, StaticBlock } from "@/components/static/static-block";
 import { WithMath } from "@/components/visualisation/controls";
 
 const WORDS = { added: "Added", removed: "Removed", changed: "Changed", moved: "Moved" } as const;
@@ -89,18 +89,21 @@ function Peek({ label, block }: { label: string; block: Block }) {
 }
 
 export function ContentsView({ contents: { notebook, pages } }: { contents: Contents }) {
+  const diagrams = useMemo(() => new Map(pages.flatMap(({ blocks }) => blocks.flatMap((block) => (block.type === "diagram" ? [[block.id, block.content] as const] : [])))), [pages]);
   return (
-    <div className="space-y-10">
-      {notebook.description && <p className="text-muted">{notebook.description}</p>}
-      {pages.map(({ page, blocks }) => (
-        <section key={page.id} aria-label={page.title || UNTITLED_PAGE}>
-          <h4 className="font-serif text-2xl font-semibold">{page.title || UNTITLED_PAGE}</h4>
-          {page.description && <p className="mt-1 text-muted">{page.description}</p>}
-          <div className="mt-4 space-y-4">
-            {blocks.length === 0 ? <p className="text-muted">This page is empty.</p> : blocks.map((block) => <StaticBlock key={block.id} block={block} />)}
-          </div>
-        </section>
-      ))}
-    </div>
+    <Diagrams value={diagrams}>
+      <div className="space-y-10">
+        {notebook.description && <p className="text-muted">{notebook.description}</p>}
+        {pages.map(({ page, blocks }) => (
+          <section key={page.id} aria-label={page.title || UNTITLED_PAGE}>
+            <h4 className="font-serif text-2xl font-semibold">{page.title || UNTITLED_PAGE}</h4>
+            {page.description && <p className="mt-1 text-muted">{page.description}</p>}
+            <div className="mt-4 space-y-4">
+              {blocks.length === 0 ? <p className="text-muted">This page is empty.</p> : blocks.map((block) => <StaticBlock key={block.id} block={block} />)}
+            </div>
+          </section>
+        ))}
+      </div>
+    </Diagrams>
   );
 }

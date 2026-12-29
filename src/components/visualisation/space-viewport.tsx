@@ -97,7 +97,8 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
     if (!node) return;
     const resize = new ResizeObserver(() => setSize({ width: node.clientWidth, height: node.clientHeight }));
     // Browsers allow only a few WebGL pictures at once, so only those near the screen have one.
-    const sight = new IntersectionObserver(([entry]) => setNear(entry?.isIntersecting ?? false), {
+    // A busy browser tells of several moves at once, and only the last of them still holds.
+    const sight = new IntersectionObserver((entries) => setNear(entries.at(-1)?.isIntersecting ?? false), {
       rootMargin: "400px",
       // The page scrolls inside the window, which rootMargin alone doesn't reach.
       scrollMargin: "400px",

@@ -14,21 +14,23 @@ export interface MenuItem {
 
 const itemsIn = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)')];
 
+/** The arrow keys, Home and End in any menu. */
+export function stepThroughMenu(event: KeyboardEvent<HTMLElement>): void {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
+  const options = itemsIn(event.currentTarget);
+  const current = options.indexOf(document.activeElement as HTMLElement);
+  let next = -1;
+  if (step) next = (current + step + options.length) % options.length;
+  else if (event.key === "Home") next = 0;
+  else if (event.key === "End") next = options.length - 1;
+  else return;
+  event.preventDefault();
+  options[next]?.focus();
+}
+
 export function MenuList({ items, label, onClose }: { items: MenuItem[]; label: string; onClose(): void }) {
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-    const options = itemsIn(event.currentTarget);
-    const current = options.indexOf(document.activeElement as HTMLElement);
-    let next = -1;
-    if (step) next = (current + step + options.length) % options.length;
-    else if (event.key === "Home") next = 0;
-    else if (event.key === "End") next = options.length - 1;
-    else return;
-    event.preventDefault();
-    options[next]?.focus();
-  };
   return (
-    <div role="menu" aria-label={label} className="min-w-48 p-1" onKeyDown={onKeyDown}>
+    <div role="menu" aria-label={label} className="min-w-48 p-1" onKeyDown={stepThroughMenu}>
       {items.map((item, i) => (
         <button
           key={item.label}

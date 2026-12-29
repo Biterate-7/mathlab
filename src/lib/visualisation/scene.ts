@@ -6,7 +6,7 @@
 export type Spot = [x: number, y: number];
 
 export type SceneItem =
-  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }
+  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
   | { kind: "rect"; x: number; y: number; width: number; height: number; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }
   | { kind: "circle"; x: number; y: number; radius: number; fill?: string; stroke?: string; strokeWidth?: number }
   | { kind: "text"; x: number; y: number; text: string; size: number; color: string; anchor?: "start" | "middle" | "end"; italic?: boolean; halo?: boolean }

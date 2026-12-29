@@ -1,3 +1,5 @@
+import { countOf } from "@/lib/diagram/describe";
+import type { Diagram } from "@/lib/diagram/model";
 import { graphColors } from "@/lib/graph/colors";
 import { blockLabel } from "@/lib/notebook/block-definitions";
 import { figureLabel } from "@/lib/notebook/figure-definitions";
@@ -123,6 +125,22 @@ function blockDetails(before: Block, after: Block): string[] {
   return details;
 }
 
+function diagramDetails(before: Diagram, after: Diagram): string[] {
+  const [a, b] = [countOf(before), countOf(after)];
+  const counted = (n: number, name: string) => (n === 1 ? `one ${name}` : `${n} × ${name}`);
+  const counts = [...new Set([...a.keys(), ...b.keys()])].flatMap((name) => {
+    const by = (b.get(name) ?? 0) - (a.get(name) ?? 0);
+    return by === 0 ? [] : [`${by > 0 ? "Added" : "Removed"} ${counted(Math.abs(by), name)}.`];
+  });
+  const isDrawnDifferently = !same(before.objects, after.objects) || !same(before.constraints, after.constraints);
+  return [
+    ...renamed(before.title, after.title, "no title"),
+    ...(counts.length > 0 ? counts : isDrawnDifferently ? ["What is drawn was changed."] : []),
+    ...(same(before.settings, after.settings) ? [] : ["Its grid, axes or units were changed."]),
+    ...(same(before.view, after.view) && before.height === after.height ? [] : ["The part of it in view was changed."]),
+  ];
+}
+
 function contentDetails(before: Block, after: Block): string[] {
   if (before.type === "graph" && after.type === "graph") return graphDetails(before.content, after.content);
   if (before.type === "visualisation" && after.type === "visualisation") {
@@ -133,6 +151,7 @@ function contentDetails(before: Block, after: Block): string[] {
       ...(a.height === b.height ? [] : ["Its height was changed."]),
     ];
   }
+  if (before.type === "diagram" && after.type === "diagram") return diagramDetails(before.content, after.content);
   if ((before.type === "equation" && after.type === "equation") || (before.type === "calculation" && after.type === "calculation")) {
     return [
       ...(before.content.latex === after.content.latex ? [] : [from("Expression", math(before.content.latex), math(after.content.latex))]),

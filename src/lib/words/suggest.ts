@@ -1,4 +1,5 @@
 import { headOf } from "@/lib/math/mathjson";
+import { readDiagram } from "./diagram-words";
 import { interpret, type InterpretOptions } from "./interpret";
 import { read } from "./phrases";
 import { slips } from "./spelling";
@@ -10,6 +11,7 @@ import { isMaths, tidy, tokenise } from "./tokens";
 export interface Surroundings {
   expressions: number;
   hasFigure: boolean;
+  hasDiagram?: boolean;
 }
 const MOST = 3;
 export { slips };
@@ -20,6 +22,7 @@ const WORDS = (
   "differentiate derivative integrate integral factorise factorize expand simplify solve substitute evaluate rearrange compare calculate gradient tangent normal matrix matrices determinant inverse transpose eigenvalues " +
   "table values steps working graph sketch plot draw create visualise visualize animate pause rotate revolve sphere cylinder cuboid cube cone plane radius diameter height width length rectangles trapezium trapeziums strips riemann " +
   "surface volume solid intercepts asymptotes symmetry domain range stationary turning points maximum minimum function functions curve curves equation equations expression limit limits infinity complete square between under about axis " +
+  "triangle triangles circle circles isosceles equilateral rectangle parallelogram rhombus trapezium pentagon hexagon octagon polygon perpendicular parallel bisector midpoint diagonal diagonals perimeter circumference reflect enlarge translate diagram " +
   "degrees double halve remove change increase decrease extend squared cubed plus minus times divided equals logarithm cosine sine tangent"
 ).split(" ");
 /** Ordinary words that are a slip away from one of those. */
@@ -44,11 +47,19 @@ interface Idea {
   about: RegExp;
   say(subject: string): string;
   /** Needs something of its own on the page. */
-  needs?: "figure" | "two";
+  needs?: "figure" | "two" | "diagram";
   /** Isn't about any expression. */
   isAlone?: boolean;
 }
 const IDEAS: Idea[] = [
+  { about: /\b(?:triang|pythag|hypoten)/i, say: () => "draw a right-angled triangle", isAlone: true },
+  { about: /\b(?:angles?)\b/i, say: () => "show all the angles", needs: "diagram", isAlone: true },
+  { about: /\b(?:rectangle|oblong|quadrilateral|parallelogram)s?\b(?!.*\b(?:strip|under|area)\b)/i, say: () => "draw a rectangle 6 by 4", isAlone: true },
+  { about: /\b(?:polygon|hexagon|pentagon|octagon)s?\b/i, say: () => "draw a regular hexagon", isAlone: true },
+  { about: /\bcircles?\b/i, say: () => "draw a circle with radius 3", isAlone: true },
+  { about: /\b(?:venn|sets?)\b/i, say: () => "draw a Venn diagram", isAlone: true },
+  { about: /\b(?:bar model|fractions?|ratio)\b/i, say: () => "draw a bar model with 4 parts", isAlone: true },
+  { about: /\bnumber line\b/i, say: () => "draw a number line from 0 to 10", isAlone: true },
   { about: /\b(?:steps?|working|why|how|explain|show)\b.*\b(?:deriv|differen|gradient|slope)|\b(?:deriv|differen)\w*.*\b(?:steps?|working|why|how)\b/i, say: (s) => `show the steps for differentiating ${s}` },
   { about: /\b(?:tangent|normal|touch)/i, say: (s) => `find the tangent to ${s} at x equals 1` },
   { about: /\b(?:deriv|differen|gradient|slope|rate|steep|fast|chang)/i, say: (s) => `differentiate ${s}` },
@@ -107,13 +118,14 @@ function subjectIn(written: string, options: InterpretOptions): string | null {
 }
 
 const isDone = (words: string, options: InterpretOptions): boolean => {
+  if (readDiagram(words)) return true;
   const { intent, confidence } = interpret(words, options);
   return intent === "instruction" && confidence >= 0.8;
 };
 const capital = (words: string) => words[0]!.toUpperCase() + words.slice(1);
 
 /** Up to three things to try in place of something that wasn't understood, likeliest first. */
-export function suggestionsFor(text: string, { expressions, hasFigure }: Surroundings, options: InterpretOptions = {}): string[] {
+export function suggestionsFor(text: string, { expressions, hasFigure, hasDiagram = false }: Surroundings, options: InterpretOptions = {}): string[] {
   const words = respelled(text) ?? text;
   const found = new Set<string>();
   if (words !== text) {
@@ -124,7 +136,7 @@ export function suggestionsFor(text: string, { expressions, hasFigure }: Surroun
   const subject = expressions > 0 && (!written || /\b(?:this|it|that|these)\b/i.test(words)) ? "this" : written;
   for (const { about, say, needs, isAlone } of IDEAS) {
     if (found.size >= MOST) break;
-    if (!about.test(words) || (needs === "figure" && !hasFigure) || (needs === "two" && expressions < 2) || (!isAlone && !subject)) continue;
+    if (!about.test(words) || (needs === "figure" && !hasFigure) || (needs === "diagram" && !hasDiagram) || (needs === "two" && expressions < 2) || (!isAlone && !subject)) continue;
     const idea = say(subject ?? "");
     if (isDone(idea, options)) found.add(capital(idea));
   }
@@ -132,10 +144,11 @@ export function suggestionsFor(text: string, { expressions, hasFigure }: Surroun
 }
 
 /** Things to try, for someone who asks what they can write. */
-export function examplesFor({ expressions, hasFigure }: Surroundings): string[] {
+export function examplesFor({ expressions, hasFigure, hasDiagram = false }: Surroundings): string[] {
   return [
+    ...(hasDiagram ? ["Show all the angles", "Calculate the area"] : []),
     ...(hasFigure ? ["Make it bigger"] : []),
     ...(expressions > 0 ? ["Differentiate this", "Make a table of this from 0 to 5", "Where does it cross the x axis"] : []),
-    "Plot x squared and x cubed", "Show the steps for differentiating x squared times sine x", "Draw a sphere with radius 4", "Rotate x squared about the x axis from 0 to 2",
+    "Plot x squared and x cubed", "Show the steps for differentiating x squared times sine x", "Draw a right-angled triangle", "Draw a sphere with radius 4", "Rotate x squared about the x axis from 0 to 2",
   ].slice(0, 5);
 }
