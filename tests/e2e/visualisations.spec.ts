@@ -84,6 +84,38 @@ test("a solid is measured again when it changes, can be cut, and is drawn in 3D"
   expect(errors).toEqual([]);
 });
 
+test("a figure scrolled to while the browser is busy is still drawn in 3D", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 });
+  // A busy browser tells of several moves at once, the oldest first. Here it does so when it is told to.
+  await page.addInitScript(() => {
+    const waiting: (() => void)[] = [];
+    let isBusy = true;
+    class Busy extends IntersectionObserver {
+      constructor(tell: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        const heard: IntersectionObserverEntry[] = [];
+        super((entries, observer) => {
+          if (!isBusy) return tell(entries, observer);
+          if (heard.push(...entries) === entries.length) waiting.push(() => tell(heard, observer));
+          const { role, dataset } = entries[0]!.target as HTMLElement;
+          if (role === "application") dataset.heard = String(heard.length);
+        }, options);
+      }
+    }
+    window.IntersectionObserver = Busy;
+    Object.assign(window, { calmDown: () => { isBusy = false; waiting.forEach((tell) => tell()); } });
+  });
+  await start(page);
+  await visualise(page, "3D solid");
+  await visualise(page, "3D solid");
+  await reload(page);
+  const last = page.getByRole("application").nth(1);
+  await expect(last).toHaveAttribute("data-heard", "1");
+  await last.scrollIntoViewIfNeeded();
+  await expect(last).toHaveAttribute("data-heard", "2");
+  await page.evaluate(() => (window as unknown as { calmDown(): void }).calmDown());
+  await expect(last).toHaveAttribute("data-engine", "ready");
+});
+
 test("a solid of revolution shows its flat region and its solid, also on a narrow screen", async ({ page }) => {
   await start(page);
   const block = await visualise(page, "Solid of revolution");
