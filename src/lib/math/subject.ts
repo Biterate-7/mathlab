@@ -85,7 +85,7 @@ export function readSubject(latex: string): Subject {
     return { kind: "equation", body, raw: ["Subtract", left, right], name: null, variable: soleUnknown(body), sides };
   }
   if (head && ["Less", "LessEqual", "Greater", "GreaterEqual", "NotEqual"].includes(head)) {
-    stop("unsupported", "MathLab can’t work with inequalities yet.");
+    stop("unsupported", "MathLab can solve an inequality, but it can’t do this to one yet.");
   }
   checkCalls(json);
   const body = boxRaw(json);

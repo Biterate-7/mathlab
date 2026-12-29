@@ -6,10 +6,12 @@ import { blockDefinitions, getBlockPlainText } from "@/lib/notebook/block-defini
 import { useWorkspace } from "@/lib/store";
 import { useUi } from "@/lib/store/ui";
 import { useWords, words } from "@/lib/words";
-import { expressionsOf } from "@/lib/words/context";
+import type { Completion } from "@/lib/words/complete";
+import { curvesOn, expressionsOf } from "@/lib/words/context";
 import { MathStatic } from "@/components/math/math-static";
 import { InlineText } from "@/components/text/rich-text-view";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
+import { Completions, Progress, Reading, useThoughts } from "./thoughts";
 
 /** What has been typed in each notebook since the app was opened, for going back to with the arrow keys. */
 const typed = new Map<string, string[]>();
@@ -20,12 +22,17 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
   const [text, setText] = useState("");
   const [isFocused, setFocused] = useState(false);
   const [recalled, setRecalled] = useState<number | null>(null);
+  const [marked, setMarked] = useState<number | null>(null);
+  const [isClosed, setClosed] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
-  const hintId = useId();
+  const [hintId, listId] = [useId(), useId()];
   const selectedId = useUi((s) => s.activeBlockId);
   const isOnPage = useWorkspace((s) => s.pages[pageId]?.blockIds.includes(selectedId ?? "") ?? false);
   const isWorking = useWords((s) => s.working > 0);
   const waiting = useWords((s) => s.proposals.filter((p) => p.pageId === pageId).length);
+  const hasProgress = useWords((s) => s.progress.length > 0);
+  const { preview, completions: found } = useThoughts(text, isFocused && ready, selectedId);
+  const completions = isClosed || recalled !== null ? [] : found;
 
   useEffect(() => {
     if (ready) words.open(notebookId, pageId);
@@ -44,18 +51,32 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
 
   const canSend = text.trim() !== "" && ready;
 
+  const write = (entry: string) => {
+    setText(entry);
+    setMarked(null);
+    setClosed(false);
+  };
+
   const send = (entry: string) => {
     if (entry.trim() === "" && waiting > 0) return void words.submit("accept");
     if (entry.trim() === "" || !ready) return;
     setRecalled(null);
-    setText("");
+    write("");
     typed.set(notebookId, [...(typed.get(notebookId) ?? []), entry].slice(-50));
     void words.submit(entry);
   };
 
   const edit = (entry: string) => {
-    setText(entry);
+    write(entry);
     words.dismissNotice();
+    field.current?.focus();
+  };
+
+  /** Does what was suggested, or writes it out where there is still something to fill in. */
+  const take = ({ say, isOpen }: Completion) => {
+    if (!isOpen) return send(say);
+    write(say);
+    setRecalled(null);
     field.current?.focus();
   };
 
@@ -63,16 +84,33 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     if (event.nativeEvent.isComposing) return;
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      send(text);
+      const chosen = marked === null ? undefined : completions[marked];
+      if (chosen) take(chosen);
+      else send(text);
     } else if (event.key === "Escape") {
-      field.current?.blur();
+      if (completions.length > 0 && text !== "") {
+        setClosed(true);
+        setMarked(null);
+      } else field.current?.blur();
+    } else if (event.key === "Tab" && !event.shiftKey && text !== "" && completions[marked ?? 0]) {
+      // Only what begins with the words already there is filled in. Otherwise Tab moves on, as it does elsewhere.
+      const { say } = completions[marked ?? 0]!;
+      if (marked === null && !say.toLowerCase().startsWith(text.trimStart().toLowerCase())) return;
+      event.preventDefault();
+      write(say);
+    } else if (event.key === "ArrowDown" && recalled === null && completions.length > 0) {
+      event.preventDefault();
+      setMarked(marked === null ? 0 : Math.min(marked + 1, completions.length - 1));
+    } else if (event.key === "ArrowUp" && marked !== null) {
+      event.preventDefault();
+      setMarked(marked === 0 ? null : marked - 1);
     } else if ((event.key === "ArrowUp" && (text === "" || recalled !== null)) || (event.key === "ArrowDown" && recalled !== null)) {
       const past = typed.get(notebookId) ?? [];
       const next = (recalled ?? past.length) + (event.key === "ArrowUp" ? -1 : 1);
       if (next < 0) return;
       event.preventDefault();
       setRecalled(next >= past.length ? null : next);
-      setText(past[next] ?? "");
+      write(past[next] ?? "");
     }
   };
 
@@ -97,11 +135,14 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             ref={field}
             aria-label="Mathematics in words"
             aria-describedby={hintId}
+            aria-autocomplete="list"
+            aria-controls={completions.length > 0 ? listId : undefined}
+            aria-activedescendant={marked !== null && completions[marked] ? `${listId}-${marked}` : undefined}
             placeholder="Write mathematics in words, or give an instruction"
             value={text}
             maxLength={LONGEST}
             onChange={(e) => {
-              setText(e.target.value);
+              write(e.target.value);
               setRecalled(null);
             }}
             onKeyDown={onKeyDown}
@@ -118,12 +159,17 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
         </div>
       </form>
       <div className="flex min-h-5 flex-wrap items-center gap-x-4 gap-y-0.5 px-1 pt-1 text-[12px] leading-4 text-faint">
-        {isWorking && <span role="status" className="text-muted">Working…</span>}
+        {isWorking && !hasProgress && <span role="status" className="text-muted">Working…</span>}
+        <Progress />
         {waiting > 0 && <WaitingCount count={waiting} />}
         {isOnPage && selectedId && <Selection blockId={selectedId} />}
         <UndoLast />
-        {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
-        <p id={hintId} className={isFocused ? "" : "opacity-0"}>
+      </div>
+      {/* It always has its place, because a button that moved as focus arrived would miss its own click. */}
+      <div className="flex h-6 items-center gap-3 overflow-x-auto px-1 text-[12px] leading-4 whitespace-nowrap text-faint [scrollbar-width:none]">
+        {isFocused && text.trim() !== "" && preview && <Reading preview={preview} />}
+        {isFocused && <Completions id={listId} completions={completions} marked={marked} onTake={take} />}
+        <p id={hintId} className={!isFocused || completions.length > 0 || preview ? "sr-only" : ""}>
           MathLab reads this and works it out in this browser.
         </p>
       </div>
@@ -144,10 +190,11 @@ function WaitingCount({ count }: { count: number }) {
 
 function UndoLast() {
   const label = useWords((s) => s.undoable);
+  const isTold = useWords((s) => s.progress.length > 0);
   if (!label) return null;
   return (
     <span className="flex items-center gap-2 text-muted">
-      {label}. <button type="button" onClick={() => words.undo()} className={LINK}>Undo</button>
+      {!isTold && `${label}.`} <button type="button" onClick={() => words.undo()} className={LINK}>Undo</button>
     </span>
   );
 }
@@ -196,14 +243,15 @@ function Selection({ blockId }: { blockId: string }) {
   const block = useWorkspace((s) => s.blocks[blockId]);
   if (!block || block.type === "unreadable") return null;
   const label = blockDefinitions[block.type].label;
-  const [expression] = expressionsOf(block);
+  // Points that were marked on a graph aren’t what is being worked on.
+  const expressions = (block.type === "graph" ? curvesOn(block).map((e) => e.latex) : expressionsOf(block)).slice(0, 3);
   const isMaths = block.type === "equation" || block.type === "calculation" || block.type === "graph";
   const text = getBlockPlainText(block).replace(/\s+/g, " ").slice(0, 60);
   return (
     <div className="flex h-4 min-w-0 items-center gap-1.5 text-muted" data-testid="words-selection">
       <span className="shrink-0">Working on {label.toLowerCase()}</span>
       <span className="max-w-64 min-w-0 overflow-hidden whitespace-nowrap text-ink">
-        {isMaths && expression ? <MathStatic latex={expression.slice(0, 300)} /> : text}
+        {isMaths && expressions.length > 0 ? <MathStatic latex={expressions.join(",\\ ").slice(0, 300)} /> : text}
       </span>
       <button type="button" aria-label="Don’t use this block" title="Don’t use this block" onClick={() => useUi.setState({ activeBlockId: null })} className="flex size-4 shrink-0 items-center justify-center rounded text-faint hover:bg-panel-strong hover:text-ink">
         <X size={12} />

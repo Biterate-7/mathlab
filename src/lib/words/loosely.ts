@@ -79,7 +79,8 @@ const RULES: Rule[] = [
   rule(`(?:find|list|give|show|write (?:down|out)|get|what are)(?: me)?(?: all)? the values of ${S} ((?:for|from|between) .+)`, (s, range) => `make a table of ${thing(s)} ${range}`),
 
   // A solid is drawn with its volume and area beside it.
-  rule(`(?:what is|what's|find|work out|calculate|get|give me) (?:the )?(?:volume|surface area|area|volume and surface area) of (an? (?:cube|cuboid|box|sphere|ball|cylinder|cone)\\b.*)`, (solid) => `draw ${solid}`),
+  rule(`(an? (?:cube|cuboid|box|sphere|ball|cylinder|cone) (?:with|of|having|whose|radius|height|measuring|\\d).*)`, (solid) => `draw ${solid}`),
+  rule(`(?:(?:what is|what's|find|work out|calculate|get|give me) )?(?:the )?(?:volume|surface area|area|volume and surface area) of (an? (?:cube|cuboid|box|sphere|ball|cylinder|cone)\\b.*)`, (solid) => `draw ${solid}`),
 
   // Its graph.
   rule(`a (?:graph|plot|sketch|picture) of ${S}`, (s) => `plot ${thing(s)}`),

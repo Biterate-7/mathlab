@@ -5,6 +5,7 @@ import { useStore } from "zustand";
 import { graphColors } from "@/lib/graph/colors";
 import { CurveEditor, type EditableCurve } from "@/lib/graph/curve-editor";
 import type { Curve } from "@/lib/graph/types";
+import { coordinatesOf, labelOffset } from "@/lib/graph/viewport";
 import { chooseActivity, useEditing } from "@/lib/editing";
 import { mathClient } from "@/lib/math/client";
 import { createPlot } from "@/lib/math/plot";
@@ -105,14 +106,18 @@ export function useCurveEditing(blockId: string, expressions: GraphExpression[],
 
   const held = useMemo(() => live && createPlot(live.shape.json), [live]);
   const made = useMemo<Curve[]>(
-    () =>
-      expressions.flatMap((e) => {
+    () => {
+      const curves = expressions.flatMap((e): Curve[] => {
         if (!e.visible) return [];
         const read = plots[e.id];
         const seed = seeds[e.latex];
         const result = live?.id === e.id ? held : read?.latex !== e.latex && seed !== undefined ? createPlot(seed) : read?.result;
-        return result?.status === "plot" ? [{ id: e.id, color: graphColors[e.color].hex, plot: result.plot }] : [];
-      }),
+        if (result?.status !== "plot") return [];
+        const { plot } = result;
+        return [{ id: e.id, color: graphColors[e.color].hex, plot, ...(e.isMarked && plot.kind === "point" ? { label: coordinatesOf(plot) } : {}) }];
+      });
+      return curves.map((c) => (c.label !== undefined && c.plot.kind === "point" ? { ...c, labelOffset: labelOffset(c.plot, curves.map((x) => x.plot), c.label.length) } : c));
+    },
     [expressions, plots, live, held, seeds],
   );
   const proposed = useMemo<Curve[]>(() => {

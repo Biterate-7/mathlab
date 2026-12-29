@@ -61,9 +61,11 @@ function Waiting({ proposal }: { proposal: Proposal }) {
                 words.choose(id, i);
                 void words.accept(id);
               }}
-              className="min-h-11 rounded-md border border-line-strong bg-canvas px-4 py-2 text-left hover:border-accent hover:bg-accent-soft"
+              className="flex min-h-11 items-center gap-3 rounded-md border border-line-strong bg-canvas px-4 py-2 text-left hover:border-accent hover:bg-accent-soft"
             >
-              <Shown option={o} className="text-[19px]" />
+              {/* Its number can be typed instead. */}
+              <span aria-hidden className="text-[12px] text-faint">{i + 1}</span>
+              <span><Shown option={o} className="text-[19px]" /></span>
             </button>
           ))}
         </div>

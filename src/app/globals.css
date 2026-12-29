@@ -214,6 +214,11 @@ math-field::part(container) {
 }
 
 /* Axis numbers stay legible where a curve or grid line runs through them. */
+/* The grid stays out of the way of a point's coordinates. */
+.graph-point-label {
+  text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff, 0 0 5px #ffffff;
+  font-variant-numeric: tabular-nums;
+}
 .graph-label {
   paint-order: stroke;
   stroke: var(--color-canvas);

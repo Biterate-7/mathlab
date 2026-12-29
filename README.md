@@ -1,6 +1,6 @@
 # MathLab
 
-An interactive mathematics notebook: text, equations, calculations, graphs and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can tables, worked steps, comparisons and figures ("make a table of this", "create a sphere with radius 4", "make it 100 rectangles"). Notebooks have a version history and export to PDF. Notebooks are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
+An interactive mathematics notebook: text, equations, calculations, graphs and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can anything else MathLab does, in everyday words ("how steep is it at x equals 2", "find its roots and mark its turning point", "zoom in around the intersection"). Notebooks have a version history and export to PDF. Notebooks are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
 
 ## Run it
 
@@ -37,10 +37,10 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/versions` | Commits, comparing two versions, and restoring |
 | `src/lib/document` | PDF export: composing, typesetting, page breaks and writing the file. Loaded only when needed |
 | `src/lib/graph` | The graph view, behind an interface that hides JSXGraph |
-| `src/lib/words` | From words to mathematics: grammar, intent, references, corrections, what is waiting to be accepted, and the changes to the page |
+| `src/lib/words` | From words to mathematics: understanding, references, planning, what is waiting to be accepted, and the changes to the page |
 | `src/components` | The interface |
 
-Words pass through `interpret.ts` (what kind of thing was meant, and every way to read it), `context.ts` (which entry "this" or "equation one" is), `plan.ts` (what would be written, checked by the maths engine) and `session.ts` (write it, ask, or wait). To teach it a phrase, add to `grammar.ts` for mathematics, `interpret.ts` or `requests.ts` for instructions, `figure-words.ts` for figures, and `loosely.ts` for another way of saying something it already knows. What it offers when it doesn't understand is in `suggest.ts`.
+Words pass through `understanding/` (what is being asked, however it is put, as a checked list of operations), `context.ts` (which entry "this" or "equation one" is), `plan.ts` (what would be written, worked out by the maths engine) and `session.ts` (write it, ask, or wait). `src/lib/words/understanding/README.md` says how that works and how to teach it more. Mathematics in words is read by `grammar.ts`, and exact commands by `interpret.ts`. What is offered while typing is in `complete.ts`.
 
 To add a kind of block, define its content in `model.ts` and `block-definitions.ts`, then its component in `src/components/blocks/registry`.
 

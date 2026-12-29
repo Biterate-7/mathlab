@@ -15,7 +15,7 @@ import { meantBy, repairsIn, tidy, tokenise, type Token } from "./tokens";
 /** What was unclear. Choices are remembered by this, so that one correction helps the next time. */
 export type AmbiguityKind =
   | "root" | "function" | "function-power" | "function-fraction" | "denominator" | "denominator-product" | "numerator"
-  | "exponent" | "exponent-product" | "exponent-fraction" | "group-power" | "product" | "absolute-value" | "sum";
+  | "exponent" | "exponent-product" | "exponent-fraction" | "group-power" | "product" | "absolute-value" | "sum" | "comparison";
 
 export interface Reading {
   json: MathJson;
@@ -216,9 +216,22 @@ class Parser {
           return left;
         }
       }
+      if (this.isOp("between")) return this.betweenTwo(left);
       const op = this.relationOp();
       if (!op) return left;
+      // "Five less than x" takes five away from x. "Five is less than x" compares them.
+      if (op === "Less" && isNumber(left) && this.said() === "less than" && this.reads(() => this.side()) && this.choose("comparison", [0.85, 0.15]) === 0) {
+        this.pos += 1;
+        const from = this.side();
+        left = ["Add", from, ["Negate", left]];
+        continue;
+      }
       this.pos += 1;
+      if (op === "Equal" && (this.isWord("positive") || this.isWord("negative") || (this.isOp("minus") && this.endsAfter(1)))) {
+        const isPositive = this.isWord("positive");
+        this.pos += 1;
+        return [isPositive ? "Greater" : "Less", left, 0];
+      }
       if (op === "Element" && (this.isOp("open") || this.isOp("interval") || this.isOp("openinterval"))) {
         left = [op, left, this.range()];
         continue;
@@ -227,6 +240,43 @@ class Parser {
       if (this.isOp("if")) return [op, left, this.pieces(right)];
       left = headOf(left) === op ? [...(left as MathJson[]), right] : [op, left, right];
     }
+  }
+
+  /** The words the next token came from. */
+  private said(): string {
+    return (this.source[this.pos] ?? "").toLowerCase();
+  }
+  /** Whether nothing that could belong to it comes after the token `k` places on. */
+  private endsAfter(k: number): boolean {
+    const next = this.peek(k);
+    return next === undefined || next.kind === "pause" || (next.kind === "op" && ["and", "or", "otherwise", "if"].includes(next.op));
+  }
+  /** Whether what comes after the next token is a value with a letter in it, and ends the sentence. */
+  private reads(attempt: () => MathJson): boolean {
+    const [pos, taken, weight, repairs, furthest] = [this.pos, this.taken.length, this.weight, this.repairs, this.furthest];
+    let isUsable = false;
+    try {
+      this.pos += 1;
+      const value = attempt();
+      isUsable = variablesIn(value).length > 0 && !this.relationOp();
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+    }
+    this.taken.length = taken;
+    [this.pos, this.weight, this.repairs, this.furthest] = [pos, weight, repairs, furthest];
+    return isUsable;
+  }
+  /** "x is between two and five" */
+  private betweenTwo(middle: MathJson): MathJson {
+    this.pos += 1;
+    const isLink = (t: Token) => t.kind === "op" && (t.op === "and" || t.op === "to");
+    const low = this.until(this.find(isLink), () => this.apart(() => this.sum()));
+    if (this.pos >= this.limit) this.fail();
+    this.pos += 1;
+    const high = this.apart(() => this.sum());
+    const isInclusive = this.isWord("inclusive");
+    if (isInclusive) this.pos += 1;
+    return [isInclusive ? "LessEqual" : "Less", low, middle, high];
   }
 
   /** "x if x is positive, and minus x otherwise" */
@@ -261,8 +311,11 @@ class Parser {
 
   // ------------------------------------------------------ sums and products
 
-  private static build(terms: MathJson[]): MathJson {
-    return terms.length === 1 ? terms[0]! : ["Add", ...terms];
+  /** Brackets that were only put in to hold a difference together. */
+  private readonly loose = new Set<MathJson>();
+  private build(terms: MathJson[]): MathJson {
+    if (terms.length > 1) return ["Add", ...terms];
+    return this.loose.has(terms[0]!) ? plain(terms[0]!) : terms[0]!;
   }
 
   private sum(): MathJson {
@@ -272,11 +325,20 @@ class Parser {
       const start = this.pos;
       const paused = this.skipPause();
       const op = this.opAt();
-      const whole = () => Parser.build(terms);
+      const whole = () => this.build(terms);
       if (op === "plus" || op === "minus") {
         this.pos += 1;
         const term = this.term(paused ? [] : terms);
         terms.push(op === "minus" ? ["Negate", term] : term);
+      } else if (op === "minusfrom") {
+        // "Three subtracted from x"
+        this.pos += 1;
+        const taken = whole();
+        terms = [this.term([]), ["Negate", terms.length > 1 ? bracketed(taken) : taken]];
+      } else if (op === "inbrackets") {
+        this.pos += 1;
+        terms = [bracketed(whole())];
+        if (this.startsFactor()) terms = [multiplied([terms[0]!, this.product()])];
       } else if (op === "pm") {
         this.pos += 1;
         terms = [["Measurement", whole(), this.term([])]];
@@ -329,7 +391,8 @@ class Parser {
     if (!additive.includes(true) || (cuts.length > 1 && additive.includes(false)) || this.find(reaches) < end) return null;
     const isPaused = cuts.some((c) => this.tokens[c - 1]?.kind === "pause" || this.tokens[c + 1]?.kind === "pause");
     const every = !additive.includes(false);
-    if (this.choose("product", isPaused ? [0.92, 0.08] : every ? [0.65, 0.35] : [0.45, 0.55]) !== 0) return null;
+    const isMarked = this.find((t) => t.kind === "op" && t.op === "inbrackets") < end;
+    if (this.choose("product", isMarked ? [0.98, 0.02] : isPaused ? [0.92, 0.08] : every ? [0.65, 0.35] : [0.45, 0.55]) !== 0) return null;
     const factors = pieces.map(({ from, to }, k) => {
       this.pos = from;
       return this.until(to, () => {
@@ -359,6 +422,12 @@ class Parser {
       if (op === "times" || op === "dot") {
         this.pos += 1;
         this.before = [];
+        // "x multiplied by itself"
+        if (this.isWord("itself")) {
+          this.pos += 1;
+          factors = [["Power", factors.length === 1 && typeof factors[0] !== "object" ? factors[0]! : bracketed(multiplied(factors)), 2]];
+          continue;
+        }
         const next = this.factor();
         hasDot ||= op === "dot";
         factors.push(next);
@@ -391,7 +460,7 @@ class Parser {
     const token = this.peek(k);
     if (!token) return false;
     if (token.kind === "id" || token.kind === "fn") return true;
-    return token.kind === "op" && ["open", "sqrt", "cbrt", "logbase", "quantity", "absof", "integral", "sum", "bar"].includes(token.op) && !(token.op === "bar" && this.bars > 0);
+    return token.kind === "op" && ["open", "sqrt", "cbrt", "logbase", "quantity", "squareof", "cubeof", "absof", "integral", "sum", "bar"].includes(token.op) && !(token.op === "bar" && this.bars > 0);
   }
 
   /** Whether "plus …" follows directly, with nothing after it that plainly starts something new. */
@@ -413,7 +482,7 @@ class Parser {
     const terms = [first];
     for (;;) {
       const op = this.opAt();
-      if (op !== "plus" && op !== "minus") return Parser.build(terms);
+      if (op !== "plus" && op !== "minus") return this.build(terms);
       this.pos += 1;
       this.before = [];
       const term = this.product();
@@ -463,7 +532,14 @@ class Parser {
         base = ["Factorial", base];
       } else if (op === "percent") {
         this.pos += 1;
-        base = ["Percent", base];
+        // "Ten percent of fifty"
+        base = this.take("of") ? ["InvisibleOperator", ["Divide", base, 100], this.asFactor()] : ["Percent", base];
+      } else if (op === "doubled" || op === "tripled") {
+        this.pos += 1;
+        base = multiplied([op === "doubled" ? 2 : 3, base]);
+      } else if (op === "halved") {
+        this.pos += 1;
+        base = ["Divide", base, 2];
       } else if (op === "degrees") {
         this.pos += 1;
         base = ["Degrees", base];
@@ -480,6 +556,12 @@ class Parser {
         return base;
       }
     }
+  }
+
+  /** Something to multiply by, in brackets if it needs them. */
+  private asFactor(): MathJson {
+    const value = this.apart(() => this.factor());
+    return typeof value === "number" || headOf(value) === "Add" ? bracketed(value) : value;
   }
 
   private subscripted(base: MathJson): MathJson {
@@ -738,6 +820,8 @@ class Parser {
 
   /** Brackets, with a pair or list of values if commas separate them. */
   private bracket(): MathJson {
+    // "X bracket x plus one" says where they open, and leaves the end to be understood.
+    const isCasual = this.said() === "bracket";
     this.expect("open");
     const parts = [this.apart(() => this.relation())];
     while (this.peek()?.kind === "pause" || this.isOp("comma")) {
@@ -745,7 +829,8 @@ class Parser {
       if (this.isOp("close")) break;
       parts.push(this.apart(() => this.relation()));
     }
-    this.expect("close");
+    if (isCasual && this.pos >= this.tokens.length) this.weight *= 0.9;
+    else this.expect("close");
     return ["Delimiter", parts.length === 1 ? parts[0]! : ["Sequence", ...parts]];
   }
 
@@ -822,6 +907,38 @@ class Parser {
       case "vector": this.pos += 1; return ["OverVector", this.primary()];
       case "matrix": return this.matrix(null);
       case "openset": return this.set();
+      case "twice": case "thrice": {
+        this.pos += 1;
+        this.take("of");
+        const n = op === "twice" ? 2 : 3;
+        const value = this.factor();
+        const factors = [value];
+        while (this.startsFactor() && this.peek()?.kind === "id") factors.push(this.factor());
+        return multiplied([n, ...factors]);
+      }
+      // "Square x plus one" and "the square of x plus one"
+      case "squared": case "cubed": case "squareof": case "cubeof": {
+        this.pos += 1;
+        const n = op.startsWith("square") ? 2 : 3;
+        const isLoose = op.endsWith("of");
+        const value = isLoose ? this.scoped("function", true) : this.factor();
+        return ["Power", isLoose || headOf(value) === "Add" ? grouped(value) : value, n];
+      }
+      case "difference": case "quotient": {
+        const from = this.pos;
+        this.pos += 1;
+        const isLink = (t: Token, i: number) => i > from && t.kind === "op" && (t.op === "and" || (op === "quotient" && t.op === "to"));
+        const first = this.apart(() => this.until(this.find(isLink), () => this.sum()));
+        if (this.pos >= this.limit) this.fail();
+        this.pos += 1;
+        const second = this.apart(() => this.product());
+        const all = this.canExtend() && this.choose("sum", [0.5, 0.5]) === 1 ? this.restOfSum(second) : second;
+        if (op === "quotient") return ["Divide", plain(first), plain(all)];
+        const difference: MathJson = ["Delimiter", ["Add", first, ["Negate", headOf(all) === "Add" ? bracketed(all) : all]]];
+        this.loose.add(difference);
+        return difference;
+      }
+      case "reciprocal": this.pos += 1; return ["Divide", 1, plain(this.scoped("function", true))];
       case "interval": case "openinterval": return this.range();
       case "point": {
         this.pos += 1;
@@ -947,8 +1064,25 @@ class Parser {
       return [head, headOf(first) === "Add" ? bracketed(first) : first, range(letters.length === 1 ? letters[0] : null)];
     }
     this.expect("and");
+    if (head === "Sum") {
+      // "The sum of x and y squared" may square the whole sum.
+      const isRaised = this.peek(1)?.kind === "op" && ["squared", "cubed"].includes((this.peek(1) as { op: string }).op) && (this.peek()?.kind === "id" || this.peek()?.kind === "num") && this.endsAfter(2);
+      if (isRaised && this.choose("group-power", [0.5, 0.5]) === 1) {
+        const last = this.primary();
+        return ["Power", bracketed(["Add", first, last]), this.opAtThenPass() === "squared" ? 2 : 3];
+      }
+      return ["Add", first, this.apart(() => this.product())];
+    }
     const second = this.apart(() => this.product());
-    return head === "Sum" ? ["Add", first, second] : multiplied([first, second].map((x) => (headOf(x) === "Add" ? bracketed(x) : x)));
+    // "The product of x plus one and x minus two" is two brackets, since the first is one.
+    const isSum = this.canExtend() && this.choose("sum", headOf(first) === "Add" ? [0.08, 0.92] : [0.55, 0.45]) === 1;
+    return multiplied([first, isSum ? this.restOfSum(second) : second].map((x) => (headOf(x) === "Add" ? bracketed(x) : x)));
+  }
+
+  private opAtThenPass(): string | null {
+    const op = this.opAt();
+    this.pos += 1;
+    return op;
   }
 
   /** "two by two matrix one two three four", or rows separated by "and" or pauses. */
@@ -978,6 +1112,9 @@ class Parser {
   }
 }
 
+/** What is raised to a power, in brackets unless it is a single thing. */
+const grouped = (json: MathJson): MathJson => (typeof json === "string" || (typeof json === "number" && json >= 0) ? json : bracketed(json));
+
 /** Sets and matrices are named by capitals, which people often leave out in words. */
 const capital = (json: MathJson): MathJson => (typeof json === "string" && /^[a-z]$/.test(json) ? json.toUpperCase() : json);
 
@@ -990,7 +1127,7 @@ function multiplied(factors: MathJson[], isDotted = false): MathJson {
   if (factors.length === 1) return factors[0]!;
   const parts = factors.map((f) => (headOf(f) === "Add" || headOf(f) === "Measurement" ? bracketed(f) : f));
   const flat = parts.flatMap((f) => (headOf(f) === "InvisibleOperator" && !(argsOf(f).length === 2 && headOf(argsOf(f)[1]!) === "Delimiter" && typeof argsOf(f)[0] === "string") ? argsOf(f) : [f]));
-  const needsDot = isDotted || parts.slice(1).some((f) => typeof f === "number" || (Array.isArray(f) && typeof f[1] === "number" && ["InvisibleOperator", "Power"].includes(headOf(f)!)));
+  const needsDot = isDotted || parts.slice(1).some((f, i) => (typeof f === "string" && f === parts[i]) || typeof f === "number" || (Array.isArray(f) && typeof f[1] === "number" && ["InvisibleOperator", "Power"].includes(headOf(f)!)));
   return needsDot ? ["Multiply", ...parts] : ["InvisibleOperator", ...flat];
 }
 

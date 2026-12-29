@@ -30,21 +30,23 @@ const GREEK = new Set("alpha beta gamma delta epsilon zeta eta theta iota kappa 
 
 /** Phrases that mean one thing. Longer ones are tried first. */
 const PHRASES: [string, string][] = Object.entries({
-  plus: "plus|added to|add",
-  minus: "minus|take away|subtract|negative",
+  plus: "plus|added to|add|increased by|more than",
+  minus: "minus|take away|subtract|negative|decreased by|reduced by",
+  /** The other way round: "3 subtracted from x" is x − 3. */
+  minusfrom: "subtracted from|taken away from|taken from|minused from",
   pm: "plus or minus|plus minus|plus/minus",
-  times: "times|multiplied by|multiply by|time",
+  times: "times|multiplied by|multiply by|time|lots of|times by|timesed by|multiplied with",
   dot: "dot",
   cross: "cross",
-  over: "over|divided by|upon",
+  over: "over|divided by|upon|divide by",
   allover: "all over|everything over|all divided by|the whole thing over|whole over",
   Equal: "is equal to|are equal to|equals to|equal to|equals|equal|is the same as",
   is: "is",
   NotEqual: "is not equal to|not equal to|does not equal|doesn't equal|isn't equal to",
   LessEqual: "is less than or equal to|less than or equal to|is at most",
   GreaterEqual: "is greater than or equal to|greater than or equal to|is at least|is more than or equal to",
-  Less: "is less than|less than|is smaller than",
-  Greater: "is greater than|greater than|is more than|is bigger than",
+  Less: "is less than|less than|is smaller than|is under|is below",
+  Greater: "is greater than|greater than|is more than|is bigger than|is larger than|exceeds|is above|bigger than",
   Approx: "is approximately equal to|approximately equal to|is approximately|approximately equals|is roughly",
   Element: "is an element of|is a member of|belongs to|is in|element of",
   Subset: "is a subset of|subset of",
@@ -55,11 +57,23 @@ const PHRASES: [string, string][] = Object.entries({
   cubed: "cubed|cube",
   power: "to the power of|to the power|raised to the power of|raised to the power|raised to the|raised to|to the|the power of",
   allpower: "all to the power of|all raised to the power of|all raised to|all to the|whole to the power of",
-  allsquared: "all squared|whole squared|the whole thing squared|everything squared",
-  allcubed: "all cubed|whole cubed|the whole thing cubed|everything cubed",
+  allsquared: "all squared|whole squared|the whole squared|the whole thing squared|everything squared|in brackets squared|in brackets all squared|in parentheses squared|bracket squared",
+  allcubed: "all cubed|whole cubed|the whole cubed|the whole thing cubed|everything cubed|in brackets cubed|in brackets all cubed|in parentheses cubed|bracket cubed",
+  inbrackets: "in brackets|in a bracket|in parentheses|inside brackets",
   open: "open brackets|open bracket|open parenthesis|open parentheses|open paren|left bracket|left parenthesis|left paren|opening bracket|open the bracket|bracket",
   close: "close brackets|close bracket|closed bracket|closed brackets|close parenthesis|close parentheses|closed parenthesis|closed parentheses|close paren|right bracket|right parenthesis|right paren|closing bracket|close the bracket|end bracket",
-  quantity: "the quantity|quantity",
+  quantity: "the quantity|quantity|all of|the whole of|the whole thing",
+  twice: "twice|double|two times as much as|two lots of",
+  thrice: "triple|treble|thrice|three lots of",
+  doubled: "doubled",
+  tripled: "tripled|trebled",
+  halved: "halved",
+  difference: "difference between|difference of|the difference between|the difference of",
+  quotient: "quotient of|the quotient of|ratio of|the ratio of|quotient between",
+  reciprocal: "reciprocal of|the reciprocal of|one divided by all of",
+  squareof: "square of|the square of|a square of",
+  cubeof: "cube of|the cube of|a cube of",
+  between: "is between|lies between|is strictly between|lies strictly between|is in between",
   endquantity: "close quantity|end quantity|end root|end fraction",
   openset: "open curly bracket|open curly brackets|open brace|the set containing|the set of",
   closeset: "close curly bracket|close curly brackets|close brace",
@@ -143,25 +157,86 @@ for (const [phrase, name] of CONSTANTS) add(phrase, (at, end) => ({ kind: "id", 
  * grammar decides by asking for `meantBy`.
  */
 const LOOKALIKES: Record<string, { kind: "id"; name: string } | { kind: "fn"; head: string }> = {
-  zed: { kind: "id", name: "z" }, zee: { kind: "id", name: "z" }, pie: { kind: "id", name: "Pi" }, sign: { kind: "fn", head: "Sin" }, cosign: { kind: "fn", head: "Cos" },
+  ex: { kind: "id", name: "x" }, zed: { kind: "id", name: "z" }, zee: { kind: "id", name: "z" }, pie: { kind: "id", name: "Pi" }, sign: { kind: "fn", head: "Sin" }, cosign: { kind: "fn", head: "Cos" },
 };
 export const meantBy = (token: Token | undefined) => (token?.kind === "word" ? (LOOKALIKES[token.word] ?? null) : null);
 
 /** Misspellings put right before anything else, since no other sense is possible in a notebook. */
 const REPAIRS: [RegExp, string][] = [
   [/\bdifferenciate\b/gi, "differentiate"], [/\bintergra(l|te)\b/gi, "integra$1"], [/\bco[ -]?sine\b/gi, "cosine"], [/\bsquare route\b/gi, "square root"],
+  [/\b(\d*[a-z])(squared|cubed)\b/gi, "$1 $2"], [/\bsq(?:au?|a?u)re?(d?)\b(?<!square|squared)/gi, "square$1"], [/\b(?:sqa?u?r+e?d|squard|squaered|sqaurred|squred|squear?ed)\b/gi, "squared"], [/\b(?:cubbed|cudbed|cube?dd|qubed)\b/gi, "cubed"],
+  [/\b(?:devided|divded|dividied|divied|devided) by\b/gi, "divided by"], [/\b(?:mul?tip?l?ied|mutliplied|multipled|multiplyed) by\b/gi, "multiplied by"], [/\bminuss?\b(?<!minus)/gi, "minus"], [/\bplu?ss\b/gi, "plus"], [/\bequls\b|\beqauls\b|\bequels\b/gi, "equals"],
 ];
 
+/** How functions, powers and matrices are typed on a computer. */
+const TYPED: [RegExp, string][] = [
+  [/\*\*/g, "^"], [/\bsqrt\b/gi, " square root of "], [/\bcbrt\b/gi, " cube root of "], [/\babs ?\(([^()|]*)\)/gi, " |$1| "], [/\babs(?= ?\()/gi, " absolute value of "], [/\bexp ?\(/gi, " e^("],
+  [/\ba(sin|cos|tan)(?= ?\()/gi, "arc$1"], [/\blog(?:_\{?|)(\d+)\}? ?(?=\(|[a-z]\b)/gi, " log base $1 of "], [/\b(sin|cos|tan|sec|cot|ln|log)(x|theta)\b/gi, "$1 $2"], [/\bint (?=.*\bd ?[a-z]\b)/gi, " integral of "],
+  [/\[\s*\[([^[\]]+)\]\s*[,;]\s*\[([^[\]]+)\]\s*(?:[,;]\s*\[([^[\]]+)\]\s*)?\]/g, " matrix $1; $2; $3 "], [/\[\s*([^[\];]+(?:;[^[\];]+)+)\]/g, " matrix $1 "], [/(\bmatrix [^;]+;[^;]+); (?=\s|$)/g, "$1 "],
+  [/<\s*([^<>=,]+(?:,[^<>=,]+)+)>/g, "($1)"],
+];
 const SYMBOLS: [RegExp, string][] = [
   [/²/g, " squared "], [/³/g, " cubed "], [/⁴/g, " to the 4 "], [/[−–—]/g, "-"], [/×|·|⋅|\*/g, " times "], [/÷/g, " divided by "], [/√/g, " square root of "],
   [/π/g, " pi "], [/θ/g, " theta "], [/∞/g, " infinity "], [/≤|<=/g, " less than or equal to "], [/≥|>=/g, " greater than or equal to "], [/≠|!=/g, " not equal to "],
   [/≈/g, " approximately equal to "], [/±|\+\/-/g, " plus or minus "], [/∫/g, " integral of "], [/½/g, " 1/2 "], [/¼/g, " 1/4 "], [/¾/g, " 3/4 "], [/[’‘`]/g, "'"],
 ];
 
+const NAMED = /^(?:arc|a)?(?:sin|cos|tan|sec|csc|cosec|cot)h?$|^(?:ln|log|exp|sqrt|cbrt|abs|lim|det|int|pi|d[xyt]|dy|nth|mod)$/i;
+/** Two letters that are usually a word, and are only letters where a word couldn't stand. */
+const SHORT_WORD = /^(?:a[nmst]|as|at|be|by|do|go|he|i[fnst]|it|me|my|no|o[nrf]|so|to|up|us|we)$/;
+const UNIT = /^(?:cm|mm|km|kg|mg|ml|hz|ms|kn|ft|lb|oz)$/i;
+/** "V =" or "PV =", where nothing before it belongs to the mathematics. "KE" is a name rather than K times E. */
+const FORMULA = /(?<![A-Za-z\d'’(^])(?<!\bcapital )(?<!(?:^|[^A-Za-z])[A-Za-z] )(?<![\d)+\-*/^=] ?)((?:[A-Za-z](?:\^?\d|[²³])?|(?!KE|PE|EP|EK)[A-Z]{2}) ?= ?)(?=[^=])([^=:?!,;]*)/g;
+
+/** Whether two letters or more in a formula are a word: "at" is one in "2x at 3", and isn't in "u + at". */
+function isWordAmong(parts: string[], i: number, before: string): boolean {
+  const part = parts[i]!;
+  if (SHORT_WORD.test(part)) {
+    const next = parts.slice(i + 1).find((p) => p.trim() !== "") ?? "";
+    const isTouching = /\d/.test(before) && parts[i - 1] === before;
+    return !(/[=+\-*/(^]/.test(before) || isTouching || (/\d/.test(before) && /^[+\-*/^)²³]/.test(next)));
+  }
+  return part.length > 4 || (part.length > 2 && /[aeiou]/.test(part)) || (UNIT.test(part) && /\d/.test(before)) || numberWord(part.toLowerCase()) !== null;
+}
+
+/** "F = ma" and "v = u + at": in a formula, letters side by side are multiplied, and a capital is another letter. */
+function lettersApart(written: string): string {
+  return written.replace(FORMULA, (formula, left: string, right: string) => {
+    const parts = right.match(/[A-Za-z]+|\d+(?:\.\d+)?|\s+|./g) ?? [];
+    let [made, end, before] = ["", 0, "="];
+    for (const [i, part] of parts.entries()) {
+      const isLetters = /^[A-Za-z]/.test(part);
+      const isSplit = isLetters && part.length > 1 && !NAMED.test(part) && !GREEK.has(part.toLowerCase());
+      if (part.trim() !== "" && (isLetters ? isSplit && isWordAmong(parts, i, before) : !/^(?:[\d.]+|[+\-*/^()²³√½¼])$/.test(part))) break;
+      made += isSplit ? [...part].join(" ") : part;
+      if (part.trim() === "") continue;
+      before = part;
+      end = made.length;
+    }
+    made = made.slice(0, end);
+    if (!/[A-Za-z]/.test(made)) return formula;
+    const rest = right.slice(lengthOf(right, made));
+    const start = left.replace(/^([A-Z])([A-Z])/, "$1 $2");
+    // A phone makes the first letter of anything a capital, and x, y and z are never meant as one.
+    const letters = `${start} ${made}`.match(/(?<![A-Za-z])[A-Za-z](?![A-Za-z])/g) ?? [];
+    const isCased = letters.some((c) => /[A-W]/.test(c)) && (letters.length > 2 || letters.slice(1).some((c) => /[A-Z]/.test(c)));
+    const cased = (text: string) => (isCased ? text.replace(/(?<![A-Za-z])[A-Z](?![A-Za-z])/g, (c) => ` capital ${c} `) : text);
+    return `${cased(start)}${cased(made)}${rest === "" || rest.startsWith(" ") ? "" : " "}${rest}`;
+  });
+}
+/** How much of a text is used up by another that only has more spaces in it. */
+function lengthOf(text: string, spaced: string): number {
+  const wanted = spaced.replace(/\s/g, "").length;
+  let at = 0;
+  for (let seen = 0; seen < wanted; at += 1) if (!/\s/.test(text[at]!)) seen += 1;
+  return at;
+}
+
 /** The words with misspellings put right and symbols turned into plain words. Positions in tokens refer to this. */
 export function tidy(written: string): string {
-  let text = written;
+  let text = lettersApart(written);
   for (const [pattern, meant] of REPAIRS) text = text.replace(pattern, meant);
+  for (const [pattern, words] of TYPED) text = text.replace(pattern, words);
   for (const [pattern, words] of SYMBOLS) text = text.replace(pattern, words);
   return text
     .replace(/(\d),(?=\d{3}\b)/g, "$1")

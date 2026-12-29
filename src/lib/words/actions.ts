@@ -15,7 +15,7 @@ interface Times { was: number; at: number }
 type Change =
   /** `removed` is what brings it back, once it has been undone. */
   | { kind: "added"; blockId: string; at: number; removed: Deleted | null }
-  | { kind: "updated"; blockId: string; before: Readable["content"]; after: Readable["content"]; type: Readable["type"] } & Times
+  | { kind: "updated"; blockId: string; before: Readable["content"]; after: Readable["content"]; type: Readable["type"]; /** Where it came from, when that changed as well. */ origin: { before: unknown; after: unknown } | null } & Times
   | { kind: "named"; blockId: string; before: string | null; after: string | null } & Times
   | { kind: "deleted"; undo: Deleted }
   | { kind: "moved"; blockId: string; from: number };
@@ -74,11 +74,15 @@ export class NotebookActions {
     return id;
   }
 
-  update<T extends BlockType>(block: BlockOf<T>, patch: Partial<BlockContent<T>>): void {
+  /** `origin` is given when MathLab worked the new content out, so that it still counts as its work. */
+  update<T extends BlockType>(block: BlockOf<T>, patch: Partial<BlockContent<T>>, origin: Omit<Origin, "fingerprint"> | null = null): void {
     const { content: before, type } = block as Readable;
+    const after = { ...before, ...patch } as Readable["content"];
     const was = this.timeOf(block.id);
     this.api.updateBlock(block.id, block.type, patch);
-    this.changes.push({ kind: "updated", blockId: block.id, type, before, after: { ...before, ...patch } as Readable["content"], was, at: this.timeOf(block.id) });
+    const next = origin && originMetadata(type, after as BlockContent, origin).origin;
+    if (next) this.api.setMetadata(block.id, { origin: next });
+    this.changes.push({ kind: "updated", blockId: block.id, type, before, after, origin: next && { before: block.metadata.origin, after: next }, was, at: this.timeOf(block.id) });
   }
 
   name(block: Block, name: string | null): void {
@@ -113,7 +117,7 @@ export class NotebookActions {
       } else if (change.kind === "added") {
         change.removed = this.api.deleteBlock(change.blockId);
       } else {
-        this.set(change, change.before, change.was);
+        this.set(change, "before", change.was);
       }
     }
     return { kept };
@@ -134,16 +138,17 @@ export class NotebookActions {
       } else if (this.timeOf(change.blockId) !== change.was) {
         kept += 1;
       } else {
-        this.set(change, change.after, change.at);
+        this.set(change, "after", change.at);
       }
     }
     return { kept };
   }
 
-  private set(change: Extract<Change, Times>, to: Readable["content"] | string | null, as: number): void {
+  private set(change: Extract<Change, Times>, to: "before" | "after", as: number): void {
     this.restore(change.blockId, as, () => {
-      if (change.kind === "named") this.api.setMetadata(change.blockId, nameMetadata(to as string | null));
-      else this.api.updateBlock(change.blockId, change.type, to as Readable["content"]);
+      if (change.kind === "named") return this.api.setMetadata(change.blockId, nameMetadata(change[to]));
+      this.api.updateBlock(change.blockId, change.type, change[to]);
+      if (change.origin) this.api.setMetadata(change.blockId, { origin: change.origin[to] });
     });
   }
 }

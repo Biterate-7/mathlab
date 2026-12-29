@@ -166,3 +166,62 @@ test("Ctrl+K reaches the line from inside an equation, which stays selected unti
   await page.getByRole("button", { name: "Don’t use this block" }).click();
   await expect(page.getByTestId("words-selection")).toHaveCount(0);
 });
+
+test("what is being typed is read back, and ways to finish it are offered", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  await write(page, "x squared minus 4");
+  await page$(page).toEqual(["x^2-4"]);
+  const reading = page.getByTestId("words-reading");
+  const offered = page.getByRole("listbox", { name: "Suggestions" }).getByRole("option");
+  await field(page).fill("how quickly is this changing");
+  await expect(reading).toContainText("Differentiate");
+  // Nothing happens until it is sent.
+  expect(await latexIn(page)).toHaveLength(1);
+  await field(page).fill("one over x plus one");
+  await expect(reading).toContainText("Could be");
+  // Chosen with the keyboard alone.
+  await field(page).fill("find the ro");
+  await expect(offered.first()).toHaveText("Find the roots");
+  await field(page).press("ArrowDown");
+  await expect(offered.first()).toHaveAttribute("aria-selected", "true");
+  await field(page).press("Enter");
+  await expect.poll(async () => (await latexIn(page)).length).toBe(2);
+  await expect.poll(async () => (await latexIn(page))[1]).toContain("-2");
+  // One that needs a number is written out, to be finished.
+  await field(page).fill("find the tang");
+  await expect(offered.first()).toContainText("Find the tangent at x =");
+  await field(page).press("Tab");
+  await expect(field(page)).toHaveValue(/^Find the tangent at x = $/);
+  expect(errors).toEqual([]);
+});
+
+test("several things asked for at once are done in turn, and what worked is kept when one can’t be", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  await write(page, "Plot x squared minus five x plus six, find its roots and mark its turning point");
+  const progress = page.getByTestId("words-progress");
+  await expect(page.locator("[data-block-type=graph]")).toHaveCount(1);
+  await expect.poll(async () => (await latexIn(page)).join(" ")).toMatch(/x=2.*x=3/);
+  await expect(progress).toContainText("Draw the graph");
+  await expect(progress.getByText(", done")).toHaveCount(3);
+  await write(page, "Differentiate x cubed and then find its determinant");
+  await expect.poll(async () => (await latexIn(page)).join(" ")).toContain("3x^2");
+  await expect(progress).toContainText("couldn’t be done");
+  expect(errors).toEqual([]);
+});
+
+test("a conversation keeps track of what “it” is", async ({ page }) => {
+  await start(page);
+  await write(page, "x squared plus three x minus four");
+  await page$(page).toEqual(["x^2+3x-4"]);
+  await write(page, "Plot it.");
+  await expect(page.locator("[data-block-type=graph]")).toHaveCount(1);
+  await write(page, "Find where it crosses the x axis.");
+  await expect.poll(async () => (await latexIn(page)).join(" ")).toMatch(/-4/);
+  await write(page, "Now differentiate it.");
+  await expect.poll(async () => (await latexIn(page)).join(" ")).toContain("2x+3");
+  await write(page, "Show the tangent at x equals two.");
+  await expect.poll(async () => (await latexIn(page)).join(" ")).toContain("7x-8");
+  await expect(page.locator("[data-block-type=graph]")).toHaveCount(1);
+});

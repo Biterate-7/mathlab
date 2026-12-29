@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 29 December 2026, after teaching the written words more: figures, tables, steps, comparisons and looser phrasing.
+Last updated 29 December 2026, after rebuilding how written instructions are understood.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -10,7 +10,7 @@ to a server.
 | Area | State |
 | --- | --- |
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave, calculations and 2D graphs still work. Old notebooks open unchanged. |
-| Mathematics in words | Expressions, instructions, references ("this", "equation one"), corrections and derivations, read and worked out in the browser. Anything ambiguous is asked about. Tables, worked steps, comparisons, matrices, tangents, areas between curves, graphs and every kind of figure can be asked for, and figures changed ("make it 100 rectangles"). Everyday wording is accepted for most of it. A phrase that isn't understood is answered with close ones to press, where there are any. |
+| Mathematics in words | Every operation below can be asked for in everyday words, in many different ways. Several things can be asked for at once, and what worked is kept if one can't be done. "It" is whatever is selected, or else what was last worked on. Graphs, tables, figures and answers can be changed afterwards ("hide the grid", "use smaller intervals", "as a fraction"). Anything ambiguous is asked about. While you type, the box shows how it would take the words and offers ways to finish them. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
@@ -23,10 +23,16 @@ to a server.
 
 The engine does all of it, in the browser. Each answer says whether it was *verified* by an independent check or only *computed*.
 
-**Supported:** simplify, expand, factorise, complete the square, substitute, evaluate, solve, rearrange, derivatives to the sixth order, implicit first
-derivatives, derivative at a point, tangents and normals, worked derivative steps, integrals, limits, domain, intercepts, stationary points and their kind,
-monotonicity, asymptotes, symmetry, comparing functions and naming transformations, tables, matrices to 6 × 6, sums and series,
-areas under and between curves, volumes of revolution, measurements of standard solids.
+**Supported**
+
+| Area | What it does |
+| --- | --- |
+| Algebra | Simplify, expand, factorise, complete the square, solve (also inequalities and simultaneous equations), rearrange, substitute, divide polynomials, remainders, coefficients, degree, partial fractions |
+| Functions | Graphs, roots, intercepts, turning points and their kind, domain, range, asymptotes, symmetry, increasing and decreasing, points of inflection, continuity, where curves meet, comparing, moving, stretching and reflecting |
+| Calculus | Derivatives to the sixth order, implicit first derivatives, gradients at a point, tangents, normals, integrals, limits, areas under and between curves, volumes of revolution, largest and smallest values between two ends, worked derivative steps |
+| Statistics | Mean, median, mode, range, quartiles, variance, standard deviation, correlation, regression line, combinations, permutations, binomial and normal probabilities, expected value and variance of those and of listed values |
+| Geometry | Cubes, cuboids, spheres, cylinders, cones and planes with their volume, surface area and cross-sections. Vectors: scalar and vector products, length, angle, unit vector, distance, midpoint |
+| Further | Matrices to 6 × 6: product, determinant, inverse, transpose, rank, trace, eigenvalues and eigenvectors. Complex numbers: modulus, argument, conjugate, polar form. Sums and series. Parametric curves |
 
 **Supported with limits**
 
@@ -41,16 +47,23 @@ areas under and between curves, volumes of revolution, measurements of standard 
 - Systems: linear ones with one solution or none, and a few others. Not infinitely many solutions.
 - Range: refused where it can't be established. Monotonicity: refused for periodic functions.
 - Worked steps exist for derivatives only.
+- Inequalities: in one variable, where every place the sign can change is found.
 - Tangents and normals are for functions, not for curves given by an equation such as a circle.
 - The area between two curves runs between their outermost meeting points. Where they meet again and again, or never, it needs limits.
 
-**Not supported:** inequalities, differential equations, multiple integrals, statistics.
+**Not supported.** These are recognised when asked for, and MathLab says so and offers the nearest thing it can do: differential equations,
+hypothesis tests, conditional probability, distributions other than binomial and normal, statistical charts, Taylor and Maclaurin series, the working of
+numerical methods, solving triangles (sine and cosine rule), arcs and sectors, polar curves, multiple integrals and vector calculus, Laplace and
+Fourier transforms, inverse functions in one step, constructions, proofs, and explaining why something is so. Integration by substitution and
+by parts give the answer, without the working.
 
 ## Known issues
 
-- Words are understood in English only, from a written grammar. A phrase it doesn't know is refused, not guessed, and offered back for
-  editing, with others to try. Open questions, such as why something is so, are refused too. A misspelt instruction is put right, but
-  only carried out once it has been accepted.
+- Words are understood in English only. There is no AI service: the vocabulary is written out, so there will always be wording it doesn't
+  know. It then says so and offers something to try. A misspelling or a single unknown word is allowed for, but where that leaves doubt the
+  request is shown first and only carried out once accepted.
+- "Let x equal 2" writes x = 2 on the page and doesn't put it into the expression. "Substitute x = 2" does.
+- "Undo" takes back one step at a time, also after a request with several.
 - Reloading the page discards entries still waiting to be accepted. Equation names are shown, but can only be given in words.
 - Not tried in any browser but Chromium. 3D is tested with software rendering, and was measured with a graphics card too.
 - Mathematics in a PDF is drawn as outlines. It prints sharply but can't be selected, searched or read by a screen reader.
@@ -65,8 +78,22 @@ areas under and between curves, volumes of revolution, measurements of standard 
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | 1078 pass |
-| Browser, production build | All 57 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 1804 pass |
+| Browser, production build | All 60 pass. One of them can fail on a busy computer, see below |
+
+**How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
+ends up on the page.
+
+| Phrases | Understood | Done |
+| --- | --- | --- |
+| All 2617 in `tests/unit/phrasings`, at least 15 for each of the main operations | 100% | 100% |
+| New wording, first try: 302 phrases (`unseen.ts`), early on | 84% | 82% |
+| New wording, first try: 109 phrases (`fresh.ts`) | 78% | 77% |
+| New wording, first try: 133 phrases (`newcomer.ts`) | 95% | 90% |
+| New wording, first try: 130 phrases (`student.ts`), the last to be written | 89% | 85% |
+
+MathLab was changed until the first row was at 100%, so that row shows what is supported and not how new wording does. For wording it has never
+met, expect about nine in ten to be understood. What isn't is refused with a suggestion, or shown to be checked first.
 
 The test that turns a drawn profile into a solid can fail when several pages start the maths engine at once: its first answer then takes
 longer than the engine's own limit, and the figure says "This takes too long to work out". It failed 3 times in 10 when this was measured.

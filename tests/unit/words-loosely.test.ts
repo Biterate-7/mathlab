@@ -86,9 +86,14 @@ describe("suggestions", () => {
   it("counts slips", () => {
     expect([slips("spere", "sphere"), slips("tabel", "table"), slips("with", "width"), slips("cone", "cone")]).toEqual([1, 1, 1, 0]);
   });
-  it("puts a misspelt instruction right, but asks first", async () => {
+  it("reads a common misspelling as what it can only be", async () => {
     const s = await words();
     await s.write("differntiate x squared");
+    expect(s.page()).toEqual(["\\frac{d}{dx}\\left(x^2\\right)=2x"]);
+  });
+  it("puts any other misspelt instruction right, but asks first", async () => {
+    const s = await words();
+    await s.write("differentxate x squared");
     expect(s.page()).toEqual([]);
     expect(s.pending()).toMatchObject([{ reason: "check", summary: "Differentiate" }]);
     await s.write("yes");

@@ -149,7 +149,10 @@ describe("solving", () => {
     expect(value(solve(["x+y=3", "x+y=4"])).latex).toContain("No solution");
     expect(problem(solve(["x+y=3", "2x+2y=6"]))).toContain("infinitely many");
   });
-  it("refuses inequalities", () => expect(problem(solve("x>2"))).toContain("inequalities"));
+  it("solves inequalities, and refuses those whose solutions never end", () => {
+    expect(value(solve("2x>4")).latex).toBe("x>2");
+    expect(problem(solve("\\sin x>0"))).toContain("repeat forever");
+  });
 });
 
 describe("calculus", () => {
