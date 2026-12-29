@@ -70,6 +70,22 @@ describe("taking back what was done on a graph", () => {
     steps.undo();
     expect(workspace.state.blocks[id]).toBeUndefined();
   });
+  it("takes back one change in particular, only while it is the last on its block", () => {
+    const { id, latex, write } = graph();
+    const other = graph();
+    const first = steps.change(id, "One", () => write("y=1"))!;
+    steps.change(other.id, "Elsewhere", () => other.write("y=9"));
+    const second = steps.change(id, "Two", () => write("y=2"))!;
+    expect(steps.change(id, "Nothing", () => {})).toBeNull();
+    expect(steps.takeBack(first)).toBe(false);
+    expect(steps.takeBack(second)).toBe(true);
+    // Asked again, it is already done.
+    expect(steps.takeBack(second)).toBe(true);
+    expect(steps.takeBack(first)).toBe(true);
+    expect(steps.doAgain(second)).toBe(false);
+    expect([steps.doAgain(first), steps.doAgain(second)]).toEqual([true, true]);
+    expect([latex()![0], other.latex()![0]]).toEqual(["y=2", "y=9"]);
+  });
   it("keeps the figure's other settings when one is taken back", () => {
     const id = workspace.insertBlock(pageId, { type: "visualisation" })!;
     const figure = () => { const block = workspace.state.blocks[id]!; if (block.type !== "visualisation") throw new Error(); return block.content.figure; };

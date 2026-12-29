@@ -26,6 +26,7 @@ export const words = new WordsSession({
   settings: () => ({ angleUnit: workspace.state.settings.defaultAngleUnit }),
   selection: { get: () => useUi.getState().activeBlockId, set: pick },
   player: { play: playFigure, pause: pauseFigure },
+  desk: () => import("@/lib/diagram/desk").then((m) => m.desk),
 });
 
 export const useWords = <T,>(selector: (state: WordsState) => T): T => useStore(words.store, selector);

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readDiagram } from "@/lib/words/diagram-words";
 import { interpret } from "@/lib/words/interpret";
 import { slips, suggestionsFor } from "@/lib/words/suggest";
 import { words } from "./words-kit";
@@ -80,7 +81,7 @@ describe("suggestions", () => {
     for (const word of asked) {
       const found = suggestionsFor(`something about the ${word}`, { expressions: 2, hasFigure: true });
       expect(found.length, word).toBeGreaterThan(0);
-      for (const idea of found) expect(interpret(idea), idea).toMatchObject({ intent: "instruction" });
+      for (const idea of found) if (!readDiagram(idea)) expect(interpret(idea), idea).toMatchObject({ intent: "instruction" });
     }
   });
   it("counts slips", () => {
@@ -104,8 +105,8 @@ describe("suggestions", () => {
     const s = await words();
     await s.write("what can I write");
     const { kind, suggestions } = s.state().notice!;
-    expect([kind, suggestions.length]).toEqual(["info", 4]);
-    for (const example of suggestions) expect(interpret(example)).toMatchObject({ intent: "instruction" });
+    expect([kind, suggestions.length]).toEqual(["info", 5]);
+    for (const example of suggestions) if (!readDiagram(example)) expect(interpret(example)).toMatchObject({ intent: "instruction" });
   });
 });
 

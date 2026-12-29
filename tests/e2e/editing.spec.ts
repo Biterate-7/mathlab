@@ -232,6 +232,8 @@ test("a line drawn in space becomes a curve of its own, and is still there after
   await expect.poll(async () => (await blockIds(page)).length).toBe(2);
   await reload(page);
   await expect(page.locator("[data-block-type=visualisation]")).toHaveCount(2);
+  // Only what is near the screen is drawn in 3D.
+  await page.locator("[data-block-type=visualisation]").nth(1).scrollIntoViewIfNeeded();
   await expect(page.locator("[data-block-type=visualisation]").nth(1).getByRole("application")).toHaveAttribute("data-engine", "ready");
   expect(errors).toEqual([]);
 });

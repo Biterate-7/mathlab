@@ -1,7 +1,7 @@
 import fontkit from "@pdf-lib/fontkit";
 import {
-  LineJoinStyle, PDFDocument, PDFHexString, PDFName, PDFNumber, appendBezierCurve, beginText, clip, closePath, concatTransformationMatrix, drawObject, endPath, endText, fill, lineTo, moveTo,
-  popGraphicsState, pushGraphicsState, setDashPattern, setFillingRgbColor, setFontAndSize, setGraphicsState, setLineJoin, setLineWidth, setStrokingRgbColor, setTextMatrix, showText, stroke,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFHexString, PDFName, PDFNumber, appendBezierCurve, beginText, clip, closePath, concatTransformationMatrix, drawObject, endPath, endText, fill, lineTo, moveTo,
+  popGraphicsState, pushGraphicsState, setDashPattern, setFillingRgbColor, setFontAndSize, setGraphicsState, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, setTextMatrix, showText, stroke,
   type PDFFont, type PDFOperator, type PDFPage, type PDFRef,
 } from "pdf-lib";
 import type { Fonts } from "./fonts";
@@ -198,7 +198,7 @@ class PageWriter {
     }
   }
 
-  private paint(trace: PDFOperator[], style: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }): void {
+  private paint(trace: PDFOperator[], style: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }): void {
     if (trace.length === 0) return;
     const { out } = this;
     if (style.fill && style.fill !== "none") {
@@ -210,7 +210,7 @@ class PageWriter {
       if (clear) out.push(popGraphicsState());
     }
     if (style.stroke && style.stroke !== "none") {
-      out.push(setStrokingRgbColor(...channels(style.stroke)), setLineWidth(style.strokeWidth ?? 1), setDashPattern(style.dash ?? [], 0));
+      out.push(setStrokingRgbColor(...channels(style.stroke)), setLineWidth(style.strokeWidth ?? 1), setDashPattern(style.dash ?? [], 0), setLineCap(style.hasRoundEnds ? LineCapStyle.Round : LineCapStyle.Butt));
       for (const step of trace) out.push(step);
       out.push(stroke());
     }

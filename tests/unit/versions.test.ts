@@ -1,6 +1,8 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
+import { Draft } from "@/lib/diagram/edit";
+import { newDiagram } from "@/lib/diagram/model";
 import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import type { FigureOf } from "@/lib/notebook/figures";
 import type { BlockOf } from "@/lib/notebook/model";
@@ -217,6 +219,23 @@ describe("comparing", () => {
     expect(changes[note]!.change).toBe("removed");
     expect(changes[added]!.change).toBe("added");
     expect(diff.counts).toEqual({ added: 1, removed: 1, changed: 3, moved: 0 });
+  });
+  it("says what was drawn on a diagram, or taken off it", async () => {
+    const { history, ws, notebookId, pageId } = await sample();
+    const id = ws.insertBlock(pageId, { type: "diagram" })!;
+    const states = [await history.current(notebookId)];
+    const change = async (content: object) => {
+      ws.updateBlock(id, "diagram", content);
+      states.push(await history.current(notebookId));
+      const [from, to] = states.slice(-2) as [(typeof states)[number], (typeof states)[number]];
+      return diffContents(from, to).pages[0]!.blocks.find((b) => b.id === id)!.details;
+    };
+    const draft = new Draft(newDiagram());
+    draft.polygon([[0, 0], [4, 0], [4, 3]]);
+    expect(await change({ objects: draft.objects })).toEqual(["Added one triangle."]);
+    expect(await change({ objects: draft.objects.map((o) => (o.name === "A" ? { ...o, at: { by: "free", x: -1, y: 0 } } : o)) })).toEqual(["What is drawn was changed."]);
+    expect(await change({ settings: { ...newDiagram().settings, unit: "cm" }, view: { x: 1, y: 1, scale: 50 } })).toEqual(["Its grid, axes or units were changed.", "The part of it in view was changed."]);
+    expect(await change({ objects: [] })).toEqual(["Removed one triangle."]);
   });
   it("counts one block moved to the end as one move", async () => {
     const { history, ws, notebookId, eq } = await sample();

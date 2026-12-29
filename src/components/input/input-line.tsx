@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUp, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { blockDefinitions, getBlockPlainText } from "@/lib/notebook/block-definitions";
 import { useWorkspace } from "@/lib/store";
 import { useUi } from "@/lib/store/ui";
@@ -12,6 +12,8 @@ import { MathStatic } from "@/components/math/math-static";
 import { InlineText } from "@/components/text/rich-text-view";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
 import { Completions, Progress, Reading, useThoughts } from "./thoughts";
+
+const Chosen = lazy(() => import("@/components/diagram/chosen"));
 
 /** What has been typed in each notebook since the app was opened, for going back to with the arrow keys. */
 const typed = new Map<string, string[]>();
@@ -251,7 +253,7 @@ function Selection({ blockId }: { blockId: string }) {
     <div className="flex min-h-8 min-w-0 items-center gap-2 text-muted" data-testid="words-selection">
       <span className="shrink-0">Working on {label.toLowerCase()}</span>
       <span className="max-w-64 min-w-0 overflow-hidden whitespace-nowrap text-ink">
-        {isMaths && expressions.length > 0 ? <MathStatic latex={expressions.join(",\\ ").slice(0, 300)} /> : text}
+        {block.type === "diagram" ? <Suspense><Chosen blockId={blockId} diagram={block.content} /></Suspense> : isMaths && expressions.length > 0 ? <MathStatic latex={expressions.join(",\\ ").slice(0, 300)} /> : text}
       </span>
       <button type="button" aria-label="Don’t use this block" title="Don’t use this block" onClick={() => useUi.setState({ activeBlockId: null })} className="flex size-4 shrink-0 items-center justify-center rounded text-faint hover:bg-panel-strong hover:text-ink">
         <X size={12} />

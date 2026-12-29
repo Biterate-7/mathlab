@@ -4,8 +4,8 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { LaidOutDocument, Op } from "@/lib/document/ops";
 
 const r = (n: number) => Math.round(n * 100) / 100;
-const paint = (op: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }) => ({
-  fill: op.fill ?? "none", fillOpacity: op.fillOpacity, stroke: op.stroke, strokeWidth: op.strokeWidth, strokeDasharray: op.dash?.join(" "), strokeLinejoin: "round" as const,
+const paint = (op: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }) => ({
+  fill: op.fill ?? "none", fillOpacity: op.fillOpacity, stroke: op.stroke, strokeWidth: op.strokeWidth, strokeDasharray: op.dash?.join(" "), strokeLinejoin: "round" as const, strokeLinecap: op.hasRoundEnds ? ("round" as const) : undefined,
 });
 
 function Drawn({ op, id }: { op: Op; id: string }) {

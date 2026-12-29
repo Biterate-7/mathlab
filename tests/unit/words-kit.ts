@@ -1,8 +1,10 @@
 import "fake-indexeddb/auto";
 import { operations } from "@/lib/math/dispatch";
 import type { Block, BlockOf, BlockType } from "@/lib/notebook/model";
+import { Editors } from "@/lib/diagram/editors";
 import { createWorkspaceApi } from "@/lib/notebook/workspace-api";
 import { IndexedDbRepository } from "@/lib/persistence/repository";
+import { UndoStack } from "@/lib/store/undo";
 import { Workspace } from "@/lib/store/workspace";
 import type { Calculate } from "@/lib/visualisation/worked";
 import { WordsSession } from "@/lib/words/session";
@@ -27,10 +29,12 @@ async function notebook() {
 export async function words() {
   const page = await notebook();
   let active: string | null = null;
+  const desk = new Editors(page.ws, new UndoStack(page.ws, () => {}));
   const begin = () => {
     const started = new WordsSession({
       api: page.api, math, settings: () => ({ angleUnit: "radians" }),
       selection: { get: () => active, set: (id) => (active = id) },
+      desk: async () => desk,
     });
     started.open(page.notebookId, page.pageId);
     return started;
@@ -39,7 +43,7 @@ export async function words() {
   const state = () => session.store.getState();
   const latexOf = (block: Block) => (block.type === "equation" || block.type === "calculation" ? block.content.latex : block.type === "text" ? page.api.getBlock(block.id) && textOf(block) : `[${block.type}]`);
   return {
-    ...page, state,
+    ...page, state, desk,
     get session() { return session; },
     /** As when the app is closed and opened again: the page is as it was, and nothing is selected. */
     reopen: () => {

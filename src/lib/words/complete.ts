@@ -1,3 +1,4 @@
+import type { Chosen } from "@/lib/diagram/editors";
 import type { Block } from "@/lib/notebook/model";
 import { readIntegral } from "@/lib/notebook/figure-definitions";
 import { curvesOn, type Scene } from "./context";
@@ -91,6 +92,34 @@ const PHRASES: Record<Kind, string[]> = {
   empty: ["Plot x squared", "Solve x squared minus 4 equals 0", "Differentiate x cubed", "Draw a sphere with radius 4", "Find the mean of 4, 7 and 10", "Expand (x + 1)(x + 2)"],
 };
 
+/** Shapes and models, which can be drawn whatever is being worked on. */
+const DRAWINGS = [
+  "Draw a right-angled triangle", "Draw a circle with radius 3", "Draw a rectangle 6 by 4", "Draw a number line from 0 to 10", "Draw a triangle with sides 3, 4 and 5", "Draw a triangle ABC with AB = 5, BC = 4 and angle ABC = 60", "Draw a square with side …", "Draw a regular hexagon",
+  "Draw an isosceles triangle", "Draw an equilateral triangle", "Draw a parallelogram", "Draw a trapezium", "Draw two overlapping circles", "Draw a bar model with 4 parts", "Draw a Venn diagram", "Draw an area model for (x + 3)(x + 2)", "Draw a two-way table", "Draw a probability tree",
+];
+const MOVED = ["Reflect this in the y-axis", "Rotate this 90 degrees clockwise about the origin", "Enlarge this by scale factor 2 from the origin", "Translate this by (3, 2)"];
+const TIDIED = ["Shade this", "Duplicate this", "Lock this", "Delete this"];
+/** What can be done on a diagram, by what is chosen on it. */
+const DIAGRAM: Record<Chosen, string[]> = {
+  empty: [],
+  nothing: ["Show all the angles", "Show the lengths", "Hide the measurements", "Hide the names", "Show the axes", "Hide the axes", "Hide the grid", "Show the grid", "Fit the diagram", "Use cm", "Delete everything"],
+  triangle: ["Make this a right-angled triangle", "Show all the angles", "Calculate the area", "Draw the height", "Make this isosceles", "Make this equilateral", "Show the lengths", "Calculate the perimeter", "Draw the circumcircle", "Draw the incircle", "Find the centroid", ...MOVED, ...TIDIED],
+  quadrilateral: ["Calculate the area", "Divide this into 4 equal parts", "Show the lengths", "Draw the diagonals", "Make this a square", "Make this a rectangle", "Make this a parallelogram", "Show all the angles", "Calculate the perimeter", ...MOVED, ...TIDIED],
+  polygon: ["Calculate the area", "Make this regular", "Show the lengths", "Draw the diagonals", "Show all the angles", "Divide this into triangles", "Calculate the perimeter", ...MOVED, ...TIDIED],
+  image: ["Compare this with the original", "Show the lengths", "Show all the angles", "Calculate the area", ...MOVED, ...TIDIED],
+  circle: ["Set the radius to …", "Calculate the area", "Calculate the circumference", "Draw a radius", "Divide this into 4 equal parts", ...MOVED, ...TIDIED],
+  side: ["Label this side as x", "Set the length to …", "Find the midpoint", "Draw the perpendicular bisector", "Calculate the length", "Find the gradient", "Make this horizontal", "Make this vertical"],
+  sides: ["Make these two sides equal", "Make these parallel", "Make these perpendicular"],
+  corner: ["Make these two sides equal", "Make these perpendicular"],
+  shapes: ["Shade the intersection", "Shade the union", "Compare these", "Group these"],
+  several: ["Group these", "Duplicate these", "Delete these"],
+  point: ["Add a perpendicular from this point", "Show the coordinates", "Label this point P", "Delete this"],
+  angle: ["Set the angle to …", "Bisect this angle", "Calculate the angle", "Label this angle θ"],
+  divided: ["Shade 1 part", "Shade half of it", "Remove the shading", "Duplicate this"],
+  "number-line": ["Mark 3 on the number line", "Show x > 2 on the number line", "Jump from 2 to 5", "Duplicate this"],
+  other: ["Duplicate this", "Lock this", "Bring this to the front", "Delete this"],
+};
+
 /** Some only make sense of certain expressions. */
 const NEEDS: Record<string, RegExp> = {
   "Expand this": /\(/,
@@ -122,10 +151,13 @@ function fits(typed: string, phrase: string): number | null {
 const MOST = 4;
 const complete = (phrase: string): Completion => ({ say: phrase.split("…")[0]!, isOpen: phrase.includes("…") });
 
-export function completionsFor(typed: string, { kinds, latex }: About): Completion[] {
+/** `chosen` is given while a diagram is being worked on. */
+export function completionsFor(typed: string, { kinds, latex }: About, chosen: Chosen | null = null): Completion[] {
   const text = typed.trimStart();
+  const onDiagram = chosen === null ? [] : [...DIAGRAM[chosen], ...(chosen === "empty" ? [] : DIAGRAM.nothing)];
   const of = (kind: Kind) => PHRASES[kind].filter((phrase) => NEEDS[phrase]?.test(latex) ?? true);
-  const phrases = [...new Set(kinds.flatMap(of))];
+  const phrases = [...new Set([...onDiagram, ...kinds.flatMap(of), ...DRAWINGS])];
+  if (chosen !== null && text.trim() === "") return [...onDiagram, ...DRAWINGS].slice(0, MOST).map(complete);
   if (text.trim() === "") {
     // One kind doesn't take every place when there are several.
     const [first, second] = [of(kinds[0]!), kinds[1] ? of(kinds[1]) : []];
@@ -140,4 +172,8 @@ export function completionsFor(typed: string, { kinds, latex }: About): Completi
     .filter(({ say }) => say.trim().toLowerCase() !== text.trim().toLowerCase());
 }
 
+export const everyDiagramPhrase = (): { chosen: Chosen; phrase: string }[] => [
+  ...DRAWINGS.map((phrase) => ({ chosen: "empty" as const, phrase })),
+  ...(Object.entries(DIAGRAM) as [Chosen, string[]][]).flatMap(([chosen, list]) => list.map((phrase) => ({ chosen, phrase }))),
+];
 export const everyPhrase = (): { kind: Kind; phrase: string }[] => (Object.entries(PHRASES) as [Kind, string[]][]).flatMap(([kind, list]) => list.map((phrase) => ({ kind, phrase })));

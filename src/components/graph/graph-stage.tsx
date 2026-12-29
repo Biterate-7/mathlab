@@ -45,7 +45,7 @@ export function GraphStage({ id, children }: { id: string; children: ReactNode }
 
   return (
     <div ref={slot} className="h-full">
-      <div ref={stage} data-stage={isEnlarged ? mode : undefined} className={`group/stage flex flex-col ${isEnlarged ? "fixed inset-0 z-40 bg-canvas" : "h-full"}`}>
+      <div ref={stage} data-stage={isEnlarged ? mode : undefined} className={`group/stage flex flex-col ${isEnlarged ? "fixed inset-0 bottom-(--below-stage,0px) z-40 bg-canvas" : "h-full"}`}>
         {mode === "window" && <StageBar id={id} />}
         <div className="min-h-0 flex-1">{children}</div>
       </div>

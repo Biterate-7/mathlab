@@ -1,6 +1,8 @@
 import "fake-indexeddb/auto";
 import Dexie from "dexie";
 import { describe, expect, it, vi } from "vitest";
+import { Draft } from "@/lib/diagram/edit";
+import { newDiagram } from "@/lib/diagram/model";
 import { createWorkspaceApi } from "@/lib/notebook/workspace-api";
 import type { Block, BlockOf } from "@/lib/notebook/model";
 import { createJournal, replayJournals } from "@/lib/persistence/journal";
@@ -50,6 +52,11 @@ describe("saving and restoring", () => {
     const calc = ws.insertBlock(pageId, { type: "calculation" })!;
     const text = ws.insertBlock(pageId, { type: "text" })!;
     const note = ws.insertBlock(pageId, { type: "note" })!;
+    const diagram = ws.insertBlock(pageId, { type: "diagram" })!;
+    const draft = new Draft(newDiagram());
+    const rectangle = draft.polygon([[0, 0], [4, 0], [4, 3], [0, 3]], "rectangle");
+    draft.add({ kind: "region", inside: [rectangle], outside: [], style: { fill: "blue" } });
+    ws.updateBlock(diagram, "diagram", { title: "Sketch", objects: draft.objects, constraints: draft.constraints, view: { x: 1, y: 2, scale: 30 } });
     const graph = ws.insertBlock(pageId, { type: "graph" }, 0)!;
     ws.updateBlock(graph, "graph", { viewport: { xMin: -1, xMax: 2, yMin: -3, yMax: 4 } });
     ws.moveBlock(note, 1);
@@ -60,7 +67,7 @@ describe("saving and restoring", () => {
     await again.loadPage(pageId);
     expect(again.state.notebooks[notebookId]?.title).toBe("Limits");
     expect(again.state.pages[pageId]).toEqual(ws.state.pages[pageId]);
-    expect(again.state.pages[pageId]?.blockIds).toEqual([graph, note, heading, eq, calc, text]);
+    expect(again.state.pages[pageId]?.blockIds).toEqual([graph, note, heading, eq, calc, text, diagram]);
     expect(again.state.blocks).toEqual(ws.state.blocks);
   });
 
@@ -245,6 +252,26 @@ describe("damaged data", () => {
     expect(graph.content.expressions[0]).toMatchObject({ latex: "y=x", color: "blue", visible: true });
     expect(graph.content.viewport.xMin).toBe(-10);
     expect(graph.content.settings.height).toBe(380);
+  });
+
+  it("puts right a diagram’s settings, and never drops something on it that it doesn’t know", async () => {
+    const name = dbName();
+    const { ws } = await open(name);
+    const { pageId } = ws.createNotebook();
+    const id = ws.insertBlock(pageId, { type: "diagram" })!;
+    await ws.autosaver.flush();
+    const { objects } = (() => { const draft = new Draft(newDiagram()); draft.polygon([[0, 0], [4, 0], [4, 3]]); return draft; })();
+    const reopened = async (change: object) => {
+      const db = await new Dexie(name).open();
+      const record = (await db.table("blocks").get(id)) as { content: object };
+      await db.table("blocks").put({ ...record, content: { ...record.content, ...change } });
+      db.close();
+      const { ws: again } = await open(name);
+      await again.loadPage(pageId);
+      return again.state.blocks[id]!;
+    };
+    expect(await reopened({ objects, settings: "none", view: { x: "a", y: 0, scale: -1 } })).toMatchObject({ type: "diagram", content: { objects, settings: newDiagram().settings, view: newDiagram().view } });
+    expect(await reopened({ objects: [...objects, { id: "n99", kind: "hologram", name: "", labels: {} }] })).toMatchObject({ type: "unreadable", content: { record: { content: { objects: { length: 5 } } } } });
   });
 
   it("runs migrations in order", () => {

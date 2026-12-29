@@ -50,7 +50,7 @@ export function plotScene({ curves, regions = [], viewport, display, width, heig
 /** Keeps far-off corners near the edge, where they are cut off without distorting anything visible. */
 const clip = (value: number, size: number) => Math.min(size * 3, Math.max(-size * 2, value));
 
-function drawPlot(plot: Plot, color: string, v: Viewport, width: number, height: number, px: (x: number) => number, py: (y: number) => number): SceneItem[] {
+export function drawPlot(plot: Plot, color: string, v: Viewport, width: number, height: number, px: (x: number) => number, py: (y: number) => number): SceneItem[] {
   const style = { kind: "path" as const, stroke: color, strokeWidth: 1.8 };
   switch (plot.kind) {
     case "point":
