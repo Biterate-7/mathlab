@@ -61,7 +61,7 @@ export function PageView({ notebookId, pageId, ready }: { notebookId: string; pa
         <InsertMenu />
       </div>
       {showInputLine && (
-        <div className="mx-auto w-full max-w-[920px] shrink-0 px-5 pt-2 pb-2 md:px-16">
+        <div className="mx-auto w-full max-w-[920px] shrink-0 px-5 pt-3 pb-4 md:px-16">
           <ErrorBoundary
             fallback={(retry) => (
               <p className="flex items-center gap-3 text-muted">

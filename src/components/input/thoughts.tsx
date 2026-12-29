@@ -74,7 +74,7 @@ export function Reading({ preview: { steps, choices, missed } }: { preview: Prev
 export function Completions({ id, completions, marked, onTake }: { id: string; completions: Completion[]; marked: number | null; onTake(completion: Completion): void }) {
   if (completions.length === 0) return null;
   return (
-    <div role="listbox" id={id} aria-label="Suggestions" className="flex items-center gap-1">
+    <div role="listbox" id={id} aria-label="Suggestions" className="flex items-center gap-2">
       {completions.map((completion, i) => (
         <button
           key={completion.say}
@@ -86,7 +86,7 @@ export function Completions({ id, completions, marked, onTake }: { id: string; c
           // The words being written keep the focus.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onTake(completion)}
-          className={`rounded border px-1.5 py-px ${i === marked ? "border-accent bg-accent-soft text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink"}`}
+          className={`rounded border px-2.5 py-1 ${i === marked ? "border-accent bg-accent-soft text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink"}`}
         >
           {completion.say.trim()}
           {completion.isOpen && "…"}
