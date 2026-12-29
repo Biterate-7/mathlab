@@ -32,7 +32,7 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 | Calculus | Derivatives to the sixth order, implicit first derivatives, gradients at a point, tangents, normals, integrals, limits, areas under and between curves, volumes of revolution, largest and smallest values between two ends, worked derivative steps |
 | Statistics | Mean, median, mode, range, quartiles, variance, standard deviation, correlation, regression line, combinations, permutations, binomial and normal probabilities, expected value and variance of those and of listed values |
 | Geometry | Cubes, cuboids, spheres, cylinders, cones and planes with their volume, surface area and cross-sections. Vectors: scalar and vector products, length, angle, unit vector, distance, midpoint |
-| Further | Matrices to 6 × 6: product, determinant, inverse, transpose, rank, trace, eigenvalues and eigenvectors. Complex numbers: modulus, argument, conjugate, polar form. Sums and series. Parametric curves |
+| Further | Matrices to 6 × 6: product, determinant, inverse, transpose, rank, trace, eigenvalues and eigenvectors. Complex numbers: modulus, argument, conjugate, polar form, and graphs of numbers and of equations in z such as \|z − 1\| = 2 and arg z = π/4. Sums and series. Parametric curves |
 
 **Supported with limits**
 

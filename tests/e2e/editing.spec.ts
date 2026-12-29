@@ -292,3 +292,18 @@ test("an object is grabbed, turned and put back, and what it is stays the same",
   await expect(page.getByRole("button", { name: "Put back" })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test("a complex number is dragged to another place, and is still written as one", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await start(page);
+  const graph = await add(page, "Graph", "3+4i");
+  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await takeUp(page, graph);
+  await mode(page, "Deform");
+  await drag(page, "Complex number", -60, 80);
+  const [moved] = await latexIn(graph);
+  expect(moved).toMatch(/^\d(\.\d+)?\+(\d(\.\d+)?)?i$/);
+  expect(moved).not.toBe("3+4i");
+  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -5,7 +5,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { ArrowDown, ArrowUp, ChartSpline, Copy, Shapes, GripVertical, Plus, Trash2 } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 import { duplicate, insertAfter, moveBy, openInsertMenuBelow, removeBlock } from "@/lib/block-actions";
-import { looksGraphable } from "@/lib/math/plot";
+import { looksComplex, looksGraphable } from "@/lib/math/plot";
 import { blockDefinitions, blockLabel, createGraphExpression } from "@/lib/notebook/block-definitions";
 import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { figuresFor } from "@/lib/visualisation/from-block";
@@ -56,7 +56,7 @@ export const BlockFrame = memo(function BlockFrame({
   const equation = block.type === "equation" ? (origin?.operand ?? block.content.latex) : "";
 
   const items: MenuItem[] = [
-    ...(looksGraphable(equation)
+    ...(looksGraphable(equation) || looksComplex(equation)
       ? [{ label: "Graph this", icon: <ChartSpline size={14} />, run: () => void insertAfter(id, graphOf(id, equation)) }]
       : []),
     // Worked out only once the menu is open.

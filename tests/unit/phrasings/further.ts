@@ -1,4 +1,4 @@
-import { figureIn, type Row } from "./run";
+import { figureIn, isOnGraph, type Row } from "./run";
 
 const VECTORS = ["a = (1, 2, 3)", "b = (4, 5, 6)"];
 const POINTS = ["(1, 2)", "(4, 6)"];
@@ -248,6 +248,62 @@ export const FURTHER: Row[] = [
       what's the absolute value of it
       get the modulus
       modulous of this`,
+  },
+  {
+    id: "argand diagram", given: ["3 + 4i"], means: { do: "graph" }, gives: isOnGraph("3+4i"),
+    say: `plot this
+      show it on an argand diagram
+      plot it on an argand diagram
+      draw an argand diagram
+      argand diagram please
+      argand diagram of 3 + 4i
+      plot this on the complex plane
+      show this in the complex plane
+      plot the complex number
+      graph this complex number
+      where is it on the argand diagram
+      sketch 3 + 4i on an argand diagram
+      mark 3 + 4i on an argand diagram
+      plot the point 3 + 4i
+      represent it on an argand diagram
+      can you plot this complex number
+      draw it on the complex plane`,
+  },
+  {
+    id: "named complex number", given: ["z = 3 + 4i"], means: { do: "graph" }, gives: isOnGraph("z=3+4i"),
+    say: `plot z
+      plot this
+      graph z
+      draw z
+      show z on an argand diagram
+      plot z on an argand diagram
+      draw z on the complex plane
+      sketch z on an argand diagram
+      plot z = 3 + 4i
+      graph z = 3 + 4i
+      represent z on an argand diagram
+      argand diagram of z
+      plot the complex number z
+      show the complex number z on an argand diagram
+      draw an argand diagram`,
+  },
+  {
+    id: "locus", given: ["|z - 1| = 2"], means: { do: "graph" }, gives: isOnGraph("|z-1|=2"),
+    say: `draw this locus
+      plot the locus
+      sketch the locus
+      sketch the locus on an argand diagram
+      show the locus
+      draw the locus of |z - 1| = 2
+      sketch the locus |z - 1| = 2 on an argand diagram
+      plot |z - 1| = 2
+      draw |z - 1| = 2
+      graph this
+      what does this locus look like
+      locus of |z - 1| = 2
+      find the locus
+      plot this on an argand diagram
+      show me the locus please`,
   },
   {
     id: "argument", given: ["1 + i"], means: complex("argument"), gives: "=\\frac{\\pi}{4}",
