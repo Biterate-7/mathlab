@@ -2,6 +2,7 @@
 
 import { Home, Maximize2, Minus, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { unlessSlow } from "@/lib/grapher/engine/guard";
 import { plainNumber } from "@/lib/grapher/engine/write";
 import { toolNamed } from "@/lib/grapher/project/construct";
 import { shadeOf } from "@/lib/grapher/project/colors";
@@ -471,5 +472,5 @@ function gradientAt(session: Session, { id, x }: CurveHit): number | null {
   if (!slope || slope.list || slope.kind !== "num") return null;
   const source = session.engine.source(id);
   if (source?.type !== "explicit" || source.axis !== "y") return null;
-  return (slope.run as unknown as (x: number) => number)(x);
+  return unlessSlow(200, () => (slope.run as unknown as (x: number) => number)(x), null);
 }

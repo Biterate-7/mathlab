@@ -35,7 +35,10 @@ The interface is in `components/grapher`.
 
 - **Say undefined, never guess.** A numerical method gives `NaN` where it has no answer: 1/0, a series that doesn't settle, a limit whose sides differ.
 - **Never join across a break.** `curve.ts` finds jumps and poles by halving, and ends the line on each side of them.
-- **Stop what takes too long.** Loops call `tick()` from `guard.ts`. A line has 0.4 s on the page and 2.5 s in the worker, and then says so.
+- **Stop what takes too long.** Loops call `tick()` from `guard.ts`, with the length of a list where they go through one. A line has 0.4 s on the page and
+  2.5 s in the worker, and then says so. All lines together have 2.5 s on the page.
+- **Trust nothing in a graph.** A link or a file may come from anyone. `tests/unit/grapher/hostile.test.ts` holds what one must not be able to do: freeze the
+  page, fetch something from another site, or leave a formula in a spreadsheet. Pictures are only ever kept as data.
 - **No `eval`.** Expressions become closures, so nothing in a shared graph can run as code.
 - **Colours come from `colors.ts`.** The order of the curves' colours was checked for colour blindness on both backgrounds.
 

@@ -57,8 +57,8 @@ const noteSchema = z.object({ type: z.literal("note"), id, folder, text: text(20
 const folderSchema = z.object({ type: z.literal("folder"), id, folder, title: text(200).catch(""), isOpen: z.boolean().catch(true), isHidden: z.boolean().catch(false) });
 const imageSchema = z.object({
   type: z.literal("image"), id, folder, title: text(200).catch(""), isHidden: z.boolean().catch(false),
-  /** The picture itself, shrunk before it is kept. */
-  source: z.string().max(6_000_000), opacity: z.number().min(0).max(1).catch(1), isBehind: z.boolean().catch(true),
+  /** The picture itself, shrunk before it is kept. Never an address: opening someone’s graph would then tell its owner. */
+  source: z.string().max(6_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/), opacity: z.number().min(0).max(1).catch(1), isBehind: z.boolean().catch(true),
   /** Its centre and size, which may use letters. */
   fields,
 });

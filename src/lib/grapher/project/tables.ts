@@ -99,7 +99,11 @@ export function fitLatex(session: Session, model: ModelId, x: Column, y: Column,
 
 /** Comma-separated values, for spreadsheets. Columns that are worked out come out as numbers. */
 export function tableCsv(session: Session, table: TableItem): string {
-  const quoted = (text: string) => (/[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
+  const quoted = (text: string) => {
+    // A spreadsheet would carry out text that starts like a formula, and a graph's tables may be someone else's.
+    const safe = /^\s*[=+\-@＝＋－＠]/.test(text) && !Number.isFinite(Number(text)) ? `'${text}` : text;
+    return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
+  };
   const columns = table.columns.map((c) => {
     const values = columnValues(session, c.id);
     return { header: c.header.replace(/[{}\\]/g, "") || "column", cells: isTyped(c) ? c.cells.map((cell, i) => (cell.trim() === "" ? "" : Number.isFinite(values?.[i]) ? String(values![i]) : cell)) : (values ?? []).map((v) => (Number.isFinite(v) ? String(v) : "")) };

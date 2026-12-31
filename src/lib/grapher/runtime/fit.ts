@@ -1,10 +1,13 @@
 import type { View } from "../project/model";
+import { unlessSlow } from "../engine/guard";
 import { findingsOf } from "../sampling/draw";
 import { layersOf } from "./layers";
 import type { Session } from "./session";
 import { spanOf } from "./view";
 
 const MOST_CURVES = 12;
+/** For looking at one curve over one stretch. */
+const PATIENCE = 400;
 
 /** Somewhere to look from that takes in everything of interest, or null if there is nothing to go by. */
 export function fittingView(session: Session): View | null {
@@ -37,7 +40,9 @@ export function fittingView(session: Session): View | null {
       continue;
     }
     for (const reach of [10, 60, 400]) {
-      const { features } = findingsOf(engine, id, curves.map((c) => c.id).filter((other) => other !== id), { x: [-reach, reach], y: [-reach * 4, reach * 4], width: size.width || 800, height: size.height || 600 });
+      const found = unlessSlow(PATIENCE, () => findingsOf(engine, id, curves.map((c) => c.id).filter((other) => other !== id), { x: [-reach, reach], y: [-reach * 4, reach * 4], width: size.width || 800, height: size.height || 600 }), null);
+      if (!found) break;
+      const { features } = found;
       if (features.length === 0) continue;
       for (const { x, y } of features.filter((f) => f.kind !== "inflection").slice(0, 24)) add(x, y);
       break;

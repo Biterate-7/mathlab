@@ -1,4 +1,5 @@
 import type { Statement } from "../engine/engine";
+import { withLimit } from "../engine/guard";
 import type { PlotOf } from "../engine/plots";
 import type { Complex, Pt, Shape } from "../engine/values";
 import { plainNumber } from "../engine/write";
@@ -69,8 +70,11 @@ export const coordinates = (p: Pt, precision: number): string => `(${p.map((v) =
 
 const pointsOf = (statement: Statement): Pt[] => statement.plots.filter((plot): plot is PlotOf<"points"> => plot.p === "points").flatMap((plot) => plot.at.filter((p) => p.every(Number.isFinite)));
 
+/** For all labels together. One that takes longer is shown as it was written. */
+const PATIENCE = 400;
 /** Everything that is drawn, from the back to the front. */
-export function layersOf(session: Session): Layer[] {
+export const layersOf = (session: Session): Layer[] => withLimit(PATIENCE, () => allLayers(session));
+function allLayers(session: Session): Layer[] {
   const { graph } = session.store;
   const { theme, precision } = graph.settings;
   const layers: Layer[] = [];

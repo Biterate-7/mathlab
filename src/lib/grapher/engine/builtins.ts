@@ -1,6 +1,7 @@
 import * as D from "../analysis/distributions";
 import * as S from "../analysis/summary";
 import { as, constant, gathered, lift, lift1, lift2, settled, type Code, type Frame, membersOf } from "./code";
+import { tick } from "./guard";
 import * as G from "./shapes";
 import {
   COMPLEX_FUNCTIONS, MeaningProblem, cAbs, cArg, cDiv, cExp, cLn, cMul, cx, describeType, determinant, eigenvalues, identity, inverseOf, matrixProduct, over, reduced, transposed,
@@ -47,14 +48,15 @@ export function choose(n: number, r: number): number {
   if (r < 0 || r > n) return 0;
   let result = 1;
   const k = Math.min(r, n - r);
-  for (let i = 1; i <= k; i += 1) result = (result * (n - k + i)) / i;
+  // Each step at least doubles it, so one with many steps soon passes the largest number there is.
+  for (let i = 1; i <= k && result < Infinity; i += 1) result = (result * (n - k + i)) / i;
   return Math.round(result) === result || result > 2 ** 53 ? result : Math.round(result);
 }
 function arrange(n: number, r: number): number {
   if (!Number.isInteger(n) || !Number.isInteger(r) || n < 0) return NaN;
   if (r < 0 || r > n) return 0;
   let result = 1;
-  for (let i = 0; i < r; i += 1) result *= n - i;
+  for (let i = 0; i < r && result < Infinity; i += 1) result *= n - i;
   return result;
 }
 export const REAL: Record<string, (x: number) => number> = {
@@ -102,17 +104,22 @@ const plain = (f: (...values: number[]) => number, defaults: number[] = []): Bui
   }
   return all.length === 1 ? lift1(all[0]!, f) : all.length === 2 ? lift2(all[0]!, all[1]!, f) : lift(all, "num", f as never);
 };
+/** Lists are gone through without a look at the clock, so their length is reported first. */
+const counted = <T extends readonly unknown[]>(list: T): T => {
+  tick(list.length);
+  return list;
+};
 /** A list in, a number out. */
 const summary = (f: (values: number[]) => number): Builtin => (args, _, name) => {
   const values = gathered(args, "num", name) as (s: Frame) => number[];
-  return settled({ kind: "num", list: false, fixed: args.every((a) => a.fixed), run: (s) => f(values(s)) });
+  return settled({ kind: "num", list: false, fixed: args.every((a) => a.fixed), run: (s) => f(counted(values(s))) });
 };
 /** A list in, a list out. */
 const relisted = (f: (values: Scalar[]) => Scalar[], kinds: Kind[] | null = null): Builtin => (args, _, name) => {
   const { kind } = args[0]!;
   if (kinds && !kinds.includes(kind)) throw new MeaningProblem(`${name} works on ${describeType({ kind: kinds[0]!, list: true })}.`);
   const values = gathered(args, kind, name);
-  return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => f(values(s)) });
+  return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => f(counted(values(s))) });
 };
 const pair = (f: (a: number[], b: number[]) => number): Builtin => (args, _, name) => {
   const [a, b] = args as [Code, Code];
@@ -120,7 +127,7 @@ const pair = (f: (a: number[], b: number[]) => number): Builtin => (args, _, nam
   return settled({
     kind: "num", list: false, fixed: a.fixed && b.fixed,
     run: (s) => {
-      const [x, y] = [a.run(s) as number[], b.run(s) as number[]];
+      const [x, y] = [counted(a.run(s) as number[]), counted(b.run(s) as number[])];
       if (x.length !== y.length) throw new MeaningProblem(`The two lists need the same number of values. There are ${x.length} and ${y.length}.`);
       return f(x, y);
     },
@@ -216,13 +223,20 @@ export const BUILTINS: Record<string, Builtin> = {
     if (args.length === 0) return { kind: "num", list: false, fixed: false, run: () => draw() };
     const [n] = args as [Code];
     if (n.kind !== "num" || n.list) throw new MeaningProblem("random(n) needs one number: how many to make.");
-    return { kind: "num", list: true, fixed: false, run: (s) => Array.from({ length: Math.min(10_000, Math.max(0, Math.floor(n.run(s) as number))) || 0 }, draw) };
+    return { kind: "num", list: true, fixed: false, run: (s) => {
+      const length = Math.min(10_000, Math.max(0, Math.floor(n.run(s) as number))) || 0;
+      tick(length);
+      return Array.from({ length }, draw);
+    } };
   },
 
   mean: summary(S.mean), median: summary(S.median), min: extreme(S.smallest, Math.min), max: extreme(S.largest, Math.max), total: summary(S.sum), span: summary(S.range),
   var: summary(S.variance), varp: summary(S.variancePopulation), stdev: summary((v) => Math.sqrt(S.variance(v))), stdevp: summary((v) => Math.sqrt(S.variancePopulation(v))),
   iqr: summary((v) => S.quartile(v, 3) - S.quartile(v, 1)),
-  mad: summary((v) => S.mean(v.map((x) => Math.abs(x - S.mean(v))))),
+  mad: summary((v) => {
+    const middle = S.mean(v);
+    return S.mean(v.map((x) => Math.abs(x - middle)));
+  }),
   count: (args) => {
     const values = gathered(args, args[0]!.kind, "count");
     return settled({ kind: "num", list: false, fixed: args.every((a) => a.fixed), run: (s) => values(s).length });
@@ -238,17 +252,23 @@ export const BUILTINS: Record<string, Builtin> = {
     return settled({
       kind: list.kind, list: true, fixed: list.fixed && by.fixed,
       run: (s) => {
-        const [values, order] = [list.run(s) as Scalar[], by.run(s) as number[]];
+        const [values, order] = [counted(list.run(s) as Scalar[]), by.run(s) as number[]];
         return values.map((v, i) => ({ v, at: order[i] ?? Infinity })).sort((p, q) => p.at - q.at).map(({ v }) => v);
       },
     });
   },
-  unique: relisted((v) => v.filter((x, i) => v.findIndex((w) => JSON.stringify(w) === JSON.stringify(x)) === i)),
+  unique: relisted((v) => {
+    const seen = new Set<string>();
+    return v.filter((x) => {
+      const before = seen.size;
+      return seen.add(JSON.stringify(x)).size > before;
+    });
+  }),
   reverse: relisted((v) => [...v].reverse()),
   join: (args) => {
     const kind = args.some((a) => a.kind === "complex") ? "complex" : args[0]!.kind;
     const parts = args.map((a) => as(a, kind, "join"));
-    return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => parts.flatMap((p) => membersOf(p, s)) });
+    return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => parts.flatMap((p) => counted(membersOf(p, s))) });
   },
   repeat: (args) => {
     const [list, n] = args as [Code, Code | undefined];
@@ -258,7 +278,9 @@ export const BUILTINS: Record<string, Builtin> = {
       run: (s) => {
         const values = [list.run(s)].flat() as Scalar[];
         const times = Math.max(0, Math.floor(n.run(s) as number)) || 0;
+        if (values.length === 0) return [];
         if (times * values.length > 100_000) throw new MeaningProblem("That would make a list of more than 100 000 values.");
+        tick(times * values.length);
         return Array.from({ length: times }, () => values).flat();
       },
     });
@@ -269,7 +291,7 @@ export const BUILTINS: Record<string, Builtin> = {
     return {
       kind: args[0]!.kind, list: true, fixed: false,
       run: (s) => {
-        const out = [...values(s)];
+        const out = [...counted(values(s))];
         for (let i = out.length - 1; i > 0; i -= 1) {
           const j = Math.floor(draw() * (i + 1));
           [out[i], out[j]] = [out[j]!, out[i]!];
@@ -445,7 +467,7 @@ export const BUILTINS: Record<string, Builtin> = {
 function atShare(args: Code[], name: string, f: (v: S.Numbers, p: number) => number): Code {
   const [list, p] = args as [Code, Code | undefined];
   if (list.kind !== "num" || !list.list || p?.kind !== "num") throw new MeaningProblem(`${name} needs a list and a number.`);
-  if (!p.list) return settled({ kind: "num", list: false, fixed: list.fixed && p.fixed, run: (s) => f(list.run(s) as number[], p.run(s) as number) });
-  return settled({ kind: "num", list: true, fixed: list.fixed && p.fixed, run: (s) => (p.run(s) as number[]).map((q) => f(list.run(s) as number[], q)) });
+  if (!p.list) return settled({ kind: "num", list: false, fixed: list.fixed && p.fixed, run: (s) => f(counted(list.run(s) as number[]), p.run(s) as number) });
+  return settled({ kind: "num", list: true, fixed: list.fixed && p.fixed, run: (s) => (p.run(s) as number[]).map((q) => f(counted(list.run(s) as number[]), q)) });
 }
 export { matrixProduct };

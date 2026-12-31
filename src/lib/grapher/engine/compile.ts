@@ -505,7 +505,7 @@ class Compiler {
       return as(part, kind, "A list");
     });
     if (all.every((p) => !p.list)) return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => all.map((p) => p.run(s) as Scalar) });
-    return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => all.flatMap((p) => membersOf(p, s)) });
+    return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => all.flatMap((p) => { const members = membersOf(p, s); tick(members.length); return members; }) });
   }
 
   private range(node: NodeOf<"range">, scope: Scope): Code {
@@ -519,6 +519,7 @@ class Compiler {
         const count = Math.floor((b - a) / step + 1e-9) + 1;
         if (step === 0 || !Number.isFinite(count)) throw new MeaningProblem("These numbers don’t make a list with an end.");
         if (count > MOST_MEMBERS) throw new MeaningProblem("This list would have more than 100 000 members.");
+        tick(Math.max(0, count));
         // Reached by multiplying, so that small errors don't pile up.
         return Array.from({ length: Math.max(0, count) }, (_, k) => cleaned(a + k * step, step));
       },

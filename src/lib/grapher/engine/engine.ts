@@ -6,7 +6,7 @@ import { fromPlain } from "../language/plain";
 import { canBeDefined, headingOf, parse, parseTokens, type Heading, type Vocabulary } from "../language/parse";
 import { SyntaxProblem, tokenize, type Token } from "../language/tokens";
 import { compile, compileNumber, compileRecursive, type Cell, type Env, type FunctionDef, type Program } from "./compile";
-import { withLimit } from "./guard";
+import { TooSlow, withLimit } from "./guard";
 import { outlineOf, type Context, type Drawing, type Outline, type RangeMaker } from "./outline";
 import type { Plot } from "./plots";
 import { study, type StudyKind, type Source } from "./study";
@@ -125,6 +125,8 @@ const EMPTY: Statement = {
 const NO_BUILD: Built = { program: null, plots: [], marks: [], fields: {}, fieldProblems: {}, readings: [], note: null, letters: [], fit: null };
 /** How long one line may take before it is stopped. */
 const PATIENCE = 400;
+/** For all lines together, however many of them are slow. */
+const PATIENCE_FOR_ALL = 2500;
 
 const problemFrom = (error: unknown): Problem => {
   if (error instanceof SyntaxProblem) return { message: error.message, at: error.at, isUnfinished: error.isUnfinished, missing: [] };
@@ -149,6 +151,8 @@ export class Engine {
   private readonly units = new Map<string, ReturnType<typeof compileRecursive>>();
   private readonly antiderivatives = new Map<string, Node | null>();
   private counter = 0;
+  /** What took too long on the spot. It isn’t tried again until something changes, as a graph asks each time it is drawn. */
+  private readonly tooSlow = new Set<string>();
   private words: Vocabulary = { functions: new Set(), sequences: new Set() };
   private readonly env: Env;
 
@@ -209,9 +213,19 @@ export class Engine {
     for (const line of this.lines.values()) if (line.out.asks) line.outlineKey = "";
   }
 
-  /** Works something out on the spot, such as f(3), with the letters as they are. */
+  /** Works something out on the spot, such as f(3), with the letters as they are. Running it has a limit too. */
   calculate(latex: string, params: readonly string[] = []): Program {
-    return withLimit(PATIENCE, () => compile(parse(latex, this.words), this.env, params));
+    const limited = <T>(run: () => T): T => {
+      if (this.tooSlow.has(latex)) throw new TooSlow();
+      try {
+        return withLimit(PATIENCE, run);
+      } catch (error) {
+        if (error instanceof TooSlow) this.tooSlow.add(latex);
+        throw error;
+      }
+    };
+    const program = limited(() => compile(parse(latex, this.words), this.env, params));
+    return { ...program, run: (...values) => limited(() => program.run(...values)) };
   }
   /** The curve on a line, if it has one that can be studied. */
   source(id: string): Source | null {
@@ -334,9 +348,11 @@ export class Engine {
       this.lines.set(input.id, line);
       return line;
     });
+    this.tooSlow.clear();
     this.readAll();
     this.outlineAll(isNew);
-    this.workOutAll(optionsKey);
+    // Once this has passed, quick lines still have an answer and the slow ones say they take too long.
+    withLimit(PATIENCE_FOR_ALL, () => this.workOutAll(optionsKey));
   }
 
   private blank(input: LineInput): Line {

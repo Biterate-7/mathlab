@@ -1,6 +1,7 @@
 import { createId } from "@/lib/id";
 import type { GraphColor } from "@/lib/notebook/colors";
 import { DEFAULT_GRAPH_SETTINGS, type BlockContent } from "@/lib/notebook/model";
+import { unlessSlow } from "../engine/guard";
 import { branch } from "../engine/plots";
 import type { Pt, Shape } from "../engine/values";
 import { mentions, num, replace, name } from "../language/ast";
@@ -55,6 +56,7 @@ export function notebookGraphOf(session: Session): { content: BlockContent<"grap
   };
 }
 const MOST_POINTS = 40;
+const PATIENCE = 400;
 function written(session: Session, id: string): string[] | null {
   const { engine } = session;
   const statement = engine.statement(id)!;
@@ -67,9 +69,10 @@ function written(session: Session, id: string): string[] | null {
   const source = engine.source(id);
   if (source?.type === "explicit") {
     // A curve that stops somewhere would run on without its ends.
-    if (statement.plots.length !== 1 || statement.plots[0]!.p !== "explicit" || statement.plots[0]!.range?.().some(Number.isFinite)) return null;
+    const [curve] = statement.plots;
+    if (statement.plots.length !== 1 || curve?.p !== "explicit" || curve.range?.().some(Number.isFinite)) return null;
     // A level that has no value, such as y = 1/0, is nowhere.
-    if (!mentions(source.body, source.letter) && !Number.isFinite(branch(statement.plots[0]!.f, 0)(0))) return null;
+    if (!mentions(source.body, source.letter) && !Number.isFinite(unlessSlow(PATIENCE, () => branch(curve.f, 0)(0), NaN))) return null;
     const body = engine.writtenOut(replace(source.body, source.letter, name(source.axis === "y" ? "x" : "y")), ["x", "y"]);
     return body && [`${source.axis}=${toLatex(body)}`];
   }

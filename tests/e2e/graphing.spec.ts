@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { shadeOf, type CurveColor } from "@/lib/grapher/project/colors";
 import { add, start, watchForErrors } from "./helpers";
@@ -245,6 +246,43 @@ test("a graph on a page opens in the workspace", async ({ page }) => {
   await expect(lines(page)).toHaveCount(1);
   await expectDrawn(page, "blue", 1, 1);
   expect(errors).toEqual([]);
+});
+
+test("a link made to do harm neither freezes the page nor reaches another site", async ({ page, context }) => {
+  const elsewhere: string[] = [];
+  page.on("request", (request) => {
+    if (/^https?:/.test(request.url()) && new URL(request.url()).hostname !== "localhost" && new URL(request.url()).hostname !== "127.0.0.1") elsewhere.push(request.url());
+  });
+  await newGraph(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await write(page, "y=2x");
+  await graphSaved(page);
+  await page.getByRole("button", { name: "Share and export" }).click();
+  await page.getByRole("menuitem", { name: /^Copy link/ }).click();
+  await expect(page.getByText(/^Link copied/)).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+
+  const [address, packed] = link.split("#g1.");
+  const graph = JSON.parse(inflateRawSync(Buffer.from(packed!, "base64url")).toString());
+  const endless = "\\sum_{n=1}^{999999999999}n";
+  graph.settings = { ...graph.settings, xStep: endless, yStep: endless };
+  const [first] = graph.items;
+  graph.items.push(
+    { ...first, id: "slow", latex: "\\operatorname{nCr}(10^{12},5\\cdot 10^{11})+\\operatorname{total}(\\operatorname{unique}([1...100000]))" },
+    ...Array.from({ length: 12 }, (_, i) => ({ ...first, id: `label${i}`, latex: `(1,${i})`, hasLabel: true, label: `\${${endless}+${i}}` })),
+    { type: "image", id: "spy", folder: null, title: "", isHidden: false, source: "https://example.com/seen.png", opacity: 1, isBehind: true, fields: { width: "4", height: "4" } },
+  );
+  await page.goto("about:blank");
+  await page.goto(`${address}#g1.${deflateRawSync(JSON.stringify(graph)).toString("base64url")}`);
+  await page.waitForURL(/\/g\/gr_/);
+  await expect(lines(page)).toHaveCount(14);
+  await expectDrawn(page, "blue", 2, 4);
+  // It still does what it is told, without a long wait.
+  await line(page, 1).locator("math-field, .syntax").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.type("+1");
+  await expectDrawn(page, "blue", 2, 5);
+  expect(elsewhere).toEqual([]);
 });
 
 test("clicking a point carries out what it is set to do", async ({ page }) => {
