@@ -45,6 +45,25 @@ test("several curves share a graph, can be edited, and survive a reload", async 
   expect(errors).toEqual([]);
 });
 
+test("a line that is pressed as soon as the page opens takes what is typed", async ({ page }) => {
+  await start(page);
+  const graph = await add(page, "Graph");
+  await writeLines(page, "y=x");
+  // The editor for mathematics is only fetched once a line is used, and here it is slow to come.
+  await saved(page);
+  await page.route(/\/_next\/static\/.*\.js/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    await route.continue();
+  });
+  await page.reload();
+  await line(graph, 1).locator(".syntax").first().click();
+  await page.mouse.move(5, 5);
+  await expect(line(graph, 1).locator("math-field")).toBeFocused();
+  await page.keyboard.press("End");
+  await page.keyboard.type("+3");
+  await expectDrawn(graph, "blue", 1, 4);
+});
+
 test("two graphs on a page know nothing of each other, with writing before, between and after them", async ({ page }) => {
   const errors = watchForErrors(page);
   await start(page);
@@ -341,7 +360,9 @@ test("asking for graphs in words puts them on the page, and changes the one that
   }
   await expect(graphs(page).last().getByRole("slider", { name: "a", exact: true })).toBeVisible();
   await page.getByTestId("canvas").getByLabel("Page title").click();
+  const alone = await graphs(page).count();
   await say(page, "Compare x^2 and x^3");
+  await expect(graphs(page)).toHaveCount(alone + 1);
   await expectDrawn(graphs(page).last(), "blue", 1.5, 2.25);
   await expectDrawn(graphs(page).last(), "orange", 1.5, 3.375);
 
