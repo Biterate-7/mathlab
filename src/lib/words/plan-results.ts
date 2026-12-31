@@ -1,3 +1,5 @@
+import { isBlockEmpty } from "@/lib/notebook/block-definitions";
+import { asCurve } from "./drawings";
 import { argsOf, headOf, RELATIONS } from "@/lib/math/mathjson";
 import type { OperationValue } from "@/lib/math/operation-types";
 import { looksComplex } from "@/lib/math/plot";
@@ -6,7 +8,7 @@ import { curvesOn, derivativeIn, isFact, sourceOf, type Entry, type Scene } from
 import { variablesIn } from "./grammar";
 import type { Action, Target } from "./interpret";
 import {
-  answeredFor, attempt, byEngine, combinations, drawnFrom, fail, fromOf, givenOf, located, MADE, operate, ranked, rawOf, subjectsOf, write, type Option, type Plan, type PlanContext, type Subject,
+  answeredFor, attempt, byEngine, combinations, drawnFrom, fail, fromOf, givenOf, located, MADE, operate, ranked, rawOf, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
 } from "./planning";
 import { surfacePlan } from "./plan-figures";
 import { graphWith, sameCurve } from "./plan-maths";
@@ -85,7 +87,18 @@ export async function planSteps({ of, variable, target }: Asked<"steps">, contex
 const pointsOf = ({ parts }: OperationValue): string[] => parts.filter((p) => p.label === "intersection").map((p) => p.latex);
 const areSame = (value: OperationValue) => !value.latex.includes("\\neq");
 
-export async function planComparison({ wants, targets }: Asked<"compare">, { math, scene, variable }: PlanContext): Promise<Plan> {
+/** Two curves that are compared are seen side by side: on the graph that is chosen if it has one of them already, or on one of their own. */
+async function drawnTogether(way: Subject[], context: PlanContext): Promise<Step[]> {
+  const curves = await Promise.all(way.map((s) => asCurve(s.latex)));
+  if (curves.some((c) => c === null) || way.every((s) => !/[a-zA-Z]/.test(s.latex.replace(/\\[a-zA-Z]+/g, "")))) return [];
+  if (graphWith(way.map((s) => s.latex), context)) return [];
+  const holder = way.map((s) => graphWith([s.latex], context)).find((g) => g !== undefined && g.id === context.selected?.id);
+  const drawn = way.map(drawnFrom);
+  return [holder ? { kind: "redraw", id: holder.id, drawn, range: null } : { kind: "graph", drawn, range: null }];
+}
+
+export async function planComparison({ wants, targets }: Asked<"compare">, context: PlanContext): Promise<Plan> {
+  const { math, scene, variable } = context;
   const isAlone = targets.length === 1 && targets[0]!.ref !== "all";
   if (isAlone && targets[0]!.ref !== "current") fail("Say what to compare it with, such as “compare $x^2$ with $x^3$”.");
   if (targets.length > 2) fail("MathLab compares two things at a time.");
@@ -105,7 +118,8 @@ export async function planComparison({ wants, targets }: Asked<"compare">, { mat
         return [{ ...shared, latex, step: { kind: "equation", latex, origin, from, before: `${names} meet at:` } }];
       }
       const found = areSame(value) ? " They are the same." : points.length > 0 ? ` They meet at ${listed(points.map((p) => `$${p}$`))}.` : "";
-      return [{ ...shared, latex: value.latex, step: { kind: "equation", latex: value.latex, origin: byEngine(value, "compare_functions", way.map((s) => s.latex)), from, before: `Comparing ${names}.${found}${notes}` } }];
+      const also = areSame(value) ? [] : await drawnTogether(way, context);
+      return [{ ...shared, latex: value.latex, ...(also.length > 0 ? { also } : {}), step: { kind: "equation", latex: value.latex, origin: byEngine(value, "compare_functions", way.map((s) => s.latex)), from, before: `Comparing ${names}.${found}${notes}` } }];
     }),
   };
 }
@@ -237,18 +251,28 @@ async function isSurface(latex: string, { math }: PlanContext): Promise<boolean>
   return letters.includes("x") && letters.includes("y");
 }
 
-/** "Plot the derivative", when it hasn't been worked out yet. */
-async function derivativeOf({ scene, math, variable }: PlanContext): Promise<Subject> {
-  const [s] = subjectsOf({ ref: "current" }, scene);
-  const { operand, latex } = await operate({ op: "differentiate", expression: s!.latex, variable, order: 1, at: null }, math);
-  return { latex: operand ?? latex, entry: null, weight: 1, choices: [] };
+/**
+ * "Plot the derivative", when it hasn't been worked out yet. On a graph of
+ * several curves with none of them chosen, it could be that of any of them.
+ */
+async function derivativesOf({ scene, math, variable }: PlanContext): Promise<Subject[][]> {
+  const isAny = scene.isOnGraph && scene.current === null;
+  const sources = isAny ? scene.drawn.slice(0, 4) : subjectsOf({ ref: "current" }, scene).map((s) => s.entry).filter((e) => e !== null);
+  const found = await Promise.allSettled(sources.map(async ({ operand: expression }): Promise<Subject[]> => {
+    const { operand, latex } = await operate({ op: "differentiate", expression, variable, order: 1, at: null }, math);
+    return [{ latex: operand ?? latex, entry: null, weight: 1 / sources.length, choices: [] }];
+  }));
+  const ways = found.flatMap((f) => (f.status === "fulfilled" ? [f.value] : []));
+  if (ways.length === 0 && found[0]?.status === "rejected") throw found[0].reason;
+  return ways;
 }
 
-export async function planGraph({ target: asked, others, range, isAdded }: Asked<"graph">, context: PlanContext): Promise<Plan> {
+export async function planGraph({ target: asked, others, range, isAdded, sliders = [] }: Asked<"graph">, context: PlanContext): Promise<Plan> {
   // "Plot z" means the number called that. The letter alone is nothing to draw.
   const target: Target = asked.ref === "math" && asked.readings[0]?.json === "z" ? { ref: "named", name: "z" } : asked;
-  const isNew = target.ref === "current" && target.as === "derivative" && others.length === 0 && context.scene.current !== null && !derivativeIn(context.scene);
-  const ways = isNew ? [[await derivativeOf(context)]] : combinations([target, ...others], context.scene);
+  const { scene } = context;
+  const isNew = target.ref === "current" && target.as === "derivative" && others.length === 0 && (scene.current !== null || (scene.isOnGraph && scene.drawn.length > 0)) && !derivativeIn(scene);
+  const ways = isNew ? await derivativesOf(context) : combinations([target, ...others], scene);
   if (others.length === 0 && !isAdded && (await isSurface(ways[0]![0]!.latex, context))) return surfacePlan(ways.map((way) => way[0]!), context);
   if (range && range[0] >= range[1]) fail("A graph has to run from a smaller value to a larger one.");
   const graphs = context.blocks.filter((b) => b.type === "graph");
@@ -259,17 +283,24 @@ export async function planGraph({ target: asked, others, range, isAdded }: Asked
     if (line && isFact(line) && line.origin?.operation !== "fit_line" && variablesIn(await rawOf(only.latex, context.math)).length === 0 && !/\\left\(|\\text/.test(only.latex)) fail("That is a number rather than a function, so there’s nothing to draw.");
   }
   // The same graph isn't drawn twice over.
-  const twin = !isAdded && !range && ways.length === 1 ? graphs.find((g) => { const curves = curvesOn(g); return curves.length === ways[0]!.length && ways[0]!.every((s, i) => sameCurve(curves[i]!.latex, s.latex)); }) : undefined;
+  const twin = !isAdded && !range && sliders.length === 0 && ways.length === 1 ? graphs.find((g) => { const curves = curvesOn(g); return curves.length === ways[0]!.length && ways[0]!.every((s, i) => sameCurve(curves[i]!.latex, s.latex)); }) : undefined;
   if (twin) return { summary: "Draw the graph", isTold: true, options: [{ latex: null, label: null, note: "This graph is already on the page.", weight: 1, choices: [], step: { kind: "select", id: twin.id } }] };
-  const graph = graphs.find((b) => b.id === context.selected?.id) ?? (graphs.length === 1 ? graphs[0] : undefined);
+  // A slider for a curve that is there already goes with that curve.
+  const [only] = ways.length === 1 ? ways[0]! : [];
+  const holder = sliders.length > 0 && only && others.length === 0 ? graphWith([only.latex], context) : undefined;
+  if (holder) return { summary: "Add a slider", options: [{ latex: only!.latex, label: null, note: null, weight: 1, choices: [], step: { kind: "slide", id: holder.id, names: sliders, range: null } }] };
+  const chosen = graphs.find((b) => b.id === context.selected?.id);
+  const graph = chosen ?? (graphs.length === 1 ? graphs[0] : undefined);
   if (isAdded && !graph && graphs.length > 1) fail("There are several graphs on this page. Select the one to add it to first.");
+  // An empty graph that is selected is waiting for something to be drawn on it, and the slope of its own curve belongs beside that curve.
+  const isFilled = chosen !== undefined && (isBlockEmpty(chosen) || (isNew && !range && scene.drawn.length > 0));
   return {
     summary: isAdded && graph ? "Add to the graph" : "Draw the graph",
     options: ranked(ways.map((way) => {
       const drawn = way.map(drawnFrom);
       return {
         latex: drawn.map((d) => d.latex).join(",\\quad "), label: null, note: null, weight: weightOf(way), choices: choicesOf(way),
-        step: isAdded && graph ? { kind: "redraw", id: graph.id, drawn, range } : { kind: "graph", drawn, range },
+        step: (isAdded || isFilled) && graph ? { kind: "redraw", id: graph.id, drawn, range } : { kind: "graph", drawn, range, ...(sliders.length > 0 ? { sliders } : {}) },
       };
     })),
   };

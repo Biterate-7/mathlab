@@ -360,15 +360,17 @@ class Writer {
   }
 
   private async graph({ content }: BlockOf<"graph">): Promise<Row[]> {
-    const { draw, key } = await workOutGraph(content, this.tools.calculate);
-    if (key.length === 0) return [];
-    const picture = this.picture([draw(FIGURE_WIDTH, content.settings.height)], 12);
+    if (content.items.every((item) => item.type === "note" || (item.type === "expression" && !item.latex.trim()))) return [];
+    const { scene, key } = await workOutGraph(content, FIGURE_WIDTH, Math.min(content.height, 520));
+    const heading = content.title ? this.words(content.title, { ...BODY, face: "bold" }, 13).map(kept) : [];
+    if (!scene) this.undrawn += 1;
+    const picture = scene ? [this.picture([scene], heading.length > 0 ? 4 : 12)] : [];
     const captions = key.flatMap(({ latex, color, problem }, i) => {
       if (problem) this.undrawn += 1;
       const lines = this.setter.paragraph([{ kind: "math", latex }, ...(problem ? [{ kind: "text", text: "  " } as const, ...mixed(problem)] : [])], this.room, { size: 9.8, leading: 14 }, { gap: i === 0 ? 5 : 1, indent: 22 });
-      return lines.map((row, l): Row => (l > 0 ? row : { ...row, keep: i < key.length - 1, draw: (x, y, gap) => [{ op: "rect", x: x + 2, y: y + row.height / 2 - 0.6, width: 14, height: 1.6, fill: color }, ...row.draw(x, y, gap)] }));
+      return lines.map((row, l): Row => (l > 0 ? row : { ...row, keep: i < key.length - 1, draw: (x, y, gap) => [...(color ? [{ op: "rect", x: x + 2, y: y + row.height / 2 - 0.6, width: 14, height: 1.6, fill: color } as const] : []), ...row.draw(x, y, gap)] }));
     });
-    return [picture, ...captions];
+    return [...heading, ...picture, ...captions];
   }
 
   private diagram({ content }: BlockOf<"diagram">): Row[] {

@@ -1,4 +1,4 @@
-import { figureIn, graphIn, isOnGraph, isTold, type Row } from "./run";
+import { figureIn, graphIn, isOnGraph, isTold, marksIn, widthIn, type Row } from "./run";
 
 /**
  * The last set to be written, in the words a student might use. What it got
@@ -122,12 +122,12 @@ export const STUDENT: Row[] = [
   { id: "solids", given: ["draw a sphere with radius 3"], means: { do: "measure" }, gives: "36\\pi", say: `what volume does this sphere have
       work out how much it can hold
       calculate its volume for me` },
-  { id: "zoom", given: GRAPH, means: { do: "change-graph" }, gives: (page) => { const view = graphIn(page)!.viewport; return view.xMax - view.xMin < 10; }, say: `zoom in a bit
+  { id: "zoom", given: GRAPH, means: { do: "change-graph" }, gives: (page) => widthIn(page) < 10, say: `zoom in a bit
       can you zoom in on the graph` },
-  { id: "grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.showGrid === false, say: `take away the grid lines
+  { id: "grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.grid === "none", say: `take away the grid lines
       get rid of the grid
       hide the grid please` },
-  { id: "mark", given: GRAPH, means: { do: "mark" }, gives: (page) => graphIn(page)!.expressions.some((e) => e.isMarked), say: `mark where it crosses the x axis
+  { id: "mark", given: GRAPH, means: { do: "mark" }, gives: (page) => marksIn(page).length > 0, say: `mark where it crosses the x axis
       put dots on the roots
       label the turning point` },
   { id: "table", given: ["x squared"], means: { do: "table" }, gives: (page) => page.only("table").length === 1, say: `make me a table of values from 0 to 5

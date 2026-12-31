@@ -5,8 +5,9 @@ import { useState } from "react";
 import type { Statement } from "@/lib/grapher/engine/engine";
 import type { Expression } from "@/lib/grapher/project/model";
 import { IconButton } from "@/components/ui/button";
-import { useGraph, useLive, useSession, useStatement } from "./context";
+import { useBlockId, useGraph, useLive, useSession, useStatement } from "./context";
 import { SmallField, Switch, TextField } from "./controls";
+import { focusNeighbour } from "@/lib/block-actions";
 import { GraphField } from "./field";
 import { addExpression, addNote, pasteMany, removeLine, stepLine } from "./commands";
 import { DomainFields, ProblemNote, Readings } from "./readings";
@@ -34,6 +35,7 @@ export function looksOf(statement: Statement | null): { line: boolean; fill: boo
 
 export function ExpressionRow({ item, index, depth }: { item: Expression; index: number; depth: number }) {
   const session = useSession();
+  const blockId = useBlockId();
   const { store } = session;
   const statement = useStatement(item.id);
   const isActive = useGraph((s) => s.selected === item.id);
@@ -82,7 +84,7 @@ export function ExpressionRow({ item, index, depth }: { item: Expression; index:
         onChange={(next) => update({ latex: next }, "latex")}
         onEnter={() => addExpression(session, item.id)}
         onRemove={() => removeLine(session, item.id)}
-        onLeave={(way) => stepLine(session, item.id, way)}
+        onLeave={(way) => stepLine(session, item.id, way) || focusNeighbour(blockId, way)}
         onPasteMany={(text) => pasteMany(session, item.id, text)}
         onQuote={() => {
           addNote(session, item.id);

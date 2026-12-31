@@ -1,15 +1,11 @@
 import { newDiagram } from "@/lib/diagram/model";
 import { describeDiagram } from "@/lib/diagram/describe";
-import { createId } from "@/lib/id";
+import { newGraph, type Item } from "@/lib/grapher/project/model";
 import { describeFigure, figureExpressions, figureLabel, isFigureEmpty, newVisualisation } from "./figure-definitions";
 import {
-  DEFAULT_GRAPH_SETTINGS,
-  DEFAULT_VIEWPORT,
   type Block,
   type BlockContent,
   type BlockType,
-  type GraphColor,
-  type GraphExpression,
   type RichText,
   type Settings,
 } from "./model";
@@ -31,17 +27,6 @@ interface BlockDefinition<T extends BlockType> {
   isEmpty(content: BlockContent<T>): boolean;
   expressions(content: BlockContent<T>): Omit<ExpressionRef, "blockId">[];
   plainText(content: BlockContent<T>): string;
-}
-
-export const GRAPH_COLORS: GraphColor[] = ["blue", "red", "green", "violet", "ochre", "graphite"];
-
-export function createGraphExpression(latex = "", existing: GraphExpression[] = []): GraphExpression {
-  const used = new Set(existing.map((e) => e.color));
-  const color =
-    GRAPH_COLORS.find((c) => !used.has(c)) ??
-    GRAPH_COLORS[existing.length % GRAPH_COLORS.length] ??
-    "blue";
-  return { id: createId("expr"), latex, color, visible: true };
 }
 
 export const emptyRichText = (): RichText => ({ type: "doc", content: [{ type: "paragraph" }] });
@@ -74,6 +59,8 @@ function richTextExpressions(doc: RichText): Omit<ExpressionRef, "blockId">[] {
   });
   return found;
 }
+
+const isBlank = (item: Item): boolean => (item.type === "expression" ? item.latex.trim() === "" : item.type === "note" && item.text.trim() === "");
 
 export const blockDefinitions: { [T in BlockType]: BlockDefinition<T> } = {
   text: {
@@ -114,17 +101,13 @@ export const blockDefinitions: { [T in BlockType]: BlockDefinition<T> } = {
   },
   graph: {
     label: "Graph",
-    hint: "Plot functions and curves",
-    keywords: ["plot", "function", "curve", "chart"],
-    createContent: () => ({
-      expressions: [createGraphExpression()],
-      viewport: { ...DEFAULT_VIEWPORT },
-      settings: { ...DEFAULT_GRAPH_SETTINGS },
-    }),
-    isEmpty: (c) => c.expressions.every((e) => e.latex.trim() === ""),
-    expressions: (c) =>
-      c.expressions.map((e) => ({ expressionId: e.id, role: "graph" as const, latex: e.latex })),
-    plainText: (c) => c.expressions.map((e) => `$$${e.latex}$$`).join("\n"),
+    hint: "Plot functions, sliders and data",
+    keywords: ["plot", "function", "curve", "chart", "slider", "desmos", "calculator", "3d", "statistics"],
+    createContent: () => newGraph(),
+    isEmpty: (c) => c.title.trim() === "" && c.items.every(isBlank),
+    expressions: (c) => c.items.flatMap((item) => (item.type === "expression" ? [{ expressionId: item.id, role: "graph" as const, latex: item.latex }] : [])),
+    plainText: (c) =>
+      [c.title, ...c.items.map((item) => (item.type === "expression" && item.latex.trim() ? `$$${item.latex}$$` : item.type === "note" ? item.text : item.type === "folder" ? item.title : ""))].filter((line) => line.trim()).join("\n"),
   },
   note: {
     label: "Note",

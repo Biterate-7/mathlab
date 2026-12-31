@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { labelOffset } from "@/lib/graph/viewport";
 import { dataOn, writeData } from "@/lib/words/data";
 import { chanceIn } from "@/lib/words/understanding/chance";
 import { clausesOf } from "@/lib/words/understanding/clauses";
@@ -103,13 +102,4 @@ describe("numbers kept to ask about", () => {
     expect(page.page().at(-1)).toContain("[1");
   });
   it("say what they are for", () => expect(writeData([["1", "2"]], "Data:")).toMatch(/^Data:/));
-});
-
-describe("labels on a graph", () => {
-  const plot = (f: (x: number) => number) => [{ kind: "y-of-x", f }] as unknown as Parameters<typeof labelOffset>[1];
-  it("go where the curve isn’t", () => {
-    expect(labelOffset({ x: 0, y: 0 }, plot((x) => x * x), 6)[1]).toBeLessThan(0);
-    expect(labelOffset({ x: 0, y: 0 }, plot((x) => -x * x), 6)[1]).toBeGreaterThan(0);
-    expect(labelOffset({ x: 1, y: 1 }, plot((x) => x), 6)[0]).toBeGreaterThan(0);
-  });
 });

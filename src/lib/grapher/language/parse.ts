@@ -1,4 +1,4 @@
-import { literal, mentions, mul, name, num, someNode, type Node, type RelationSign } from "./ast";
+import { literal, mentions, mul, name, num, replace, someNode, usesOf, type Node, type RelationSign } from "./ast";
 import { INVERSE_OF, LOOSE, functionNamed, isGreek } from "./names";
 import { SyntaxProblem, tokenize, type Token } from "./tokens";
 
@@ -829,6 +829,22 @@ export type Heading =
   | { is: "term"; name: string; index: number }
   | { is: "variable"; name: string }
   | null;
+
+const SLOPE = /^\s*(?:([a-zA-Z])(?:'+|\^\{?(?:\\prime\s*)+\}?)\s*(?:\\left)?\(\s*([a-z])\s*(?:\\right)?\)|\\[dt]?frac\{(?:d|\\mathrm\{d\})\s*[a-zA-Z]\}\{(?:d|\\mathrm\{d\})\s*([a-z])\})\s*=(?!=)/;
+/**
+ * f'(x) = 2x and dy/dx = 2x say what a slope is, and are drawn as the curve
+ * y = 2x. Null for anything else, such as f'(x) = 0 where f is known, which is
+ * an equation to be solved.
+ */
+export function slopeIn(latex: string, words: Vocabulary): Node | null {
+  const m = SLOPE.exec(latex);
+  if (!m) return null;
+  const letter = (m[2] ?? m[3])!;
+  const body = parse(" ".repeat(m[0].length) + latex.slice(m[0].length), words);
+  const { names } = usesOf(body);
+  if ((letter !== "y" && names.has("y")) || (m[1] !== undefined && words.functions.has(m[1]) && !names.has(letter))) return null;
+  return { t: "rel", signs: ["="], args: [name("y"), replace(body, letter, name("x"))] };
+}
 
 const nameOf = (token: Extract<Token, { k: "id" }>) => (token.sub ? `${token.n}_${token.subText}` : token.n);
 

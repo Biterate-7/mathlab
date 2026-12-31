@@ -114,21 +114,22 @@ const WIDTH = 640;
 const Undrawn = () => <p className="text-danger">This couldn’t be drawn.</p>;
 
 function Graph({ block }: { block: BlockOf<"graph"> }) {
-  const worked = useWorked<WorkedGraph>(() => workOutGraph(block.content, calculate));
+  const worked = useWorked<WorkedGraph>(() => workOutGraph(block.content, WIDTH, block.content.height));
   if (worked === "failed") return <Undrawn />;
   if (!worked) return <Working />;
   return (
     <figure>
-      <SceneSvg scene={worked.draw(WIDTH, block.content.settings.height)} className="rounded border border-line" />
-      <figcaption className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1">
+      {block.content.title && <figcaption className="mb-1.5 font-medium">{block.content.title}</figcaption>}
+      {worked.scene ? <SceneSvg scene={worked.scene} className="rounded border border-line" /> : <Undrawn />}
+      <ul aria-label="On the graph" className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1">
         {worked.key.map(({ latex, color, problem }, i) => (
-          <span key={i} className="flex items-center gap-2">
-            <span aria-hidden className="h-0.5 w-4 rounded" style={{ background: color }} />
+          <li key={i} className="flex items-center gap-2">
+            {color && <span aria-hidden className="h-0.5 w-4 rounded" style={{ background: color }} />}
             <MathStatic latex={latex} />
             {problem && <span className="text-danger">{problem}</span>}
-          </span>
+          </li>
         ))}
-      </figcaption>
+      </ul>
     </figure>
   );
 }

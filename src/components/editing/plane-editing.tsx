@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { ONLY_LOOKING, offerEditing, useActivity, useEditing, type Activity } from "@/lib/editing";
+import { ONLY_LOOKING, offerEditing, useActivity, useEditing, type Activity, type History } from "@/lib/editing";
 import type { Handle } from "@/lib/editing/handles";
 import { crossings } from "@/lib/graph/near";
 import { placeOf, pointAt } from "@/lib/graph/places";
@@ -19,13 +19,14 @@ export interface PlaneEditing {
   activities: readonly Activity[];
   handles?(viewport: Viewport, size: { width: number; height: number }): Handle[];
   pad?: Pad;
+  history?: History;
   /** What to show over the graph while it is changed or drawn on. */
   panel?(activity: Activity): ReactNode;
 }
 const NO_HANDLES: Handle[] = [];
 
 /** Lets what a flat graph shows be taken hold of and drawn on. */
-export function PlaneEditor({ id, frame, view, curves, editing }: { id: string; frame: RefObject<HTMLElement | null>; view: GraphView; curves: Curve[]; editing?: PlaneEditing }) {
+export function PlaneEditor({ id, frame, view, curves, editing }: { id: string; frame: RefObject<HTMLElement | null>; view: Pick<GraphView, "getViewport">; curves: Curve[]; editing?: PlaneEditing }) {
   const isActive = useEditing((s) => s.activeId === id);
   const activity = useActivity(id);
   const size = useSize(frame);
@@ -51,7 +52,8 @@ export function PlaneEditor({ id, frame, view, curves, editing }: { id: string; 
     latest.current = pad;
   });
   const activities = editing?.activities ?? ONLY_LOOKING;
-  useEffect(() => offerEditing(id, { activities, pad: () => latest.current }), [id, activities]);
+  const history = editing?.history;
+  useEffect(() => offerEditing(id, { activities, pad: () => latest.current, history }), [id, activities, history]);
 
   if (!isActive) return null;
   // The graph draws itself anew whenever it moves while its tools are open, so this is always what is on screen.

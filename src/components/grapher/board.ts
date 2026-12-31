@@ -24,13 +24,12 @@ export interface BoardState {
   trace: CurveHit | null;
   pins: Pin[];
   panel: "analysis" | "settings" | null;
-  hasList: boolean;
   hasKeypad: boolean;
   /** Read out by screen readers. */
   said: string;
 }
 export type Board = StoreApi<BoardState>;
-export const createBoard = (): Board => createStore<BoardState>(() => ({ tool: null, picked: [], trace: null, pins: [], panel: null, hasList: true, hasKeypad: false, said: "" }));
+export const createBoard = (): Board => createStore<BoardState>(() => ({ tool: null, picked: [], trace: null, pins: [], panel: null, hasKeypad: false, said: "" }));
 
 export const BoardContext = createContext<Board | null>(null);
 export function useBoardApi(): Board {

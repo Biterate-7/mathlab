@@ -10,6 +10,8 @@ import {
   type Page,
 } from "@/lib/notebook/model";
 
+import { graphFromVersion3 } from "./graphs";
+
 /** Conversion between stored records and the in-memory model. */
 export type StoredRecord = Record<string, unknown>;
 export type RecordKind = "notebook" | "page" | "block";
@@ -25,6 +27,7 @@ export const MIGRATIONS: Record<number, Migration> = {
   // copy of MathLab from opening, and then losing, links it doesn't know.
   1: (record) => ({ ...record, v: 2 }),
   2: (record) => ({ ...record, v: 3 }),
+  3: (record, kind) => ({ ...record, v: 4, ...(kind === "block" && record.type === "graph" ? { content: graphFromVersion3(record.content) } : {}) }),
 };
 
 export class NewerVersionError extends Error {

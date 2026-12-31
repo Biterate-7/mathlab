@@ -1,9 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { pageOfGraph } from "@/lib/persistence/graphs";
 import type { WorkspaceState } from "@/lib/store/workspace";
 import { useWorkspace, workspace } from "@/lib/store";
+import { showToast } from "@/lib/store/ui";
 import { Button } from "@/components/ui/button";
 
 export const pagePath = (notebookId: string, pageId: string) => `/n/${notebookId}/${pageId}`;
@@ -17,19 +19,84 @@ export function openingPage(state: WorkspaceState, notebookId: string): string |
   return pageId ? pagePath(notebookId, pageId) : null;
 }
 
+/** The notebook to open first: the one last used, or the first there is. */
+function openingNotebook({ settings: { lastNotebookId: last }, notebooks, notebookOrder }: WorkspaceState): string | null {
+  return (last && notebooks[last] ? last : notebookOrder[0]) ?? null;
+}
+
+/** The page a graph from a link is on now, or null if there is none. A shared graph gets a page of its own. */
+async function pageForLink({ hash, search }: { hash: string; search: string }): Promise<string | null> {
+  const moved = new URLSearchParams(search).get("graph");
+  if (moved) {
+    const page = workspace.state.pages[pageOfGraph(moved)];
+    if (!page) showToast("That graph isn’t here. It may have been deleted, or it may be stored in a different browser.");
+    return page ? pagePath(page.notebookId, page.id) : null;
+  }
+  if (!hash) return null;
+  const { isPacked, unpacked } = await import("@/lib/grapher/project/share");
+  if (!isPacked(hash)) return null;
+  const read = await unpacked(hash);
+  if (!read) {
+    showToast("There is no graph in that link. It may have been cut short.");
+    return null;
+  }
+  const title = read.graph.title || "Shared graph";
+  const known = openingNotebook(workspace.state);
+  const made = known ? { notebookId: known, pageId: workspace.createPage(known, title) } : workspace.createNotebook();
+  if (!known) workspace.updatePage(made.pageId!, { title });
+  if (!made.pageId) return null;
+  workspace.insertBlock(made.pageId, { type: "graph", content: read.graph });
+  if (read.skipped > 0) showToast(`${read.skipped === 1 ? "One line" : `${read.skipped} lines`} of the graph couldn’t be read and ${read.skipped === 1 ? "was" : "were"} left out.`);
+  return pagePath(made.notebookId, made.pageId);
+}
+
+/** What came with the address and is still being opened. */
+let opening: Promise<string | null> | null = null;
+/** Opens what came with the address. That is taken out of it first, so that a link never adds its graph twice. */
+function openLink(): Promise<string | null> {
+  const [hash, search] = [location.hash.slice(1), location.search];
+  if (!hash && !search) return opening ?? Promise.resolve(null);
+  window.history.replaceState(window.history.state, "", location.pathname);
+  const now = pageForLink({ hash, search })
+    .catch((error: unknown) => {
+      console.error("A link to a graph could not be opened", error);
+      return null;
+    })
+    .finally(() => {
+      if (opening === now) opening = null;
+    });
+  return (opening = now);
+}
+
 /** Reopens the last notebook, or welcomes someone who has none. */
 export function HomeRoute() {
   const router = useRouter();
+  const [isReading, setIsReading] = useState(true);
   const target = useWorkspace((s) => {
-    const last = s.settings.lastNotebookId;
-    const notebookId = last && s.notebooks[last] ? last : s.notebookOrder[0];
+    const notebookId = openingNotebook(s);
     return notebookId ? openingPage(s, notebookId) : null;
   });
   useEffect(() => {
-    if (target) router.replace(target);
-  }, [router, target]);
+    let isHere = true;
+    const open = () =>
+      void openLink().then((page) => {
+        if (!isHere) return;
+        if (page) router.replace(page);
+        else setIsReading(false);
+      });
+    open();
+    // A link pasted into the address bar while this is showing doesn't load the page again.
+    window.addEventListener("hashchange", open);
+    return () => {
+      isHere = false;
+      window.removeEventListener("hashchange", open);
+    };
+  }, [router]);
+  useEffect(() => {
+    if (target && !isReading) router.replace(target);
+  }, [router, target, isReading]);
 
-  if (target) return null;
+  if (target || isReading) return null;
   return (
     <Message title="Start a notebook">
       <p>Write, calculate and graph in one place. Everything is saved in this browser as you work.</p>

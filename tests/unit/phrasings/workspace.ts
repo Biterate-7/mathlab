@@ -1,12 +1,12 @@
-import { graphIn, isOnGraph, type Page, type Row } from "./run";
+import { graphIn, isOnGraph, linesIn, marksIn, widthIn, type Page, type Row } from "./run";
 
 const GRAPH = ["plot x squared minus 4 from -5 to 5"];
 const PAIR = ["plot x squared and x plus 2"];
 const TABLE = ["make a table of x squared from 0 to 5"];
 const SOLVED = ["solve 3x equals 2"];
-const width = (page: Page) => { const v = graphIn(page)?.viewport; return v ? v.xMax - v.xMin : NaN; };
+const width = widthIn;
 const settings = (page: Page) => graphIn(page)?.settings;
-const curves = (page: Page) => graphIn(page)?.expressions ?? [];
+const curves = linesIn;
 const rows = (page: Page) => page.only("table").at(-1)?.content.rows ?? [];
 const isOneGraph = (page: Page) => page.only("graph").length === 1;
 const lines = (page: Page) => page.page().join(" ").replaceAll(" ", "");
@@ -50,7 +50,7 @@ export const WORKSPACE: Row[] = [
       look further out`,
   },
   {
-    id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && (settings(page)?.height ?? 0) > 330,
+    id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && (graphIn(page)?.height ?? 0) > 400,
     say: `make the graph bigger
       make it bigger
       enlarge the graph
@@ -68,7 +68,7 @@ export const WORKSPACE: Row[] = [
       larger graph please`,
   },
   {
-    id: "smaller", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && (settings(page)?.height ?? 999) < 310,
+    id: "smaller", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && (graphIn(page)?.height ?? 999) < 400,
     say: `make the graph smaller
       make it smaller
       shrink the graph
@@ -86,7 +86,7 @@ export const WORKSPACE: Row[] = [
       decrease the size of the graph`,
   },
   {
-    id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => settings(page)?.showGrid === false,
+    id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => settings(page)?.grid === "none",
     say: `hide the grid
       turn off the grid
       remove the grid
@@ -105,7 +105,7 @@ export const WORKSPACE: Row[] = [
       delete the grid`,
   },
   {
-    id: "show the grid again", given: [...GRAPH, "hide the grid"], means: { do: "change-graph" }, gives: (page) => settings(page)?.showGrid === true,
+    id: "show the grid again", given: [...GRAPH, "hide the grid"], means: { do: "change-graph" }, gives: (page) => settings(page)?.grid === "all",
     say: `show the grid
       turn on the grid
       bring back the grid
@@ -123,7 +123,7 @@ export const WORKSPACE: Row[] = [
       unhide the grid`,
   },
   {
-    id: "change what the graph shows", given: GRAPH, means: [{ do: "change-graph" }, { do: "graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && graphIn(page)!.viewport.xMin === 0 && graphIn(page)!.viewport.xMax === 10,
+    id: "change what the graph shows", given: GRAPH, means: [{ do: "change-graph" }, { do: "graph" }, { do: "change-figure" }], gives: (page) => isOneGraph(page) && graphIn(page)!.view.x.join() === "0,10",
     say: `show x from 0 to 10
       make the x axis go from 0 to 10
       change the x axis to 0 to 10
@@ -141,7 +141,7 @@ export const WORKSPACE: Row[] = [
       set the domain of the graph to 0 to 10`,
   },
   {
-    id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => isOneGraph(page) && curves(page).filter((e) => e.isMarked).length === 2,
+    id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => isOneGraph(page) && marksIn(page).length === 2,
     say: `mark the roots
       label the roots
       show the roots on the graph
@@ -159,7 +159,7 @@ export const WORKSPACE: Row[] = [
       circle the roots`,
   },
   {
-    id: "mark the turning point", given: GRAPH, means: { do: "mark" }, gives: (page) => isOneGraph(page) && curves(page).filter((e) => e.isMarked).length === 1,
+    id: "mark the turning point", given: GRAPH, means: { do: "mark" }, gives: (page) => isOneGraph(page) && marksIn(page).length === 1,
     say: `mark the turning point
       label the turning points
       show the turning point on the graph
@@ -177,7 +177,7 @@ export const WORKSPACE: Row[] = [
       mark the vertex`,
   },
   {
-    id: "remove a curve", given: PAIR, means: [{ do: "change-graph" }, { do: "remove" }], gives: (page) => isOnGraph("x^2")(page) && curves(page).filter((e) => e.visible).length === 1,
+    id: "remove a curve", given: PAIR, means: [{ do: "change-graph" }, { do: "remove" }], gives: (page) => isOnGraph("x^2")(page) && curves(page).filter((e) => !e.isHidden).length === 1,
     say: `remove the second curve
       take off the second graph
       delete the second curve
@@ -195,7 +195,7 @@ export const WORKSPACE: Row[] = [
       remove the line x plus 2`,
   },
   {
-    id: "colour a curve", given: GRAPH, means: { do: "change-graph" }, gives: (page) => curves(page)[0]?.color === "red",
+    id: "colour a curve", given: GRAPH, means: { do: "change-graph" }, gives: (page) => curves(page)[0]?.color === "orange",
     say: `make it red
       colour it red
       make the curve red

@@ -1,7 +1,6 @@
-import { createId } from "@/lib/id";
 import { toLatex } from "../language/latex";
 import type { Session } from "../runtime/session";
-import { readGraph, type Graph } from "./model";
+import { GRAPH_VERSION, copiesOf, readGraph, type Graph } from "./model";
 
 /** Ways for a graph to leave this browser and come back: a link that holds all of it, and a file. */
 
@@ -44,13 +43,14 @@ async function through(stream: ReadableStream<Uint8Array>, most = Infinity): Pro
 /** What goes after # in a link. Pictures are left out, as a link can't hold them. */
 export async function packed(graph: Graph): Promise<{ text: string; dropped: number }> {
   const items = graph.items.filter((item) => item.type !== "image");
-  const plain = new Blob([JSON.stringify({ ...graph, items })]);
+  const plain = new Blob([JSON.stringify({ ...graph, items, version: GRAPH_VERSION })]);
   const bytes = await through(plain.stream().pipeThrough(new CompressionStream("deflate-raw")));
   return { text: LINK + toText(bytes), dropped: graph.items.length - items.length };
 }
+export const isPacked = (text: string): boolean => text.startsWith(LINK);
 /** Reads such a link. It becomes a graph of its own, whoever made it. Null if there is no graph in it. */
 export async function unpacked(text: string): Promise<{ graph: Graph; skipped: number } | null> {
-  if (!text.startsWith(LINK)) return null;
+  if (!isPacked(text)) return null;
   try {
     const stream = new Blob([toBytes(text.slice(LINK.length))]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
     return asNew(JSON.parse(new TextDecoder().decode(await through(stream, MOST_UNPACKED))));
@@ -61,12 +61,11 @@ export async function unpacked(text: string): Promise<{ graph: Graph; skipped: n
 export function asNew(raw: unknown): { graph: Graph; skipped: number } | null {
   const read = readGraph(raw);
   if (!read) return null;
-  const now = Date.now();
-  return { graph: { ...read.graph, id: createId("gr"), createdAt: now, updatedAt: now }, skipped: read.skipped };
+  return { graph: { ...read.graph, items: copiesOf(read.graph.items) }, skipped: read.skipped };
 }
 
 const KIND = "mathlab-graph";
-export const fileOf = (graph: Graph): string => JSON.stringify({ kind: KIND, graph }, null, 1);
+export const fileOf = (graph: Graph): string => JSON.stringify({ kind: KIND, graph: { ...graph, version: GRAPH_VERSION } }, null, 1);
 export function fromFile(text: string): { graph: Graph; skipped: number } | null {
   try {
     const raw = JSON.parse(text) as { kind?: unknown; graph?: unknown } | null;

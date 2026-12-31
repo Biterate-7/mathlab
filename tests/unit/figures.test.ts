@@ -107,10 +107,11 @@ describe("drawing once", () => {
     const plotted = createPlot(["Divide", 1, "x"]);
     if (plotted.status !== "plot") throw new Error("no plot");
     const { items } = plotScene({ curves: [{ id: "c", color: "#000000", plot: plotted.plot }], viewport: { xMin: -5, xMax: 5, yMin: -5, yMax: 5 }, display: { showAxes: false, showGrid: false, showLabels: false, equalScale: false }, width: 500, height: 500, label: "" });
-    const [curve] = items;
+    const curve = items.find((item) => item.kind === "path" && item.stroke === "#000000");
     if (curve?.kind !== "path") throw new Error("no curve");
     expect(curve.lines).toHaveLength(2);
-    for (const line of curve.lines) expect(new Set(line.map(([x]) => x < 250)).size).toBe(1);
+    // Each goes right up to the pole, and not past it.
+    for (const line of curve.lines) expect(line.every(([x]) => x <= 250) || line.every(([x]) => x >= 250)).toBe(true);
   });
 });
 

@@ -136,6 +136,16 @@ describe("what lines mean", () => {
     expect(plot("points", ["2+3i"]).at).toEqual([[2, 3]]);
   });
 
+  it("takes what is said of z alone to be about every z, even beside a point that is called z", () => {
+    expect(plot("points", ["z=3+4i"]).at).toEqual([[3, 4]]);
+    expect(plot("implicit", ["z=3+4i", "|z-1|=2"]).f.run(3, 0)).toBeCloseTo(0, 12);
+    expect(plot("region", ["z=3+4i", "|z|<2"]).edges).toHaveLength(1);
+    // Anything else goes on using the point, and a number called z is still compared as one.
+    expect(value("z=3+4i", "|z|")).toBeCloseTo(5, 12);
+    expect(plot("explicit", ["z=2", "y=zx"]).f).toBeDefined();
+    expect(last(["z=2", "z>3"]).plots).toEqual([]);
+  });
+
   it("tells surfaces apart in space", () => {
     const space = { dimension: 3 } as const;
     expect(plot("surface", ["z=x^2+y^2"], space).f.run(1, 2)).toBe(5);

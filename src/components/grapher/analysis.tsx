@@ -1,7 +1,7 @@
 "use client";
 
 import { ChartSpline, Plus, Table2 } from "lucide-react";
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { plainNumber, typedNumber, valueLatex } from "@/lib/grapher/engine/write";
 import { add, mul, name, num, replace } from "@/lib/grapher/language/ast";
 import { nameLatex, toLatex } from "@/lib/grapher/language/latex";
@@ -25,6 +25,15 @@ export function AnalysisPanel() {
   useSessionVersion();
   const selected = useGraph((s) => s.selected);
   const settings = useGraph((s) => s.graph.settings);
+  const board = useBoardApi();
+  /** What is added has numbers to fill in, so its line is shown at once where this panel has taken the place of the list. */
+  const put = (add: () => string | null) => ({ currentTarget }: MouseEvent<HTMLElement>) => {
+    const made = add();
+    const list = currentTarget.closest("[data-graph-editor]")?.querySelector("[data-lines]");
+    if (!list || list.checkVisibility()) return;
+    board.setState({ panel: null });
+    if (made) session.store.select(made);
+  };
   // Beside a study, what can be said about the curve it is a study of.
   const id = selected && session.subject;
   const item = id ? session.store.item(id) : undefined;
@@ -42,9 +51,9 @@ export function AnalysisPanel() {
         <section>
           <h3 className="pb-1.5 font-medium">Add</h3>
           <div className="flex flex-wrap gap-1.5">
-            {studies.map((info) => <button key={info.kind} type="button" className="chip" onClick={() => addStudy(session, item.id, info)}><ChartSpline size={13} aria-hidden />{info.label}</button>)}
-            {source?.type === "explicit" && source.axis === "y" && <button type="button" className="chip" onClick={() => tabulate(session, item.id)}><Table2 size={13} aria-hidden />Table of values</button>}
-            {is2d && source?.type === "explicit" && <button type="button" className="chip" onClick={() => addInverse(session, item.id)}><Plus size={13} aria-hidden />Inverse</button>}
+            {studies.map((info) => <button key={info.kind} type="button" className="chip" onClick={put(() => addStudy(session, item.id, info))}><ChartSpline size={13} aria-hidden />{info.label}</button>)}
+            {source?.type === "explicit" && source.axis === "y" && <button type="button" className="chip" onClick={put(() => tabulate(session, item.id))}><Table2 size={13} aria-hidden />Table of values</button>}
+            {is2d && source?.type === "explicit" && <button type="button" className="chip" onClick={put(() => addInverse(session, item.id))}><Plus size={13} aria-hidden />Inverse</button>}
           </div>
         </section>
       )}
@@ -157,9 +166,9 @@ function Evaluate({ session, id, letter }: { session: Session; id: string; lette
 }
 
 /** A table of values that follows the function: its second column is worked out from the first. */
-export function tabulate(session: Session, id: string): void {
+export function tabulate(session: Session, id: string): string | null {
   const source = session.engine.source(id);
-  if (source?.type !== "explicit") return;
+  if (source?.type !== "explicit") return null;
   const [x] = columnNames(session);
   const plain = x.replace(/[{}]/g, "");
   const { x: [from, to] } = session.view;
@@ -167,12 +176,15 @@ export function tabulate(session: Session, id: string): void {
   const cells = Array.from({ length: 21 }, (_, i) => Number(((Math.ceil(from / step) + i) * step).toPrecision(8))).filter((v) => v <= to);
   const table = addTable(session, id, cells.map((v) => [typedNumber(v).includes("π") ? String(v) : String(v), ""]), [x, toLatex(replace(source.body, source.letter, name(plain)))]);
   session.store.select(table);
+  return table;
 }
 /** The curve with x and y changed over. */
-export function addInverse(session: Session, id: string): void {
+export function addInverse(session: Session, id: string): string | null {
   const source = session.engine.source(id);
-  if (source?.type !== "explicit") return;
+  if (source?.type !== "explicit") return null;
   const [from, to] = source.axis === "y" ? ["x", "y"] : ["y", "x"];
   const latex = `${from}=${toLatex(replace(source.body, source.letter, name(to!)))}`;
-  session.store.select(session.addLine(latex, id));
+  const line = session.addLine(latex, id);
+  session.store.select(line);
+  return line;
 }

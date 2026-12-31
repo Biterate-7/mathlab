@@ -1,46 +1,42 @@
 "use client";
 
-import { ClipboardCopy, FileDown, FileJson, FolderOpen, Image as ImageIcon, Link2, NotebookPen, Printer, Share, Table2 } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { ClipboardCopy, FileDown, FileJson, FolderOpen, Image as ImageIcon, Link2, Printer, Shapes, Share, Table2 } from "lucide-react";
 import { useRef, useState, type RefObject } from "react";
 import type { Theme } from "@/lib/grapher/project/colors";
 import { diagramFrom } from "@/lib/grapher/project/diagrams";
 import type { TableItem } from "@/lib/grapher/project/model";
-import { heightFor, notebookGraphOf } from "@/lib/grapher/project/notebook";
 import { fileOf, fromFile, listText, LONGEST_LINK, packed } from "@/lib/grapher/project/share";
 import { tableCsv } from "@/lib/grapher/project/tables";
 import type { Session } from "@/lib/grapher/runtime/session";
-import { UNTITLED_NOTEBOOK, UNTITLED_PAGE } from "@/lib/notebook/model";
-import { useWorkspace, workspace } from "@/lib/store";
-import { graphs } from "@/lib/store/graphs";
+import { insertAfter } from "@/lib/block-actions";
 import { showToast } from "@/lib/store/ui";
 import { loadMathLive } from "@/components/math/mathlive";
-import { pagePath } from "@/components/shell/home-route";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { MenuList, useDisclosure, type MenuItem } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
-import { useGraph, useSession } from "./context";
+import { useBlockId, useGraph, useSession } from "./context";
 import { Choice, Segments } from "./controls";
 import { download } from "./download";
 import { fileName, pngOf, print, svgOf, type PainterRef } from "./export";
-import { graphPath } from "./paths";
+import { sharedLink } from "./paths";
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 export function ShareMenu({ painter }: { painter: RefObject<PainterRef> }) {
   const session = useSession();
+  const blockId = useBlockId();
   const { store } = session;
-  const router = useRouter();
   const menu = useDisclosure();
   const file = useRef<HTMLInputElement>(null);
-  const [dialog, setDialog] = useState<"image" | "notebook" | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const hasShapes = useGraph((s) => s.graph.settings.dimension === 2);
   const hasTables = useGraph((s) => s.graph.items.some((item) => item.type === "table"));
 
   const copyLink = async () => {
     const { text, dropped } = await packed(store.graph);
     if (text.length > LONGEST_LINK) return showToast("This graph is too large for a link. Save it as a file instead.");
-    const link = `${location.origin}/g/shared#${text}`;
+    const link = sharedLink(location.origin, text);
     try {
       await navigator.clipboard.writeText(link);
       showToast(dropped > 0 ? `Link copied, without ${count(dropped, "image")}.` : "Link copied. It holds a copy of the graph as it is now.");
@@ -64,9 +60,15 @@ export function ShareMenu({ painter }: { painter: RefObject<PainterRef> }) {
     if (!chosen) return;
     const read = chosen.size < 40_000_000 ? fromFile(await chosen.text()) : null;
     if (!read) return showToast("That isn’t a graph saved from MathLab.");
-    const id = graphs.create(read.graph);
+    insertAfter(blockId, { type: "graph", content: read.graph });
     if (read.skipped > 0) showToast(`${count(read.skipped, "line")} couldn’t be read and ${read.skipped === 1 ? "was" : "were"} left out.`);
-    router.push(graphPath(id));
+  };
+  /** The points and shapes as a drawing, where they can be measured and marked. */
+  const draw = () => {
+    const { diagram, left } = diagramFrom(session);
+    if (diagram.objects.length === 0) return showToast("There are no points or shapes here to draw.");
+    insertAfter(blockId, { type: "diagram", content: diagram });
+    if (left > 0) showToast(`${count(left, "thing")} on this graph can’t be shown in a drawing and ${left === 1 ? "was" : "were"} left out.`);
   };
   const printIt = async () => {
     const mathlive = await loadMathLive();
@@ -77,8 +79,8 @@ export function ShareMenu({ painter }: { painter: RefObject<PainterRef> }) {
   const tell = (action: () => Promise<void>) => () => void action().catch((error: unknown) => showToast(error instanceof Error ? error.message : "That didn’t work."));
   const items: MenuItem[] = [
     { label: "Copy link", icon: <Link2 size={14} />, run: tell(copyLink) },
-    { label: "Save as an image…", icon: <ImageIcon size={14} />, run: () => setDialog("image") },
-    { label: "Add to a notebook…", icon: <NotebookPen size={14} />, run: () => setDialog("notebook") },
+    { label: "Save as an image…", icon: <ImageIcon size={14} />, run: () => setIsSaving(true) },
+    ...(hasShapes ? [{ label: "Make a drawing of the shapes", icon: <Shapes size={14} />, run: draw }] : []),
     { label: "Copy the expressions", icon: <ClipboardCopy size={14} />, run: tell(copyLines) },
     ...(hasTables ? [{ label: "Save the tables as CSV", icon: <Table2 size={14} />, run: saveTables }] : []),
     { label: "Print", icon: <Printer size={14} />, run: tell(printIt) },
@@ -93,8 +95,7 @@ export function ShareMenu({ painter }: { painter: RefObject<PainterRef> }) {
         event.target.value = "";
       }} />
       {menu.anchor && <Popover anchor={menu.anchor} align="end" onClose={menu.close}><MenuList items={items} label="Share and export" onClose={menu.close} /></Popover>}
-      {dialog === "image" && <ImageDialog session={session} painter={painter} onClose={() => setDialog(null)} />}
-      {dialog === "notebook" && <NotebookDialog session={session} onClose={() => setDialog(null)} />}
+      {isSaving && <ImageDialog session={session} painter={painter} onClose={() => setIsSaving(false)} />}
     </>
   );
 }
@@ -135,54 +136,6 @@ function ImageDialog({ session, painter, onClose }: { session: Session; painter:
       <div className="mt-6 flex justify-end gap-2">
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" onClick={() => void save()}><FileDown size={15} aria-hidden />Save</Button>
-      </div>
-    </Dialog>
-  );
-}
-
-/** Puts the graph on a page, as a graph or, for points and shapes, as a drawing. */
-function NotebookDialog({ session, onClose }: { session: Session; onClose(): void }) {
-  const router = useRouter();
-  const order = useWorkspace((s) => s.notebookOrder);
-  const notebooks = useWorkspace((s) => s.notebooks);
-  const pages = useWorkspace((s) => s.pages);
-  const options = order.flatMap((id) => {
-    const notebook = notebooks[id];
-    return notebook ? notebook.pageIds.map((pageId) => ({ value: pageId, label: `${notebook.title || UNTITLED_NOTEBOOK}, ${pages[pageId]?.title || UNTITLED_PAGE}` })) : [];
-  });
-  const [page, setPage] = useState(options[0]?.value ?? "new");
-  const [graph] = useState(() => notebookGraphOf(session));
-  const [drawing] = useState(() => diagramFrom(session));
-  const [kind, setKind] = useState<"graph" | "diagram">(graph.content.expressions.length === 0 && drawing.diagram.objects.length > 0 ? "diagram" : "graph");
-  const chosen = kind === "graph" ? { left: graph.left, isEmpty: graph.content.expressions.length === 0 } : { left: drawing.left, isEmpty: drawing.diagram.objects.length === 0 };
-  const add = () => {
-    let [notebookId, pageId] = [pages[page]?.notebookId, page];
-    if (!notebookId) ({ notebookId, pageId } = workspace.createNotebook());
-    const content = { ...graph.content, settings: { ...graph.content.settings, height: heightFor(session, 480) } };
-    const id = kind === "graph" ? workspace.insertBlock(pageId, { type: "graph", content }) : workspace.insertBlock(pageId, { type: "diagram", content: drawing.diagram });
-    onClose();
-    const target = pagePath(notebookId, pageId);
-    if (id) showToast("Added to the notebook.", { label: "Open it", run: () => router.push(target) });
-    else showToast("That page couldn’t be changed.");
-  };
-  return (
-    <Dialog title="Add to a notebook" onClose={onClose}>
-      <div className="mt-4 space-y-4">
-        <Segments<"graph" | "diagram"> label="Add as" value={kind} options={[{ value: "graph", label: "As a graph" }, { value: "diagram", label: "As a drawing" }]} onChange={setKind} />
-        <label className="flex items-center justify-between gap-4">
-          Page
-          <Choice label="Page" value={page} options={[...options, { value: "new", label: "A new notebook" }]} onChange={setPage} className="max-w-64" />
-        </label>
-        <p className="text-muted">
-          {chosen.isEmpty
-            ? kind === "graph" ? "There are no curves here that a notebook’s graph can draw." : "There are no points or shapes here to draw."
-            : kind === "graph" ? "Letters go in with the values they have now." : "Points and shapes can be moved and measured there."}
-          {!chosen.isEmpty && chosen.left > 0 && ` ${count(chosen.left, "thing")} on this graph can’t be shown there and will be left out.`}
-        </p>
-      </div>
-      <div className="mt-6 flex justify-end gap-2">
-        <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" disabled={chosen.isEmpty} onClick={add}>Add</Button>
       </div>
     </Dialog>
   );

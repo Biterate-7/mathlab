@@ -10,6 +10,7 @@ import { writePdf } from "@/lib/document/pdf";
 import { operations } from "@/lib/math/dispatch";
 import { Draft } from "@/lib/diagram/edit";
 import { newDiagram } from "@/lib/diagram/model";
+import { newExpression, newGraph } from "@/lib/grapher/project/model";
 import { createBlock, createNotebook, createPage, type NewBlock } from "@/lib/notebook/factory";
 import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import type { FigureOf } from "@/lib/notebook/figures";
@@ -111,7 +112,7 @@ const sample = () => notebook(
     text("We want $\\int_0^2 x^2\\,dx$ **exactly**.\n\n- first\n- second"),
     { type: "note", content: { kind: "definition", doc: markdownToRichText("An *antiderivative* of $f$ has derivative $f$.") } },
     { type: "calculation", content: { latex: "\\frac{1}{3}+\\frac{1}{6}", angleUnit: "radians" } },
-    { type: "graph", content: { expressions: [{ id: "expr_1", latex: "y=\\sin(x)", color: "blue", visible: true }], viewport: { xMin: -5, xMax: 5, yMin: -2, yMax: 2 }, settings: { height: 300, showAxes: true, showGrid: true, showLabels: true, equalScale: false } } },
+    { type: "graph", content: newGraph({ items: [newExpression({ latex: "y=\\sin(x)" })], view: { x: [-5, 5], y: [-2, 2] }, height: 300 }) },
     { type: "visualisation", content: newVisualisation("area") },
     { type: "text" }, { type: "equation" },
   ]],

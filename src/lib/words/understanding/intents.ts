@@ -1,3 +1,4 @@
+import type { CurveColor } from "@/lib/grapher/project/colors";
 import { headOf } from "@/lib/math/mathjson";
 import type { ComplexOperation, CurveMove, FunctionAspect, MatrixOperation, StatisticsMeasure, VectorOperation } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
@@ -591,7 +592,15 @@ const FURTHER: Intent[] = [
 
 // ------------------------------------------------------- the page itself
 
-const COLOURS = ["blue", "red", "green", "violet", "ochre", "graphite"] as const;
+/** The colours curves come in, by the words for them. Red is the one nearest to it. */
+const COLOURS = { blue: "blue", red: "orange", orange: "orange", green: "green", violet: "violet", ochre: "ochre", rose: "rose", graphite: "graphite" } as const satisfies Partial<Record<Concept, CurveColor>>;
+const COLOUR_WORDS = Object.keys(COLOURS) as (keyof typeof COLOURS)[];
+/** The letters that a slider is asked for: the a of "a slider for a", which is no article there. */
+const slidersIn = (s: Sentence): string[] => {
+  const named = /\bslide(?:rs?|bars?|[ -]bars?)\s+(?:for|of|on|called|named|to (?:control|change|vary)|controlling|that (?:controls?|changes?))\s+((?:the )?(?:(?:letters?|values?(?: of)?|parameters?|constants?|coefficients?)\s+)?[a-z](?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)[a-z])*)\b(?!\s*[=(^])/i.exec(s.parts.text)?.[1];
+  const letters = named ? [...named.matchAll(/(?<![a-z])[a-z](?![a-z])/gi)].map((m) => m[0]) : s.letters;
+  return [...new Set(letters)].filter((l) => !/^[xy]$/.test(l));
+};
 /** Which curve is spoken of: the second, the last, or one given by its formula. */
 const whichCurve = (s: Sentence): number | "last" | "others" | { readings: Reading[] } | null =>
   s.matches(/\b(?:others|other (?:curves?|functions?|graphs?|lines?|ones?)|everything else|all but the first)\b/i) ? "others" : s.subjects[0] ? { readings: s.subjects[0].readings } : s.parts.nth;
@@ -672,8 +681,20 @@ const WORKSPACE: Intent[] = [
     build: graph((s) => ({ curve: { which: whichCurve(s)!, change: s.has("hide") ? (s.matches(/\bhide\b/i) ? "hide" : "remove") : "show" } })),
   },
   {
-    id: "colour_curve", group: "workspace", ways: COLOURS.flatMap((c) => [`make ${c}`, `colour ${c}`, `${c}:0.95`]), with: ["subject", "graphs", "plot", "make", "colour", "find", "picture", "change", "mark"], takes: 1,
-    build: graph((s) => ({ curve: { which: whichCurve(s) ?? "last", change: { color: COLOURS.find((c) => s.has(c))! } } })),
+    id: "colour_curve", group: "workspace", ways: COLOUR_WORDS.flatMap((c) => [`make ${c}`, `colour ${c}`, `${c}:0.95`]), with: ["subject", "graphs", "plot", "make", "colour", "find", "picture", "change", "mark"], takes: 1,
+    build: graph((s) => ({ curve: { which: whichCurve(s) ?? "last", change: { color: COLOURS[COLOUR_WORDS.find((c) => s.has(c))!] } } })),
+  },
+  {
+    id: "slider", group: "workspace", ways: ["slider", "add slider", "make slider", "show slider", "reveal slider", "draw slider", "another slider", "slider graphs", "slider draw", "slider plot"], details: ["range"], takes: 6,
+    with: [...GRAPH, "slider", "add", "another", "more", "draw", "find", "reveal", "change", "coefficient", "constantterm", "evaluate", "extend", "begin", "where", "substitute", "total", "shift"],
+    build: (s) => {
+      const names = slidersIn(s);
+      const formulas = s.subjects.filter((x) => typeof x.readings[0]!.json !== "string" && numberOf(x.readings[0]!.json) === null);
+      const range = s.parts.range ? ([s.parts.range.from, s.parts.range.to] as [MathJson, MathJson]) : null;
+      if (formulas.length === 0) return { do: "change-graph", change: { sliders: { names, range } } };
+      const [target, ...others] = formulas.map((x) => math(x.readings));
+      return { do: "graph", target: target!, others, range: null, isAdded: false, sliders: names };
+    },
   },
   {
     id: "set_window", group: "workspace", ways: ["xaxis", "yaxis", "axes", "graphs", "extend graphs", "extend xaxis", "extend yaxis", "show graphs", "extend plot", "plot", "change xaxis", "change yaxis", "change graphs", "change axes"], with: [...GRAPH, "extend", "begin", "change", "range", "domain", "limits", "interval", "find", "numbers", "stretch"], details: ["range"], takes: 0, not: ["area", "revolve", "cross", "volume", "draw", "integral", "under"],

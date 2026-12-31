@@ -3,6 +3,7 @@ import Dexie from "dexie";
 import { describe, expect, it, vi } from "vitest";
 import { Draft } from "@/lib/diagram/edit";
 import { newDiagram } from "@/lib/diagram/model";
+import { newExpression } from "@/lib/grapher/project/model";
 import { createWorkspaceApi } from "@/lib/notebook/workspace-api";
 import type { Block, BlockOf } from "@/lib/notebook/model";
 import { createJournal, replayJournals } from "@/lib/persistence/journal";
@@ -58,7 +59,7 @@ describe("saving and restoring", () => {
     draft.add({ kind: "region", inside: [rectangle], outside: [], style: { fill: "blue" } });
     ws.updateBlock(diagram, "diagram", { title: "Sketch", objects: draft.objects, constraints: draft.constraints, view: { x: 1, y: 2, scale: 30 } });
     const graph = ws.insertBlock(pageId, { type: "graph" }, 0)!;
-    ws.updateBlock(graph, "graph", { viewport: { xMin: -1, xMax: 2, yMin: -3, yMax: 4 } });
+    ws.updateBlock(graph, "graph", { view: { x: [-1, 2], y: [-3, 4] }, items: [newExpression({ latex: "y=ax", color: "rose" }), newExpression({ latex: "a=2", fields: { min: "0", max: "5", step: "0.5" }, motion: { speed: 2, mode: "loop", isReversed: true } })], hasList: false, height: 520 });
     ws.moveBlock(note, 1);
     await ws.autosaver.flush();
     expect(ws.state.save.status).toBe("saved");
@@ -117,9 +118,9 @@ describe("saving and restoring", () => {
     expect(ws.state.blocks[copy]!.metadata.name).toBeUndefined();
     const [a, b] = [ws.state.blocks[id], ws.state.blocks[copy]] as BlockOf<"graph">[];
     expect(copy).not.toBe(id);
-    expect(b!.content.expressions[0]!.id).not.toBe(a!.content.expressions[0]!.id);
-    ws.updateBlock(copy, "graph", { viewport: { xMin: 0, xMax: 1, yMin: 0, yMax: 1 } });
-    expect((ws.state.blocks[id] as BlockOf<"graph">).content.viewport.xMin).toBe(-10);
+    expect(b!.content.items[0]!.id).not.toBe(a!.content.items[0]!.id);
+    ws.updateBlock(copy, "graph", { view: { x: [0, 1], y: [0, 1] } });
+    expect((ws.state.blocks[id] as BlockOf<"graph">).content.view.x[0]).toBe(-10);
   });
 });
 
@@ -249,9 +250,9 @@ describe("damaged data", () => {
     await again.loadPage(pageId);
     const graph = again.state.blocks.blk_g as BlockOf<"graph">;
     expect(graph.type).toBe("graph");
-    expect(graph.content.expressions[0]).toMatchObject({ latex: "y=x", color: "blue", visible: true });
-    expect(graph.content.viewport.xMin).toBe(-10);
-    expect(graph.content.settings.height).toBe(380);
+    expect(graph.content.items[0]).toMatchObject({ id: "e", latex: "y=x", color: "blue", isHidden: false });
+    expect(graph.content.view.x[0]).toBe(-10);
+    expect(graph.content.height).toBe(380);
   });
 
   it("puts right a diagram’s settings, and never drops something on it that it doesn’t know", async () => {

@@ -3,6 +3,7 @@ import Dexie from "dexie";
 import { describe, expect, it } from "vitest";
 import { Draft } from "@/lib/diagram/edit";
 import { newDiagram } from "@/lib/diagram/model";
+import { newExpression } from "@/lib/grapher/project/model";
 import { newVisualisation } from "@/lib/notebook/figure-definitions";
 import type { FigureOf } from "@/lib/notebook/figures";
 import type { BlockOf } from "@/lib/notebook/model";
@@ -205,7 +206,7 @@ describe("comparing", () => {
     const solid = ws.state.blocks[fig] as BlockOf<"visualisation">;
     ws.updateBlock(fig, "visualisation", { figure: { ...(solid.content.figure as FigureOf<"solid">), radius: 6 } });
     const plotted = ws.state.blocks[graph] as BlockOf<"graph">;
-    ws.updateBlock(graph, "graph", { expressions: [{ ...plotted.content.expressions[0]!, latex: "y=x" }], viewport: { xMin: 0, xMax: 1, yMin: 0, yMax: 1 } });
+    ws.updateBlock(graph, "graph", { items: [newExpression({ ...plotted.content.items[0], type: "expression", latex: "y=x" })], view: { x: [0, 1], y: [0, 1] } });
     ws.moveBlock(graph, 0);
     ws.deleteBlock(note);
     const added = ws.insertBlock(pageId, { type: "text" })!;
@@ -215,7 +216,7 @@ describe("comparing", () => {
     const changes = Object.fromEntries(diff.pages[0]!.blocks.map((b) => [b.id, b]));
     expect(changes[eq]).toMatchObject({ change: "changed", details: ["Expression changed from $x^2$ to $x^4$."] });
     expect(changes[fig]).toMatchObject({ change: "changed", details: ["Radius changed from 2 to 6."] });
-    expect(changes[graph]!.details).toEqual(["Curve changed from nothing to $y=x$.", "The part of the plane shown was changed.", "Moved to another place on the page."]);
+    expect(changes[graph]!.details).toEqual(["Line changed from nothing to $y=x$.", "The part of the graph shown was changed.", "Moved to another place on the page."]);
     expect(changes[note]!.change).toBe("removed");
     expect(changes[added]!.change).toBe("added");
     expect(diff.counts).toEqual({ added: 1, removed: 1, changed: 3, moved: 0 });

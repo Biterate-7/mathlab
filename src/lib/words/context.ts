@@ -1,9 +1,10 @@
 import { getBlockExpressions } from "@/lib/notebook/block-definitions";
 import { figureExpressions } from "@/lib/notebook/figure-definitions";
-import type { Block, BlockOf, GraphExpression } from "@/lib/notebook/model";
+import type { Block, BlockOf } from "@/lib/notebook/model";
 import { nameOf } from "@/lib/notebook/names";
 import { originOf, type Origin } from "@/lib/notebook/origin";
 import type { Target } from "./interpret";
+import { compact, curvesOf } from "./on-graph";
 
 /** One expression that can be referred to: a block on the page, or something written in words and not yet accepted. */
 export interface Entry {
@@ -40,10 +41,8 @@ export function isFact({ origin, operand }: Pick<Entry, "origin" | "operand">): 
   }
 }
 
-const IS_POINT = /^\s*(?:\\left)?\((?:[^=]*),(?:[^=]*)(?:\\right)?\)\s*$/;
-const isPoint = (latex: string) => IS_POINT.test(latex) && !/[a-z]/i.test(latex.replace(/\\[a-zA-Z]+/g, ""));
 /** The functions on a graph, without the points marked on them. */
-export const curvesOn = (graph: BlockOf<"graph">): GraphExpression[] => graph.content.expressions.filter((e) => e.latex.trim() !== "" && !e.isMarked && !isPoint(e.latex));
+export const curvesOn = (graph: BlockOf<"graph">) => curvesOf(graph.content);
 const curvesIn = (graph: BlockOf<"graph">): string[] => curvesOn(graph).map((e) => e.latex);
 
 /** What a picture is of, when no line on the page says it. */
@@ -98,8 +97,11 @@ export interface PendingEntry {
 export const isBelow = (proposal: { after: string | null }, blockIds: string[], blockId: string | null): boolean =>
   proposal.after === blockId || (blockId === (blockIds.at(-1) ?? null) && proposal.after !== null && !blockIds.includes(proposal.after));
 
-/** `isPicked` when the person has moved to `activeId` since the last proposal was made. */
-export function sceneOf(blocks: Block[], pending: PendingEntry[], activeId: string | null, lastMade: string | null, isPicked = false, originals: ReadonlyMap<string, string> = new Map()): Scene {
+/**
+ * `isPicked` when the person has moved to `activeId` since the last proposal was
+ * made. `chosenLine` is the line of a graph that is chosen, if one is.
+ */
+export function sceneOf(blocks: Block[], pending: PendingEntry[], activeId: string | null, lastMade: string | null, isPicked = false, originals: ReadonlyMap<string, string> = new Map(), chosenLine: string | null = null): Scene {
   const ids = blocks.map((b) => b.id);
   const waiting = (after: string | null) =>
     pending.filter((p) => isBelow(p, ids, after)).map(({ after: _, ...p }): Entry => ({ ...p, isPending: true }));
@@ -171,7 +173,14 @@ export function sceneOf(blocks: Block[], pending: PendingEntry[], activeId: stri
   const graphs = blocks.filter((b): b is BlockOf<"graph"> => b.type === "graph");
   const graph = graphs.find((b) => b.id === activeId) ?? (graphs.length === 1 ? graphs[0] : undefined);
   const drawn = graph ? curvesIn(graph).map((latex): Entry => ({ id: graph.id, isPending: false, latex, operand: latex, name: null, origin: null, from: [], isDrawn: true, isApart: true })) : [];
-  return { entries, current, isFresh: current !== null && (entries[current]!.isPending || current === latest || line === latest), line, drawn, isOnGraph: graph !== undefined && graph.id === activeId, originals };
+  const isOnGraph = graph !== undefined && graph.id === activeId;
+  // Of several curves on a graph, the one that is chosen is what is being worked on.
+  const chosen = isOnGraph && drawn.length > 1 ? drawn[curvesOn(graph).findIndex((e) => e.id === chosenLine)] : undefined;
+  if (chosen) {
+    entries.push(chosen);
+    current = line = entries.length - 1;
+  }
+  return { entries, current, isFresh: current !== null && (entries[current]!.isPending || current === latest || line === latest), line, drawn, isOnGraph, originals };
 }
 
 export type Resolved = { found: Entry[]; /** Set when `found` are alternatives, to ask about. */ isUnsure: boolean } | { missing: string };
@@ -211,8 +220,6 @@ function beginningOf(entry: Entry, { entries, originals }: Scene): Entry {
   }
   return at;
 }
-const compact = (latex: string) => latex.replace(/\\(?:left|right|cdot|,)|\s/g, "");
-
 /** The one expression a result was worked out from, when that has no line of its own. */
 function givenTo(entry: Entry): Entry | null {
   const given = entry.origin?.given;

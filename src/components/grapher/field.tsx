@@ -7,7 +7,8 @@ import { FUNCTIONS, LOOSE } from "@/lib/grapher/language/names";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { Popover } from "@/components/ui/popover";
-import { lineFocus, useSession } from "./context";
+import { lineFocus, useBlockId, useSession } from "./context";
+import { undoKeyHere } from "./undo";
 
 /** Names that turn upright as they are typed. The others are words that letters could make by chance, and wait for a bracket. */
 const SHORTCUTS = Object.fromEntries(FUNCTIONS.filter(({ name }) => !LOOSE.has(name) && name.length > 3).map(({ name }) => [name, `\\operatorname{${name}}`]));
@@ -57,6 +58,7 @@ export interface GraphFieldProps {
  */
 export function GraphField({ focusId, value, label, placeholder, isActive, takesCaret = false, className = "", onChange, onEnter, onRemove, onLeave, onPasteMany, onQuote }: GraphFieldProps) {
   const session = useSession();
+  const blockId = useBlockId();
   const [isNear, setIsNear] = useState(false);
   const [hints, setHints] = useState<{ anchor: DOMRect; typed: number; found: Suggestion[]; at: number } | null>(null);
   const field = useRef<MathfieldElement | null>(null);
@@ -103,12 +105,8 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
     mf.insert(insert, { focus: true, feedback: false, selectionMode: "placeholder" });
   };
   const onKey = (event: KeyboardEvent, mf: MathfieldElement): boolean => {
+    if (undoKeyHere(event, session, blockId)) return true;
     const isCommand = event.ctrlKey || event.metaKey;
-    if (isCommand && !event.altKey && /^[zy]$/i.test(event.key)) {
-      if (event.key.toLowerCase() === "y" || event.shiftKey) session.store.redo();
-      else session.store.undo();
-      return true;
-    }
     if (isCommand || event.altKey) return false;
     if (event.key === '"' && onQuote && mf.getValue("latex").trim() === "") {
       onQuote();

@@ -13,6 +13,15 @@ export interface Editable {
   readonly activities: readonly Activity[];
   /** What is being drawn on, if anything. */
   pad(): Pad | null;
+  /** How to take things back, for a graph that remembers more than what was done by hand. */
+  readonly history?: History;
+}
+export interface History {
+  undo(): void;
+  redo(): void;
+  canUndo(): boolean;
+  canRedo(): boolean;
+  subscribe(listener: () => void): () => void;
 }
 
 interface Editing {

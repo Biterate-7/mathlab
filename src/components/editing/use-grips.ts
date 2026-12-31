@@ -49,7 +49,7 @@ export function useGrips(frame: RefObject<HTMLElement | null>, source: Source): 
     };
     const take = (event: PointerEvent) => {
       event.stopPropagation();
-      element.focus({ preventScroll: true });
+      (element.querySelector<HTMLElement>("[data-graph]") ?? element).focus({ preventScroll: true });
       element.setPointerCapture(event.pointerId);
     };
 

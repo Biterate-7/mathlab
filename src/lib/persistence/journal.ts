@@ -80,3 +80,24 @@ export async function replayJournals(
   }
   return replayed;
 }
+
+const GRAPH_PREFIX = "mathlab:graph:";
+/**
+ * Has graphs that were kept outside notebooks moved into one, along with what
+ * a tab that was closed too soon had left of them. That is forgotten only once
+ * it has been moved. Says how many there were.
+ */
+export async function adoptGraphs(storage: Storage | null, adopt: (unsaved: Record<string, unknown>[]) => Promise<number>): Promise<number> {
+  const keys = Array.from({ length: storage?.length ?? 0 }, (_, i) => storage!.key(i)).filter((key): key is string => key !== null && key.startsWith(GRAPH_PREFIX));
+  const left = keys.flatMap((key): { key: string; graph: Record<string, unknown> }[] => {
+    try {
+      const graph: unknown = JSON.parse(storage!.getItem(key) ?? "null");
+      return isRecord(graph) && typeof graph.id === "string" ? [{ key, graph }] : [];
+    } catch {
+      return [];
+    }
+  });
+  const count = await adopt(left.map(({ graph }) => graph));
+  for (const { key } of left) storage!.removeItem(key);
+  return count;
+}

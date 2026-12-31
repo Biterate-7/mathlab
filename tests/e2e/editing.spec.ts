@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { COLORS, add, blockIds, curvePath, latexIn, newBlockId, reload, start, watchForErrors } from "./helpers";
+import { add, blockIds, expectDrawn, latexIn, newBlockId, reload, start, watchForErrors } from "./helpers";
 
 // Changing a graph on the graph itself, with its editing tools and the mouse.
 test.use({ launchOptions: { args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] } });
@@ -48,7 +48,7 @@ test("a curve is moved by its vertex, its equation goes with it, and each move i
   const errors = watchForErrors(page);
   await start(page);
   const graph = await add(page, "Graph", "y=x^2");
-  await expect.poll(async () => (await curvePath(graph, COLORS.blue)).some((d) => d.length > 200)).toBe(true);
+  await expectDrawn(graph, "blue", 2, 4);
   const typed = await latexIn(graph);
   await takeUp(page, graph);
   await mode(page, "Deform");
@@ -299,13 +299,14 @@ test("a complex number is dragged to another place, and is still written as one"
   const errors = watchForErrors(page);
   await start(page);
   const graph = await add(page, "Graph", "3+4i");
-  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await expectDrawn(graph, "blue", 3, 4);
   await takeUp(page, graph);
   await mode(page, "Deform");
   await drag(page, "Complex number", -60, 80);
   const [moved] = await latexIn(graph);
   expect(moved).toMatch(/^\d(\.\d+)?\+(\d(\.\d+)?)?i$/);
   expect(moved).not.toBe("3+4i");
-  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  const [, re, im] = /^([\d.]+)\+([\d.]*)i$/.exec(moved!)!;
+  await expectDrawn(graph, "blue", Number(re), Number(im || 1));
   expect(errors).toEqual([]);
 });

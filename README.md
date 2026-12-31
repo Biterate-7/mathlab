@@ -1,6 +1,6 @@
 # MathLab
 
-An interactive mathematics notebook: text, equations, calculations, graphs, diagrams that understand their own geometry, and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can anything else MathLab does, in everyday words ("how steep is it at x equals 2", "find its roots and mark its turning point", "zoom in around the intersection", "reflect this shape in the y-axis"). A graphing workspace stands beside the notebooks, for curves, sliders, data, geometry, calculus and 3D. Notebooks have a version history and export to PDF. Notebooks and graphs are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
+An interactive mathematics notebook: text, equations, calculations, graphs, diagrams that understand their own geometry, and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can anything else MathLab does, in everyday words ("how steep is it at x equals 2", "find its roots and mark its turning point", "zoom in around the intersection", "reflect this shape in the y-axis"). A graph is a block of the page like any other, with curves, sliders, data, geometry, calculus and 3D in it. Notebooks have a version history and export to PDF. They are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
 
 ## Run it
 
@@ -19,7 +19,7 @@ MathLab only listens to this computer. To open it from other devices, start it w
 | --- | --- |
 | `npm run typecheck` | Type-checks everything |
 | `npm run lint` | Lints, allowing no warnings |
-| `npm test` | Unit tests for storage, mathematics, words, figures, diagrams, the graphing workspace, versions and PDF export |
+| `npm test` | Unit tests for storage, mathematics, words, figures, diagrams, graphs, versions and PDF export |
 | `npm run build`, then `npm run test:e2e` | Browser tests against the production build |
 
 The browser tests need Chromium once: `npx playwright install chromium`.
@@ -31,14 +31,14 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/notebook` | The data model, and `workspace-api.ts`, the way in for code that reads or changes notebooks by ID |
 | `src/lib/persistence` | IndexedDB storage, migrations, autosave and crash recovery |
 | `src/lib/store` | Application state |
-| `src/lib/math` | Parsing, evaluation (in a worker) and compiling expressions for graphs |
+| `src/lib/math` | Parsing, algebra and exact answers, in a worker |
 | `src/lib/visualisation` | Figures: what each works out, how it is drawn as a list of shapes, and playing it through time |
 | `src/lib/space` | 3D: meshes, the camera, the three.js view, and a flat drawing for when WebGL is missing |
 | `src/lib/versions` | Commits, comparing two versions, and restoring |
 | `src/lib/document` | PDF export: composing, typesetting, page breaks and writing the file. Loaded only when needed |
 | `src/lib/diagram` | Diagrams: the shapes and how they depend on each other, the tools, measurements, and carrying out changes. See its `README.md` |
-| `src/lib/graph` | The graphs on a page, behind an interface that hides JSXGraph |
-| `src/lib/grapher` | The graphing workspace: its own parser, engine, sampling, drawing and documents. See its `README.md` |
+| `src/lib/grapher` | The graphing engine: parser, evaluation, sampling, drawing, and what a graph block holds. Every graph is drawn by it. See its `README.md` |
+| `src/lib/graph` | What working on a graph by hand needs: which part of the plane is shown, where a curve can be taken hold of, and filling the window |
 | `src/lib/words` | From words to mathematics: understanding, references, planning, what is waiting to be accepted, and the changes to the page |
 | `src/components` | The interface |
 

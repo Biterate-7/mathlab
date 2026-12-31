@@ -9,6 +9,10 @@ import { FocusRegistry } from "@/lib/store/ui";
 
 export const SessionContext = createContext<Session | null>(null);
 
+/** The block of the page that holds the graph. */
+export const BlockContext = createContext<string>("");
+export const useBlockId = (): string => use(BlockContext);
+
 export function useSession(): Session {
   const session = use(SessionContext);
   if (!session) throw new Error("There is no graph open here.");

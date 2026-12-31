@@ -11,6 +11,7 @@ import type { GraphEdit } from "./drawings";
 import type { FigureEdit } from "./figure-edits";
 import { CLEAR, type Reading } from "./grammar";
 import type { Target } from "./interpret";
+import { compact } from "./on-graph";
 
 /** What a plan is made of, and what every kind of plan needs. */
 
@@ -24,12 +25,14 @@ export type Step =
   /** `before` is text to go above it, in light Markdown. */
   | { kind: "equation"; latex: string; origin: Omit<Origin, "fingerprint"> | null; from: string[]; before?: string }
   | { kind: "text"; markdown: string }
-  /** `marks` are points to pick out, with their coordinates beside them. */
-  | { kind: "graph"; drawn: Drawn[]; range: [number, number] | null; marks?: string[] }
+  /** `marks` are points to pick out, with their coordinates beside them, and `sliders` letters to have one. */
+  | { kind: "graph"; drawn: Drawn[]; range: [number, number] | null; marks?: string[]; sliders?: string[] }
   /** Draws more on a graph that is already there, or shows another part of it. */
   | { kind: "redraw"; id: string; drawn: Drawn[]; range: [number, number] | null; marks?: string[] }
   /** Changes how a graph is shown, or which of its curves are. */
   | { kind: "regraph"; id: string; change: GraphEdit; label: string }
+  /** Gives letters on a graph a slider each. */
+  | { kind: "slide"; id: string; names: string[]; range: [number, number] | null }
   /** Works a table out again, over other values. */
   | { kind: "retable"; id: string; content: BlockContent<"table">; check: Check; given: string[] }
   /** Writes an answer again in place, still as MathLab's own work. */
@@ -244,4 +247,4 @@ export const fromOf = (subject: Subject) => (subject.entry && !subject.entry.isA
 export const givenOf = (subject: Subject): string[] | undefined => (subject.entry && !subject.entry.isApart ? undefined : [subject.latex]);
 export const hasRelation = (latex: string) => /=|<|>|\\(?:le|ge|ne|lt|gt)(?:q|)\b/.test(latex);
 
-export const compact = (latex: string) => latex.replace(/\\(?:left|right|cdot|,)|\s/g, "");
+export { compact };

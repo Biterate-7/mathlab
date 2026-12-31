@@ -10,13 +10,15 @@ import type { Session } from "../runtime/session";
 import { linesOf, optionsOf } from "./lines";
 import type { CurveColor } from "./colors";
 import { DEFAULT_SETTINGS, DEFAULT_STYLE, isConcealed, newExpression, newGraph, type Expression, type Graph } from "./model";
-import { FROM_NOTEBOOK } from "./notebook";
 
 /**
  * Drawings from a notebook as lines of a graph, and back again. A shape keeps
  * what it was built from: the midpoint of A and B is still their midpoint, and
  * moves when they do.
  */
+
+/** The nearest of the graph's colours to each of the page's. */
+export const FROM_NOTEBOOK: Record<GraphColor, CurveColor> = { blue: "blue", red: "orange", green: "green", violet: "violet", ochre: "ochre", graphite: "graphite" };
 
 const LETTERS = "ABCDFGHJKLMNPQRSTUVWXYZ".split("");
 const tidy = (v: number): number => Number(v.toPrecision(10));

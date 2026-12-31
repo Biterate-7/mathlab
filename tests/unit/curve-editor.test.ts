@@ -56,6 +56,15 @@ function page(...latex: string[]) {
 }
 
 describe("editing curves on a graph", () => {
+  it("says when a curve can be taken hold of, however late its equation is read", () => {
+    const editor = new CurveEditor(() => {});
+    const curve: EditableCurve = { id: "e0", color: "#c00", latex: "3+4i", json: null };
+    editor.update([curve]);
+    const seen: number[] = [];
+    editor.store.subscribe(() => seen.push(editor.handles(VIEW, SIZE).length));
+    editor.update([{ ...curve, json: jsonOf("3+4i") }]);
+    expect(seen).toEqual([1]);
+  });
   it("changes the equation with the curve, live and then for good", () => {
     const p = page("y=x^2");
     const grip = p.drag("Vertex", place(2, -1));

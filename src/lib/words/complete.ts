@@ -3,6 +3,7 @@ import type { Block } from "@/lib/notebook/model";
 import { readIntegral } from "@/lib/notebook/figure-definitions";
 import { curvesOn, type Scene } from "./context";
 import { dataOn } from "./data";
+import { isMark } from "./on-graph";
 
 /**
  * Ways to finish what is being typed. Each is something MathLab can do to what
@@ -43,7 +44,7 @@ export function aboutIn(scene: Scene, blocks: Block[], selectedId: string | null
   if (graph) {
     kinds.push("graph");
     if (curvesOn(graph).length > 1) kinds.push("curves");
-    if (graph.content.expressions.some((e) => e.isMarked)) kinds.push("marked");
+    if (graph.content.items.some(isMark)) kinds.push("marked");
   }
   if (selected?.type === "table") kinds.push("table");
   if (dataOn(blocks, selectedId)?.isCurrent) kinds.push("data");

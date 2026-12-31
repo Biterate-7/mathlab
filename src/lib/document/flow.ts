@@ -222,13 +222,13 @@ export class Setter {
     const ops = items.flatMap((item): Op[] => {
       switch (item.kind) {
         case "path":
-          return [{ op: "path", lines: item.lines.map((l) => l.map(([a, b]): [number, number] => [px(a), py(b)])), closed: item.closed, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale), hasRoundEnds: item.hasRoundEnds }];
+          return [{ op: "path", lines: item.lines.map((l) => l.map(([a, b]): [number, number] => [px(a), py(b)])), closed: item.closed, fill: item.fill, fillOpacity: item.fillOpacity, isEvenOdd: item.isEvenOdd, stroke: item.stroke, strokeOpacity: item.strokeOpacity, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale), hasRoundEnds: item.hasRoundEnds }];
         case "rect":
           return [{ op: "rect", x: px(item.x), y: py(item.y), width: item.width * scale, height: item.height * scale, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeWidth: line(item.strokeWidth), dash: item.dash?.map((d) => d * scale) }];
         case "circle":
-          return [{ op: "circle", x: px(item.x), y: py(item.y), radius: item.radius * scale, fill: item.fill, stroke: item.stroke, strokeWidth: line(item.strokeWidth) }];
+          return [{ op: "circle", x: px(item.x), y: py(item.y), radius: item.radius * scale, fill: item.fill, fillOpacity: item.fillOpacity, stroke: item.stroke, strokeOpacity: item.strokeOpacity, strokeWidth: line(item.strokeWidth) }];
         case "image":
-          return [{ op: "image", x: px(item.x), y: py(item.y), width: item.width * scale, height: item.height * scale, href: item.href }];
+          return [{ op: "image", x: px(item.x), y: py(item.y), width: item.width * scale, height: item.height * scale, href: item.href, angle: item.angle, opacity: item.opacity }];
         case "text": {
           // Small drawings keep their lettering readable.
           const size = Math.max(7, item.size * scale);

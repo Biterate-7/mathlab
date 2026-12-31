@@ -66,15 +66,15 @@ steady → even spacing → fewer points → corners → every curve it might be
 | Graph | Drawn by | Taken hold of | Made there | Equation | Limits |
 | --- | --- | --- | --- | --- | --- |
 | Solid of revolution | three.js | The slice, both limits, the angle, points of the curve, its height | From a curve y = f(x) drawn on a graph | Curve, limits, volume and slice, live | One curve only. About the y-axis the region stays on one side |
-| Graph: y = f(x), x = f(y) | JSXGraph | Vertex and width, points of a line or polynomial, crest, period and midline, asymptotes, ends, or the whole curve | Curves by drawing | The expression itself | Letters with sliders become numbers when dragged. Undo brings them back |
-| Graph: in pieces, freeform | JSXGraph | Ends, boundaries and corners, or the points of a spline | By drawing | The expression itself, one row for each piece | A freeform curve is a cubic spline, and says so |
-| Graph: circles, ellipses, points | JSXGraph | Centre, radius, width and height | By drawing | The expression itself | |
-| Graph: paths in t | JSXGraph | Points of closed curves and of polynomials, size of others | By drawing | The expression itself | |
-| Graph: other equations in x and y | JSXGraph | Moved as a whole | | The expression itself | No points of their own |
+| Graph: y = f(x), x = f(y) | `lib/grapher` | Vertex and width, points of a line or polynomial, crest, period and midline, asymptotes, ends, or the whole curve | Curves by drawing | The expression itself | Letters with sliders become numbers when dragged. Undo brings them back |
+| Graph: in pieces, freeform | `lib/grapher` | Ends, boundaries and corners, or the points of a spline | By drawing | The expression itself, one row for each piece | A freeform curve is a cubic spline, and says so |
+| Graph: circles, ellipses, points | `lib/grapher` | Centre, radius, width and height | By drawing | The expression itself | |
+| Graph: paths in t | `lib/grapher` | Points of closed curves and of polynomials, size of others | By drawing | The expression itself | |
+| Graph: other equations in x and y | `lib/grapher` | Moved as a whole | | The expression itself | No points of their own |
 | Surface z = f(x, y) | three.js | Moved, raised, stretched, pulled at any point, its range, corners of a plane, a slice across x, y or z | | The function, live | Pulling adds a bell-shaped term, eight at most. Slices are found on the drawn mesh |
 | Solids: cube, cuboid, sphere, cylinder, cone, plane | three.js | Centre, sizes, tilt, the cut across it | Cylinder, sphere, cone and cuboid from an outline | Equation, volume and surface, live | |
 | Drawn shape: curve, tube, raised, turned, blended | three.js | Points of its paths, height, radius, angle, the whole | Yes, from flat drawings and from ones in the air | r(t) or r(t, s), live | Volumes and lengths are numerical |
-| Integral | JSXGraph | Both limits, the points and the height of the curve | | Function, limits and value, live | |
+| Integral | `lib/grapher` | Both limits, the points and the height of the curve | | Function, limits and value, live | |
 | Sum | SVG | Nothing | | | Its terms are whole numbers, which its own controls step through |
 
 Every figure in space also takes lines drawn in the air, and outlines. They become figures of their own below it.

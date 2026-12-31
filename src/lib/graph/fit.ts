@@ -1,11 +1,11 @@
-import type { Plot } from "@/lib/math/plot";
+import type { Shown } from "@/lib/grapher/project/outside";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
 
 const SAMPLES = 240;
 const inside = (v: Viewport, x: number, y: number) => x >= v.xMin && x <= v.xMax && y >= v.yMin && y <= v.yMax;
 
 /** Whether a view shows enough of each curve to be worth keeping. */
-export function showsWell(plots: Plot[], view: Viewport): boolean {
+export function showsWell(plots: Shown[], view: Viewport): boolean {
   return plots.every((plot) => {
     if (plot.kind === "point") return inside(view, plot.x, plot.y);
     if (plot.kind !== "y-of-x") return true;
@@ -18,7 +18,7 @@ export function showsWell(plots: Plot[], view: Viewport): boolean {
  * Chooses what part of the plane a new graph shows. The usual view is kept when
  * it shows the curves well; otherwise the axes are scaled apart to fit them.
  */
-export function fitGraph(plots: Plot[], xRange: [number, number] | null): { viewport: Viewport; equalScale: boolean } {
+export function fitGraph(plots: Shown[], xRange: [number, number] | null): { viewport: Viewport; equalScale: boolean } {
   const points = plots.flatMap((p) => (p.kind === "point" ? [p] : []));
   const curves = plots.flatMap((p) => (p.kind === "y-of-x" ? [p.f] : []));
   const usual = { viewport: { ...DEFAULT_VIEWPORT }, equalScale: true };

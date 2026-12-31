@@ -1,3 +1,4 @@
+import type { CurveColor } from "@/lib/grapher/project/colors";
 import { headOf } from "@/lib/math/mathjson";
 import type { ComplexOperation, CurveMove, FunctionAspect, MatrixOperation, NumberStyle, PolynomialOperation, StatisticsMeasure, VectorOperation } from "@/lib/math/operation-types";
 import type { MathJson } from "@/lib/math/types";
@@ -52,7 +53,7 @@ export type Action =
   /** `only` keeps the parts asked for, as when someone wants the highest point and not the lowest. */
   | { do: "analyse"; aspect: FunctionAspect; only?: Part; target: Target }
   /** `others` are drawn with it. `isAdded` puts them on a graph that is already there. */
-  | { do: "graph"; target: Target; others: Target[]; range: [number, number] | null; isAdded: boolean }
+  | { do: "graph"; target: Target; others: Target[]; range: [number, number] | null; isAdded: boolean; /** Letters that are to have a slider. */ sliders?: string[] }
   /** `of` is something other than a derivative, which has no worked steps. */
   | { do: "steps"; of: string | null; variable: string | null; target: Target }
   | { do: "table"; targets: Target[]; variable: string | null; range: [number, number] | null; step: number | null; rows: number | null }
@@ -122,9 +123,11 @@ export interface GraphChange {
   /** Which way to look, as a share of what is showing. */
   pan?: [number, number];
   /** Which curve to take off, put back or hide. "others" is all but the first. */
-  curve?: { which: number | "last" | "others" | { readings: Reading[] }; change: "remove" | "hide" | "show" | { color: "blue" | "red" | "green" | "violet" | "ochre" | "graphite" } };
+  curve?: { which: number | "last" | "others" | { readings: Reading[] }; change: "remove" | "hide" | "show" | { color: CurveColor } };
   /** Points that were marked are taken off again. */
   isUnmarked?: boolean;
+  /** Letters to have a slider each, and where those run from and to. */
+  sliders?: { names: string[]; range: [MathJson, MathJson] | null };
 }
 export interface TableChange {
   from?: MathJson;

@@ -1,7 +1,8 @@
-import { SamplerCore, handovers, type SampleRequest } from "./sampler-core";
+import type { FromWorker, ToWorker } from "./sampler";
+import { SamplerCore, handovers } from "./sampler-core";
 
-/** Runs the sampler away from the page, so that a hard curve never holds up typing or dragging. */
-const scope = self as unknown as { postMessage(message: unknown, transfer: ArrayBuffer[]): void; onmessage: ((event: MessageEvent<SampleRequest>) => void) | null };
+/** Runs the samplers of every graph on the page, away from it, so that a hard curve never holds up typing or dragging. */
+const scope = self as unknown as { postMessage(message: FromWorker, transfer: ArrayBuffer[]): void; onmessage: ((event: MessageEvent<ToWorker>) => void) | null };
 
 // Messages waiting to be read are only read once a task ends. A channel ends it without the delay a timer has.
 const channel = new MessageChannel();
@@ -12,6 +13,10 @@ const pause = () => new Promise<void>((resolve) => {
   channel.port2.postMessage(null);
 });
 
-const core = new SamplerCore((reply) => scope.postMessage(reply, handovers(reply)), pause);
-scope.onmessage = ({ data }) => void core.handle(data);
-scope.postMessage({ kind: "ready" }, []);
+const cores = new Map<number, SamplerCore>();
+scope.onmessage = ({ data: { graph, request } }) => {
+  if (!request) return void cores.delete(graph);
+  let core = cores.get(graph);
+  if (!core) cores.set(graph, (core = new SamplerCore((reply) => scope.postMessage({ graph, reply }, handovers(reply)), pause)));
+  void core.handle(request);
+};

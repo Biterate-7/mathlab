@@ -1,13 +1,16 @@
 import { fitGraph } from "@/lib/graph/fit";
-import { MAX_SPAN, MIN_SPAN, panViewport, sameViewport, zoomViewport } from "@/lib/graph/viewport";
+import { MAX_SPAN, MIN_SPAN, panViewport, sameViewport, viewFrom, viewportOf, zoomViewport } from "@/lib/graph/viewport";
+import { COLOR_NAMES } from "@/lib/grapher/project/colors";
+import { GRAPH_HEIGHT, isConcealed, newExpression, type Expression } from "@/lib/grapher/project/model";
 import type { MathJson } from "@/lib/math/types";
 import type { NumberStyle } from "@/lib/math/operation-types";
 import { formulaOf, readIntegral } from "@/lib/notebook/figure-definitions";
-import { GRAPH_HEIGHT, type BlockOf, type GraphExpression, type Viewport } from "@/lib/notebook/model";
+import type { BlockOf, Viewport } from "@/lib/notebook/model";
 import { originOf } from "@/lib/notebook/origin";
 import { curvesOn, type Entry } from "./context";
 import { heightFor, regraphed, shownOn, type Curve, type GraphEdit } from "./drawings";
 import type { Action, GraphChange, Interest, TableChange, Target } from "./interpret";
+import { isMark } from "./on-graph";
 import { numberOf } from "./phrases";
 import { planFigureChange } from "./plan-figures";
 import { graphWith, listed, sameCurve, tableIn } from "./plan-maths";
@@ -93,7 +96,7 @@ export async function planMark({ what, target, others }: Asked<"mark">, context:
     const curves = way.map((s) => s.latex);
     const { points, notes } = await interesting(what, curves, context);
     const graph = graphWith(curves, context) ?? (graphsIn(context).length === 1 && context.scene.drawn.length === 0 ? graphsIn(context)[0] : undefined);
-    const there = new Set(graph?.content.expressions.map((e) => e.latex));
+    const there = new Set(graph?.content.items.filter(isMark).map((e) => (e as Expression).latex));
     const marks = points.filter((p) => !there.has(p));
     if (graph && marks.length === 0) return already(points.length === 1 ? "That point is already marked." : "Those points are already marked.");
     isTold ||= notes.length > 0;
@@ -124,12 +127,12 @@ const isUsable = (v: Viewport) => [v.xMax - v.xMin, v.yMax - v.yMin].every((span
 
 const value = (json: MathJson): number => numberOf(json) ?? fail("That has to be a number.");
 const heightAt = (curves: Curve[], x: number): number | null => {
-  for (const { plot } of curves) if (plot.kind === "y-of-x" && Number.isFinite(plot.f(x))) return plot.f(x);
+  for (const plot of curves.flatMap((c) => c.plots)) if (plot.kind === "y-of-x" && Number.isFinite(plot.f(x))) return plot.f(x);
   return null;
 };
 
 type Which = NonNullable<GraphChange["curve"]>["which"];
-function curvesFor(which: Which, graph: Graph): GraphExpression[] {
+function curvesFor(which: Which, graph: Graph): Expression[] {
   const curves = curvesOn(graph);
   if (curves.length === 0) return fail("There are no curves on this graph.");
   if (which === "others") return curves.length > 1 ? curves.slice(1) : fail("There is only one curve on this graph.");
@@ -146,9 +149,9 @@ const onOff = (parts: [string, boolean | undefined][]): string => {
 
 /** Works out one change to one graph, with a few words to say what it is. */
 async function changeTo(graph: Graph, change: GraphChange, context: PlanContext): Promise<{ edit: GraphEdit; summary: string; label: string | null; note: string | null }> {
-  const { math } = context;
   const { content } = graph;
-  const { settings, viewport: v } = content;
+  const { settings, height } = content;
+  const v = viewportOf(content.view);
   const told = (edit: GraphEdit, summary: string, label: string | null = null, note: string | null = null) => ({ edit, summary, label, note });
 
   if (change.curve) {
@@ -158,76 +161,86 @@ async function changeTo(graph: Graph, change: GraphChange, context: PlanContext)
     const label = listed(chosen.map((c) => `$${c.latex}$`));
     if (how === "remove") {
       if (chosen.length === curvesOn(graph).length) fail("That is the only curve on this graph. To take the whole graph away, write “remove the graph”.");
-      const lost = content.expressions.some((e) => e.isMarked);
+      const lost = content.items.some(isMark);
       return told({ curves: { ids: chosen.map((c) => c.id), change: how }, ...(lost ? { isUnmarked: true } : {}) }, "Take it off the graph", label, lost ? "The marked points were taken off too, since they may have been on it." : null);
     }
     if (typeof how === "object") {
-      if (chosen.every((c) => c.color === how.color)) already(`It’s already ${how.color}.`);
-      return told({ curves: { ids: chosen.map((c) => c.id), change: how } }, `Make it ${how.color}`, label);
+      const name = COLOR_NAMES[how.color].toLowerCase();
+      if (chosen.every((c) => c.color === how.color)) already(`It’s already ${name}.`);
+      return told({ curves: { ids: chosen.map((c) => c.id), change: how } }, `Make it ${name}`, label);
     }
-    if (chosen.every((c) => c.visible === (how === "show"))) already(how === "show" ? "It’s already showing." : "It’s already hidden.");
+    if (chosen.every((c) => c.isHidden === (how === "hide"))) already(how === "show" ? "It’s already showing." : "It’s already hidden.");
     return told({ curves: { ids: chosen.map((c) => c.id), change: how } }, how === "show" ? "Show the curve" : "Hide the curve", label);
   }
-  if (change.isUnmarked) return content.expressions.some((e) => e.isMarked) ? told({ isUnmarked: true }, "Take off the marked points") : fail("No points are marked on this graph.");
+  if (change.isUnmarked) return content.items.some(isMark) ? told({ isUnmarked: true }, "Take off the marked points") : fail("No points are marked on this graph.");
 
   const edit: GraphEdit = {};
   const put = (next: Partial<Graph["content"]["settings"]>) => (edit.settings = { ...edit.settings, ...next });
   const said: string[] = [];
   let note: string | null = null;
+  let seen = null as Viewport | null;
+  const look = (viewport: Viewport) => (seen = viewport);
   if (change.show) {
     const { grid, axes, labels } = change.show;
-    put({ ...(grid === undefined ? {} : { showGrid: grid }), ...(axes === undefined ? {} : { showAxes: axes }), ...(labels === undefined ? {} : { showLabels: labels }) });
+    put({ ...(grid === undefined ? {} : { grid: !grid ? "none" : settings.grid === "none" ? "all" : settings.grid }), ...(axes === undefined ? {} : { hasAxes: axes }), ...(labels === undefined ? {} : { hasNumbers: labels }) });
     if (!change.isFitted) said.push(onOff([["grid", grid], ["axes", axes], ["numbers", labels]]));
   }
   if (change.size !== undefined) {
-    const height = heightFor(settings.height, change.size);
-    if (height === settings.height && !change.isFitted) fail(change.size > 1 ? `The graph is already as big as it goes, at ${GRAPH_HEIGHT.max} pixels tall.` : `The graph is already as small as it goes, at ${GRAPH_HEIGHT.min} pixels tall.`);
-    put({ height });
+    const next = heightFor(height, change.size);
+    if (next === height && !change.isFitted) fail(change.size > 1 ? `The graph is already as big as it goes, at ${GRAPH_HEIGHT.max} pixels tall.` : `The graph is already as small as it goes, at ${GRAPH_HEIGHT.min} pixels tall.`);
+    edit.height = next;
     if (!change.isFitted) said.push(change.size > 1 ? "Make the graph bigger" : "Make the graph smaller");
   }
-  if (change.isEqual) { put({ equalScale: true }); said.push("Use equal scales"); }
+  if (change.isEqual) { put({ isLocked: true }); said.push("Use equal scales"); }
   if (change.isFitted) {
-    const shown = (await shownOn(graph.content, math)).map((c) => c.plot);
-    const { viewport, equalScale } = fitGraph(shown, null);
+    const { viewport, equalScale } = fitGraph((await shownOn(content)).flatMap((c) => c.plots), null);
     // Two curves are easier to read where they do something.
-    edit.viewport = viewport;
-    put({ equalScale });
+    look(viewport);
+    put({ isLocked: equalScale });
     said.push(change.show ? "Make the graph clearer" : "Fit the graph to its curves");
   }
   if (change.across || change.upwards) {
     const [across, upwards] = [change.across, change.upwards].map((ends) => ends?.map(value) as [number, number] | undefined);
     if ([across, upwards].some((ends) => ends && ends[0] >= ends[1])) fail("An axis has to run from a smaller value to a larger one.");
-    const fitted = across && !upwards ? fitGraph((await shownOn(graph.content, math)).map((c) => c.plot), across) : null;
-    edit.viewport = { ...(fitted?.viewport ?? v), ...(across ? { xMin: across[0], xMax: across[1] } : {}), ...(upwards ? { yMin: upwards[0], yMax: upwards[1] } : {}) };
-    put({ equalScale: fitted?.equalScale ?? false });
+    const fitted = across && !upwards ? fitGraph((await shownOn(content)).flatMap((c) => c.plots), across) : null;
+    look({ ...(fitted?.viewport ?? v), ...(across ? { xMin: across[0], xMax: across[1] } : {}), ...(upwards ? { yMin: upwards[0], yMax: upwards[1] } : {}) });
+    put({ isLocked: fitted?.equalScale ?? false });
     said.push(across ? `Show x from ${across[0]} to ${across[1]}` : `Show y from ${upwards![0]} to ${upwards![1]}`);
   }
-  if (change.pan) { edit.viewport = panViewport(v, ...change.pan); said.push("Move the view"); }
+  if (change.pan) { look(panViewport(v, ...change.pan)); said.push("Move the view"); }
   if (change.zoom !== undefined) {
     const { zoom, around } = change;
-    if (around === undefined) edit.viewport = zoomViewport(v, 1 / zoom);
-    else if (around === "origin") edit.viewport = viewAround([{ x: 0, y: 0 }], v, zoom, settings.height, settings.equalScale);
+    if (around === undefined) look(zoomViewport(v, 1 / zoom));
+    else if (around === "origin") look(viewAround([{ x: 0, y: 0 }], v, zoom, height, settings.isLocked));
     else if (typeof around === "object") {
       const x = value(around.x);
-      const y = around.y === null ? (heightAt(await shownOn(graph.content, math), x) ?? (v.yMin + v.yMax) / 2) : value(around.y);
-      edit.viewport = viewAround([{ x, y }], v, zoom, settings.height, settings.equalScale);
+      const y = around.y === null ? (heightAt(await shownOn(content), x) ?? (v.yMin + v.yMax) / 2) : value(around.y);
+      look(viewAround([{ x, y }], v, zoom, height, settings.isLocked));
     } else {
-      const found = await interesting([around], curvesOn(graph).filter((e) => e.visible).map((e) => e.latex), context);
-      const points = (await shownOn({ ...content, expressions: found.points.map((latex, i) => ({ id: String(i), latex, color: "blue", visible: true })) }, math)).flatMap(({ plot }) => (plot.kind === "point" ? [{ x: plot.x, y: plot.y }] : []));
+      const found = await interesting([around], curvesOn(graph).filter((e) => !isConcealed(content.items, e)).map((e) => e.latex), context);
+      const points = (await shownOn({ ...content, items: found.points.map((latex) => newExpression({ latex })) })).flatMap((c) => c.plots).flatMap((plot) => (plot.kind === "point" ? [{ x: plot.x, y: plot.y }] : []));
       if (points.length === 0) fail("MathLab couldn’t place that on the graph.");
-      edit.viewport = viewAround(points, v, zoom, settings.height, settings.equalScale);
+      look(viewAround(points, v, zoom, height, settings.isLocked));
       note = found.notes[0] ?? null;
     }
     said.push(`Zoom ${zoom > 1 ? "in" : "out"}${typeof around === "string" ? ` around the ${around === "origin" ? "origin" : WANTED[around]}` : ""}`);
   }
-  if (edit.viewport && !isUsable(edit.viewport)) fail("The graph can’t go any further that way.");
-  const isSame = (!edit.viewport || sameViewport(edit.viewport, v)) && Object.entries(edit.settings ?? {}).every(([key, to]) => settings[key as keyof typeof settings] === to);
+  if (seen && !isUsable(seen)) fail("The graph can’t go any further that way.");
+  if (seen) edit.view = viewFrom(seen);
+  const isSame = (!seen || sameViewport(seen, v)) && (edit.height ?? height) === height && Object.entries(edit.settings ?? {}).every(([key, to]) => settings[key as keyof typeof settings] === to);
   if (isSame) already(change.show && !change.isFitted ? `${said[0]!.startsWith("Hide") ? "That is already hidden." : "That is already showing."}` : "The graph is already like that.");
   return told(edit, said.join(", then ") || "Change the graph", null, note);
 }
 
 export async function planGraphChange(change: GraphChange, context: PlanContext): Promise<Plan> {
   const graphs = graphsFor(context);
+  if (change.sliders) {
+    const { names, range } = change.sliders;
+    const ends = range && ([value(range[0]), value(range[1])] as [number, number]);
+    if (ends && ends[0] >= ends[1]) fail("A slider has to run from a smaller number to a larger one.");
+    if (names.length === 0 && ends) fail("Say which letter the slider is for, such as “add a slider for a from 0 to 5”.");
+    return { summary: names.length === 1 ? "Add a slider" : "Add sliders", options: graphs.map((graph) => ({ latex: names.join(",\\,"), label: graphs.length > 1 ? nameOf(graph) : null, note: null, weight: 1 / graphs.length, choices: [], step: { kind: "slide", id: graph.id, names, range: ends } })) };
+  }
   let summary = "Change the graph";
   const options = await attempt(graphs, async (graph) => {
     const { edit, summary: said, label, note } = await changeTo(graph, change, context);

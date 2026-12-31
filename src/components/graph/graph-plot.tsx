@@ -52,7 +52,7 @@ export function GraphPlot(props: GraphPlotProps) {
   );
 }
 
-/** Hosts the graphing engine. The instance lives as long as the block is on screen. */
+/** Shows curves that a figure has worked out. The painter is the one that every graph is drawn with. */
 function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, editing, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -63,7 +63,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
   const [focused, setFocused] = useState(false);
   const [shown, setShown] = useState(viewport);
 
-  const initial = useRef({ label, viewport, display });
+  const initial = useRef({ display });
   const report = useRef(onViewportChange);
   useEffect(() => {
     report.current = onViewportChange;
@@ -98,7 +98,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
       setTrace(null);
     });
 
-    import("@/lib/graph/jsxgraph-view").then(
+    import("@/lib/graph/view").then(
       ({ createGraphView }) => {
         if (cancelled) return;
         try {
@@ -122,7 +122,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
         }
       },
       (error: unknown) => {
-        console.error("The graphing library failed to load", error);
+        console.error("The graph could not be loaded", error);
         if (!cancelled) setFailed(true);
       },
     );

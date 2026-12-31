@@ -178,7 +178,7 @@ describe("which diagram", () => {
     const page = await drawn("Draw a triangle", "x squared + 5x + 6", "factorise this", "plot x squared");
     expect(page.blocks().map((b) => b.type)).toEqual(["diagram", "equation", "equation", "graph"]);
     await page.write("make it bigger", "hide the grid");
-    expect(page.only("graph")[0]!.content).toMatchObject({ settings: { showGrid: false } });
+    expect(page.only("graph")[0]!.content).toMatchObject({ settings: { grid: "none" } });
   });
   it("doesn’t take a word problem for an instruction", async () => {
     const page = await words();

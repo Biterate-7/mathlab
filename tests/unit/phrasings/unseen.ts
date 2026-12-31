@@ -1,4 +1,4 @@
-import { figureIn, graphIn, isOnGraph, isTold, type Page, type Row } from "./run";
+import { figureIn, graphIn, isOnGraph, isTold, marksIn, widthIn, type Row } from "./run";
 
 /**
  * Phrasings that were written before the words they use were looked for, to
@@ -12,7 +12,7 @@ const TABLE = ["make a table of x squared from 0 to 5"];
 const DATA = ["2, 4, 4, 7, 8"];
 const EQUATION = ["x squared minus 5x plus 6 equals 0"];
 const MATRIX = ["matrix 2, 1; 1, 2"];
-const width = (page: Page) => { const v = graphIn(page)?.viewport; return v ? v.xMax - v.xMin : NaN; };
+const width = widthIn;
 
 export const UNSEEN: Row[] = [
   { id: "simplify", given: ["3x plus 5x minus 2"], means: { do: "transform", into: "simplified" }, gives: "8x-2", say: `can this be made any simpler
@@ -277,17 +277,17 @@ export const UNSEEN: Row[] = [
       can i have a closer look
       zoom in on the turning point
       zoom right in` },
-  { id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => (graphIn(page)?.settings.height ?? 0) > 380, say: `could the graph be bigger
+  { id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => (graphIn(page)?.height ?? 0) > 400, say: `could the graph be bigger
       i can't see the graph, make it bigger
       make that graph a bit bigger
       increase the graph size
       double the size of the graph` },
-  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.showGrid === false, say: `can you get rid of the grid
+  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.grid === "none", say: `can you get rid of the grid
       i don't need the grid lines
       grid off
       make the grid disappear
       clear the grid` },
-  { id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => graphIn(page)?.expressions.filter((e) => e.isMarked).length === 2, say: `add labels to the intercepts with the x axis
+  { id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => marksIn(page).length === 2, say: `add labels to the intercepts with the x axis
       show me the roots on the graph
       mark on the roots
       can you label where it crosses the x axis

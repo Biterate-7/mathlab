@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { interpret } from "@/lib/words/interpret";
+import { isMark } from "@/lib/words/on-graph";
 import { understand } from "@/lib/words/understanding/understand";
 import { words } from "./words-kit";
 
@@ -191,7 +192,7 @@ describe("several things at once", () => {
     const page = await talk("Plot x squared minus five x plus six, find its roots and mark its turning point.");
     const [graph] = page.only("graph");
     expect(page.only("graph")).toHaveLength(1);
-    expect(graph!.content.expressions.some((e) => e.isMarked && plain(e.latex).includes("\\frac{5}{2}"))).toBe(true);
+    expect(graph!.content.items.some((e) => isMark(e) && e.type === "expression" && plain(e.latex).includes("\\frac{5}{2}"))).toBe(true);
     expect(page.lines.join(" ")).toMatch(/x=2.*x=3/);
   });
   it("expands, simplifies and differentiates the result", async () => {
@@ -207,7 +208,7 @@ describe("several things at once", () => {
   it("compares two functions and shows where they meet", async () => {
     const page = await talk("x squared", "x plus 2", "Compare these two functions and highlight where they intersect.");
     expect(page.lines.join(" ")).toContain("(2,4)");
-    expect(page.only("graph").at(-1)?.content.expressions.filter((e) => e.isMarked).length).toBeGreaterThanOrEqual(2);
+    expect(page.only("graph").at(-1)?.content.items.filter(isMark).length).toBeGreaterThanOrEqual(2);
   });
   it("integrates between limits and shows the area", async () => {
     const page = await talk("x squared", "Integrate this function between zero and three and show the area.");

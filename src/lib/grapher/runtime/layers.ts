@@ -74,7 +74,7 @@ export function layersOf(session: Session): Layer[] {
   const { graph } = session.store;
   const { theme, precision } = graph.settings;
   const layers: Layer[] = [];
-  for (const item of graph.items) {
+  for (const item of session.drawnItems) {
     if (isConcealed(graph.items, item)) continue;
     const isSelected = session.selected === item.id;
     if (item.type === "table") {
@@ -131,6 +131,21 @@ function tableLayers(session: Session, table: TableItem, isSelected: boolean): L
     if (run.length > 2) joined.push(run);
     return [{ id: column.id, item: table.id, color: shadeOf(column.color, theme), style: column.style, isSelected, hasArrows: false, isButton: false, drawn: null, space: null, marks, joined: column.hasLine ? joined : [], shapes: [], label: null }];
   });
+}
+
+/** How far apart the numbered lines are, where that has been set. It may be written as something like π/2. */
+export function stepsOf(session: Session): { x: number | null; y: number | null } {
+  const { xStep, yStep } = session.store.graph.settings;
+  const read = (text: string): number | null => {
+    if (!text.trim()) return null;
+    try {
+      const v = session.engine.calculate(text).run();
+      return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  };
+  return { x: read(xStep), y: read(yStep) };
 }
 
 export function picturesOf(session: Session): Picture[] {

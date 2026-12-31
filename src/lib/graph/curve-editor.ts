@@ -22,6 +22,8 @@ interface Size {
   height: number;
 }
 interface EditorState {
+  /** The curves as the page has them now. Their handles are shown as soon as their equations have been read. */
+  curves: readonly EditableCurve[];
   /** The curve being changed, as it is at this moment. It stays until the page has caught up with it. */
   live: { id: string; shape: Shape; latex: string; isHeld: boolean } | null;
   selectedId: string | null;
@@ -50,23 +52,22 @@ const MARGIN = 4;
  * another equation. The curve on screen is always drawn from that equation.
  */
 export class CurveEditor {
-  readonly store: StoreApi<EditorState> = createStore(() => ({ live: null, selectedId: null, probe: null }));
-  private curves: EditableCurve[] = [];
+  readonly store: StoreApi<EditorState> = createStore(() => ({ curves: [], live: null, selectedId: null, probe: null }));
   /** Kept for as long as the equation is the one the shape was written as, so that whatever stayed put in the last drag stays put in the next. */
   private readonly shapes = new Map<string, { latex: string; json: MathJson; shape: Shape | null }>();
 
   constructor(private readonly commit: (id: string, latex: string, label: string) => void) {}
 
-  /** The curves as the page has them now. */
-  update(curves: EditableCurve[]): void {
-    this.curves = curves;
+  private get curves(): readonly EditableCurve[] {
+    return this.store.getState().curves;
+  }
+  update(curves: readonly EditableCurve[]): void {
     for (const id of this.shapes.keys()) if (!curves.some((c) => c.id === id)) this.shapes.delete(id);
     const { live } = this.store.getState();
-    if (!live) return;
-    const now = curves.find((c) => c.id === live.id);
+    const now = curves.find((c) => c.id === live?.id);
     // The page has read the new equation, or it was changed in some other way.
-    if (!live.isHeld && (!now || now.json !== null || now.latex !== live.latex)) this.store.setState({ live: null });
-    else if (live.isHeld && !now) this.store.setState({ live: null });
+    const isOver = live !== null && (live.isHeld ? !now : !now || now.json !== null || now.latex !== live.latex);
+    this.store.setState(isOver ? { curves, live: null } : { curves });
   }
 
   select(id: string | null): void {

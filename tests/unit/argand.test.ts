@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 import { parseExpression } from "@/lib/math/evaluate";
 import { createPlot, looksComplex, looksGraphable, type Plot } from "@/lib/math/plot";
 import { shapeLatex, shapeOf } from "@/lib/shape";
-import { createGraphExpression } from "@/lib/notebook/block-definitions";
-import { createBlock } from "@/lib/notebook/factory";
-import { DEFAULT_SETTINGS, type BlockOf } from "@/lib/notebook/model";
+import { newExpression, newGraph } from "@/lib/grapher/project/model";
 import { workOutGraph } from "@/lib/visualisation/graph-scene";
-import { math, words } from "./words-kit";
+import { words } from "./words-kit";
 
 const L = String.raw;
 const WINDOW = { left: -10, right: 10, bottom: -6, top: 6 };
@@ -138,7 +136,7 @@ describe("complex numbers asked for in words", () => {
     const page = await words();
     for (const text of said) await page.write(text);
     await page.settled();
-    return page.only("graph").at(-1)?.content.expressions.map((e) => e.latex) ?? page.state().notice?.message;
+    return page.only("graph").length > 0 ? page.drawn() : page.state().notice?.message;
   };
   it.each([
     ["plot arg(z) = pi/4", L`\arg(z)=\frac{\pi}{4}`],
@@ -166,14 +164,13 @@ describe("complex numbers asked for in words", () => {
 });
 
 it("is drawn the same way for printing", async () => {
-  const { content } = createBlock("page", { type: "graph" }, DEFAULT_SETTINGS) as BlockOf<"graph">;
-  const expressions = [L`\arg\left(\frac{z-1}{z+1}\right)=\frac{\pi}{4}`, "3+4i"].map((latex) => createGraphExpression(latex));
-  const { key, draw } = await workOutGraph({ ...content, expressions }, math);
+  const items = [L`\arg\left(\frac{z-1}{z+1}\right)=\frac{\pi}{4}`, "3+4i"].map((latex, i) => newExpression({ latex, color: i === 0 ? "blue" : "orange" }));
+  const graph = newGraph({ items });
+  const { key, scene } = await workOutGraph({ ...graph, settings: { ...graph.settings, isComplex: true } }, 600, 360);
   expect(key.map((k) => k.problem)).toEqual([null, null]);
-  const { items } = draw(600, 360);
-  expect(items.filter((i) => i.kind === "circle")).toHaveLength(1);
-  const arc = items.flatMap((i) => (i.kind === "path" && i.stroke === key[0]!.color ? i.lines : []));
-  expect(arc.length).toBeGreaterThan(20);
+  expect(scene!.items.filter((i) => i.kind === "circle" && i.fill)).toHaveLength(1);
+  const arc = scene!.items.flatMap((i) => (i.kind === "path" && i.stroke === key[0]!.color ? i.lines : []));
+  expect(arc.flat().length).toBeGreaterThan(20);
   // All of it is above the real axis, which is halfway down.
   expect(Math.max(...arc.flat().map(([, y]) => y))).toBeLessThan(180 + 3);
 });

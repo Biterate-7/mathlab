@@ -2,7 +2,7 @@ import type { MathJson } from "@/lib/math/types";
 import { writeLatex } from "@/lib/math/write-latex";
 import { parseWords, variablesIn, type Reading } from "../grammar";
 import { CONFIDENCE, interpret, type Action, type Interpretation, type InterpretOptions, type Target } from "../interpret";
-import { annotate } from "./annotate";
+import { annotate, type Annotated } from "./annotate";
 import { chanceIn, momentIn } from "./chance";
 import { clausesOf, givenIn, opensRequest } from "./clauses";
 import { measuresIn, PROPERTIES, Sentence, weigh, type Guess } from "./intents";
@@ -81,6 +81,16 @@ function rivalsOf(guesses: Guess[]): Guess[] {
     if (found.every((g) => JSON.stringify(g.action) !== JSON.stringify(other.action))) found.push(other);
   }
   return found;
+}
+
+function whyNotDrawn({ text, why, name }: NonNullable<Annotated["broken"]>): string {
+  switch (why) {
+    case "unknown-function": return `“${text}” can’t be drawn, because MathLab doesn’t know a function called ${name}.`;
+    case "unclosed": return `“${text}” can’t be drawn, because one of its brackets isn’t closed.`;
+    case "unopened": return `“${text}” can’t be drawn, because it has a closing bracket too many.`;
+    case "unfinished": return `“${text}” can’t be drawn, because it stops part way.`;
+    case "misplaced": return `“${text}” can’t be drawn as it is written. Something is missing, or there is a sign too many.`;
+  }
 }
 
 const LABELS: Record<string, string> = { normal: "The line at right angles to the curve", probability: "The normal distribution", differentiate: "Differentiate it", integrate: "Integrate it" };
@@ -195,6 +205,11 @@ function meaningOf(written: string, options: InterpretOptions): Meaning {
   const lists = isUnread ? numbersIn(sentence) : null;
   if (lists) return { meaning: { intent: "instruction", action: { do: "data", lists }, confidence: 0.92 }, intent: "data", words: written, isImplied };
   if (!best) return plainly(exact, isImplied);
+  // Part of an equation drawn as if it were the whole would be the wrong graph.
+  const { broken } = sentence.parts;
+  if (broken && isUnread && best.action.do === "graph" && best.score >= LIKELY) {
+    return { meaning: { intent: "instruction", action: { do: "incomplete", message: whyNotDrawn(broken), instead: [] }, confidence: confidenceOf(1, normal) }, intent: best.intent.id, words: written, isImplied };
+  }
   const told = (action: Action, score: number, intent: string): Meaning => ({ meaning: { intent: "instruction", action, confidence: confidenceOf(score, normal) }, intent, words: written, isImplied });
 
   const isOfVectors = best.intent.group === "geometry" && best.score >= 0.95 && best.action.do === "vector";

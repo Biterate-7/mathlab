@@ -1,12 +1,12 @@
 import { z } from "zod";
 import { diagramSchema } from "@/lib/diagram/model";
 import { exportSettingsSchema } from "@/lib/document/options";
-import { graphColorSchema } from "./colors";
+import { graphSchema } from "@/lib/grapher/project/model";
 import { visualisationSchema } from "./figures";
-import { DEFAULT_VIEWPORT, viewportSchema } from "./viewport";
 
 export { graphColorSchema, type GraphColor } from "./colors";
 export { DEFAULT_VIEWPORT, viewportSchema, type Viewport } from "./viewport";
+export { GRAPH_HEIGHT, type Expression as GraphExpression, type Graph } from "@/lib/grapher/project/model";
 
 /**
  * The notebook data model.
@@ -20,8 +20,9 @@ export { DEFAULT_VIEWPORT, viewportSchema, type Viewport } from "./viewport";
  * Version stamped on every stored record. Bump alongside a migration.
  * 2 added visualisation blocks and the "visualises" link.
  * 3 added diagrams, and the "measures" link from a calculation to one.
+ * 4 made the graph in a block the whole graph, with sliders, tables and the rest.
  */
-export const RECORD_VERSION = 3;
+export const RECORD_VERSION = 4;
 
 const id = z.string().min(1);
 const timestamp = z.number().finite().nonnegative();
@@ -49,34 +50,6 @@ export const noteKindSchema = z.enum([
 ]);
 export type NoteKind = z.infer<typeof noteKindSchema>;
 
-export const graphExpressionSchema = z.object({
-  id,
-  latex: z.string(),
-  color: graphColorSchema.catch("blue"),
-  visible: z.boolean().catch(true),
-  /** A point that has been marked, with its coordinates written beside it. */
-  isMarked: z.boolean().optional().catch(undefined),
-});
-export type GraphExpression = z.infer<typeof graphExpressionSchema>;
-
-export const GRAPH_HEIGHT = { min: 240, max: 900, default: 380 };
-export const DEFAULT_GRAPH_SETTINGS = {
-  showGrid: true,
-  showAxes: true,
-  showLabels: true,
-  equalScale: true,
-  height: GRAPH_HEIGHT.default,
-};
-export const graphSettingsSchema = z.object({
-  showGrid: z.boolean().catch(true),
-  showAxes: z.boolean().catch(true),
-  showLabels: z.boolean().catch(true),
-  /** One unit is the same length on both axes, so circles look round. */
-  equalScale: z.boolean().catch(true),
-  height: z.number().min(GRAPH_HEIGHT.min).max(GRAPH_HEIGHT.max).catch(GRAPH_HEIGHT.default),
-});
-export type GraphSettings = z.infer<typeof graphSettingsSchema>;
-
 /**
  * Content per block type. To add a block type, add its schema here, describe
  * it in `block-definitions.ts`, and register its view in
@@ -90,11 +63,8 @@ export const blockContentSchemas = {
   }),
   equation: z.object({ latex: z.string() }),
   calculation: z.object({ latex: z.string(), angleUnit: angleUnitSchema.catch("radians") }),
-  graph: z.object({
-    expressions: z.array(graphExpressionSchema),
-    viewport: viewportSchema.catch(DEFAULT_VIEWPORT),
-    settings: graphSettingsSchema.catch(DEFAULT_GRAPH_SETTINGS),
-  }),
+  /** Owned by the graphing engine, as a drawing is by the drawing editor. */
+  graph: graphSchema,
   note: z.object({ kind: noteKindSchema.catch("explanation"), doc: richTextSchema }),
   /** Values worked out by MathLab. Headings and cells are LaTeX. */
   table: z.object({ columns: z.array(z.string()).min(1), rows: z.array(z.array(z.string())) }),

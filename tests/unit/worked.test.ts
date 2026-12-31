@@ -43,7 +43,7 @@ describe("what figures say about themselves", () => {
 
 describe("pictures asked for in words", () => {
   it("refuses what can’t be graphed, showing it as mathematics", async () => {
-    await expect(graphOf(["\\int_0^x"], null, math)).rejects.toThrow(/^\$\\int_0\^x\$ can’t be graphed: /);
+    await expect(graphOf(["\\int_0^x"], null)).rejects.toThrow(/^\$\\int_0\^x\$ can’t be graphed: /);
   });
   it("chooses a view that can be used even with nothing to go on", () => {
     const { viewport } = fitGraph([], null);
