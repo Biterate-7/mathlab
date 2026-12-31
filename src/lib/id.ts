@@ -1,6 +1,6 @@
 const ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyz";
 
-export type IdPrefix = "nb" | "pg" | "blk" | "expr" | "tab" | "cmd" | "job" | "cmt";
+export type IdPrefix = "nb" | "pg" | "blk" | "expr" | "tab" | "cmd" | "job" | "cmt" | "gr" | "gi";
 
 /**
  * Stable, unique identifiers. `getRandomValues` is used instead of

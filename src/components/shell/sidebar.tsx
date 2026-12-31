@@ -1,13 +1,16 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Ellipsis, PanelLeft, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Copy, Ellipsis, PanelLeft, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { UNTITLED_NOTEBOOK, UNTITLED_PAGE } from "@/lib/notebook/model";
 import { useWorkspace, workspace } from "@/lib/store";
-import { useUi } from "@/lib/store/ui";
+import { graphs, useGraphs } from "@/lib/store/graphs";
+import { showToast, useUi } from "@/lib/store/ui";
+import { UNTITLED_GRAPH, type GraphSummary } from "@/lib/grapher/project/model";
+import { graphPath } from "@/components/grapher/paths";
 import { IconButton } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { MenuButton, type MenuItem } from "@/components/ui/menu";
@@ -60,7 +63,7 @@ export function Sidebar() {
           </IconButton>
         </div>
 
-        <nav aria-label="Notebooks and pages" className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-4">
+        <nav aria-label="Notebooks, pages and graphs" className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-4">
           <div className="flex items-center justify-between pr-0.5 pb-1 pl-2">
             <h2 className="font-medium text-muted">Notebooks</h2>
             <IconButton label="New notebook" className="size-6" onClick={createNotebook}>
@@ -76,6 +79,7 @@ export function Sidebar() {
               ))}
             </ul>
           )}
+          <GraphSection />
         </nav>
 
         <div className="border-t border-line p-2">
@@ -91,6 +95,81 @@ export function Sidebar() {
       </aside>
       {settingsOpen && <SettingsDialog onClose={() => setSettingsOpen(false)} />}
     </>
+  );
+}
+
+function GraphSection() {
+  const router = useRouter();
+  const list = useGraphs((s) => s.list);
+  const status = useGraphs((s) => s.status);
+  const damaged = useGraphs((s) => s.damaged);
+  const createGraph = () => {
+    const id = graphs.create();
+    closeDrawer();
+    router.push(graphPath(id));
+  };
+  return (
+    <section aria-label="Graphs" className="mt-5">
+      <div className="flex items-center justify-between pr-0.5 pb-1 pl-2">
+        <h2 className="font-medium text-muted">Graphs</h2>
+        <IconButton label="New graph" className="size-6" onClick={createGraph}>
+          <Plus size={15} />
+        </IconButton>
+      </div>
+      {status === "error" && <p className="px-2 py-1 text-danger">Your graphs couldn’t be opened.</p>}
+      {status === "ready" && list.length === 0 && <p className="px-2 py-1 text-muted">No graphs yet.</p>}
+      <ul className="space-y-px">
+        {list.map((graph) => (
+          <GraphItem key={graph.id} graph={graph} />
+        ))}
+      </ul>
+      {damaged > 0 && <p className="px-2 py-1 text-xs text-muted">{damaged === 1 ? "One stored graph is" : `${damaged} stored graphs are`} damaged and can’t be opened.</p>}
+    </section>
+  );
+}
+
+function GraphItem({ graph: { id, title: stored } }: { graph: GraphSummary }) {
+  const params = useParams<{ graphId?: string }>();
+  const router = useRouter();
+  const [renaming, setRenaming] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const title = stored || UNTITLED_GRAPH;
+  const active = params.graphId === id;
+  const failed = (error: unknown) => {
+    console.error("Could not change a graph", error);
+    showToast("That graph couldn’t be changed. Try again.");
+  };
+  return (
+    <li>
+      <Row
+        href={graphPath(id)}
+        title={title}
+        current={active}
+        renaming={renaming}
+        value={stored}
+        renameLabel="Name of the graph"
+        onRename={(value) => void graphs.rename(id, value).catch(failed)}
+        setRenaming={setRenaming}
+        menuLabel={`Actions for ${title}`}
+        menu={[
+          { label: "Rename", icon: <Pencil size={14} />, run: () => setRenaming(true) },
+          { label: "Duplicate", icon: <Copy size={14} />, run: () => void graphs.duplicate(id).then((copy) => copy && router.push(graphPath(copy)), failed) },
+          { label: "Delete", icon: <Trash2 size={14} />, danger: true, run: () => setConfirming(true) },
+        ]}
+      />
+      {confirming && (
+        <ConfirmDialog
+          title={`Delete “${title}”?`}
+          message="This deletes the graph and everything in it. It can’t be undone."
+          confirmLabel="Delete graph"
+          onConfirm={() => {
+            if (active) router.replace("/");
+            void graphs.remove(id).catch(failed);
+          }}
+          onClose={() => setConfirming(false)}
+        />
+      )}
+    </li>
   );
 }
 

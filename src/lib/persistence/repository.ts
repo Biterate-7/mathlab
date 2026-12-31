@@ -67,6 +67,7 @@ class MathLabDatabase extends Dexie {
   settings!: Table<{ key: string; value: unknown }, string>;
   commits!: Table<StoredRecord, string>;
   snapshots!: Table<StoredRecord, string>;
+  graphs!: Table<StoredRecord, string>;
 
   constructor(name: string) {
     // "strict" waits for the disk before a transaction reports success, so
@@ -82,6 +83,8 @@ class MathLabDatabase extends Dexie {
     // Adds history. The other tables carry over as they are. Snapshots are kept
     // apart so that listing commits doesn't read whole notebooks.
     this.version(2).stores({ commits: "id, notebookId", snapshots: "id, notebookId" });
+    // Adds graphs of their own, which don't belong to a notebook.
+    this.version(3).stores({ graphs: "id, updatedAt" });
   }
 }
 
@@ -169,6 +172,27 @@ export class IndexedDbRepository implements NotebookRepository {
       ]);
       await this.write({ ...batch, notebooks, pages, blocks });
     });
+  }
+
+  // -------------------------------------------------------------- graphs
+
+  /** Every stored graph as it was saved. Reading them is up to the graphing workspace. */
+  async allGraphs(): Promise<StoredRecord[]> {
+    return this.db.graphs.toArray();
+  }
+  async loadGraph(id: string): Promise<StoredRecord | null> {
+    return (await this.db.graphs.get(id)) ?? null;
+  }
+  /** Saves a graph unless what is stored is newer. Says whether it did. */
+  async saveGraph(record: StoredRecord): Promise<boolean> {
+    return this.db.transaction("rw", this.db.graphs, async () => {
+      if (updatedAt(await this.db.graphs.get(String(record.id))) > updatedAt(record)) return false;
+      await this.db.graphs.put(record);
+      return true;
+    });
+  }
+  async deleteGraph(id: string): Promise<void> {
+    await this.db.graphs.delete(id);
   }
 
   // ------------------------------------------------------------- history

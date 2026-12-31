@@ -4,6 +4,7 @@ import type { MathfieldElement } from "mathlive";
 import { useEffect, useId, useImperativeHandle, useRef, type Ref } from "react";
 import { releaseTool, setTool, type FocusEdge } from "@/lib/store/ui";
 import { useMathLive } from "./mathlive";
+import { withNestedBrackets } from "./nested-brackets";
 
 export interface MathFieldHandle {
   focus(edge: FocusEdge): void;
@@ -23,6 +24,12 @@ export interface MathFieldProps {
   onLeave?(direction: "previous" | "next"): boolean;
   onEscape?(): void;
   onReady?(handle: MathFieldHandle): (() => void) | void;
+  /** Sees every key before the field does. Return true to keep it. */
+  onKey?(event: KeyboardEvent, field: MathfieldElement): boolean;
+  /** Told once the field has taken in what was typed. */
+  onTyped?(field: MathfieldElement): void;
+  /** Called with a new field, once it is on the page. */
+  setUp?(field: MathfieldElement): void;
   className?: string;
 }
 
@@ -53,9 +60,11 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
     mf.smartSuperscript = true;
     mf.mathVirtualKeyboardPolicy = matchMedia("(pointer: coarse)").matches ? "auto" : "manual";
     mf.dataset.tool = "math";
-    mf.setValue(latest.current.value, { silenceNotifications: true });
+    mf.setValue(withNestedBrackets(latest.current.value), { silenceNotifications: true });
     seen.current = mf.getValue("latex");
     host.current.replaceChildren(mf);
+    // Most of a field's options can only be read once it is on the page.
+    latest.current.setUp?.(mf);
     field.current = mf;
 
     const empty = () => mf.getValue("latex").trim() === "";
@@ -70,7 +79,16 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
       echoes.current.push(next);
       latest.current.onChange(next);
     };
+    const onInput = () => {
+      commit();
+      latest.current.onTyped?.(mf);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.isComposing && latest.current.onKey?.(event, mf)) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       // In LaTeX mode, Enter and Escape belong to the command being typed.
       if (mf.mode === "latex" || event.isComposing) return;
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
@@ -108,7 +126,7 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
         insert: (latex) => mf.insert(latex, { focus: true, feedback: false, selectionMode: "placeholder" }),
       });
 
-    mf.addEventListener("input", commit);
+    mf.addEventListener("input", onInput);
     mf.addEventListener("focusout", commit);
     mf.addEventListener("keydown", onKeyDown, { capture: true });
     mf.addEventListener("move-out", onMoveOut);
@@ -119,7 +137,7 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
       commit();
       release?.();
       releaseTool(owner);
-      mf.removeEventListener("input", commit);
+      mf.removeEventListener("input", onInput);
       mf.removeEventListener("focusout", commit);
       mf.removeEventListener("keydown", onKeyDown, { capture: true });
       mf.removeEventListener("move-out", onMoveOut);
@@ -136,7 +154,7 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
     const echo = echoes.current.indexOf(value);
     if (echo >= 0) echoes.current.splice(0, echo + 1);
     if (!mf || echo >= 0 || value === seen.current) return;
-    mf.setValue(value, { silenceNotifications: true });
+    mf.setValue(withNestedBrackets(value), { silenceNotifications: true });
     seen.current = mf.getValue("latex");
   }, [value]);
 

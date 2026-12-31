@@ -12,7 +12,7 @@ import { Workspace, type WorkspaceState } from "./workspace";
 const SYNC_CHANNEL = "mathlab:sync";
 
 const storage = getLocalStorage();
-const repository = new IndexedDbRepository();
+export const repository = new IndexedDbRepository();
 let channel: BroadcastChannel | null = null;
 
 export const workspace = new Workspace({
