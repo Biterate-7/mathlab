@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { add, board, expectDrawn, expectNotDrawn, latexIn, line, lines, paste, placeOf, reload, saved, start, watchForErrors, writeLines } from "./helpers";
+import { add, board, expectDrawn, expectNotDrawn, latexIn, line, lines, paste, placeOf, pressLine, reload, saved, start, watchForErrors, writeLines } from "./helpers";
 
 /** What the graphing engine can do, on a graph in a page. */
 
@@ -219,6 +220,52 @@ test("a link, a file and an image all carry the graph", async ({ page, context }
   expect(svg).toContain("<title>Shared line</title>");
   expect(svg).not.toMatch(/NaN|undefined/);
   expect(errors).toEqual([]);
+});
+
+test("a link made to do harm neither freezes the page nor reaches another site", async ({ page, context }) => {
+  const elsewhere: string[] = [];
+  page.on("request", (request) => {
+    if (/^https?:/.test(request.url()) && new URL(request.url()).hostname !== "localhost" && new URL(request.url()).hostname !== "127.0.0.1") elsewhere.push(request.url());
+  });
+  await newGraph(page);
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await writeLines(page, "y=2x");
+  await saved(page);
+  await page.getByRole("button", { name: "Share and export" }).click();
+  await page.getByRole("menuitem", { name: /^Copy link/ }).click();
+  await expect(page.getByText(/^Link copied/)).toBeVisible();
+  const link = await page.evaluate(() => navigator.clipboard.readText());
+
+  const [address, packed] = link.split("#g1.");
+  const graph = JSON.parse(inflateRawSync(Buffer.from(packed!, "base64url")).toString());
+  const endless = "\\sum_{n=1}^{999999999999}n";
+  graph.settings = { ...graph.settings, xStep: endless, yStep: endless };
+  const [first] = graph.items;
+  graph.items.push(
+    { ...first, id: "slow", latex: "\\operatorname{nCr}(10^{12},5\\cdot 10^{11})+\\operatorname{total}(\\operatorname{unique}([1...100000]))" },
+    ...Array.from({ length: 12 }, (_, i) => ({ ...first, id: `label${i}`, latex: `(1,${i})`, hasLabel: true, label: `\${${endless}+${i}}` })),
+    { ...first, id: "many", latex: "L=[1...100000]" },
+    ...Array.from({ length: 4 }, (_, i) => ({ ...first, id: `circles${i}`, latex: `\\operatorname{circle}((\\frac{L}{10000},${i}),1)` })),
+    { type: "image", id: "spy", folder: null, title: "", isHidden: false, source: "https://example.com/seen.png", opacity: 1, isBehind: true, fields: { width: "4", height: "4" } },
+  );
+  await page.goto("about:blank");
+  await page.goto(`${address}#g1.${deflateRawSync(JSON.stringify(graph)).toString("base64url")}`);
+  await page.waitForURL(/\/n\/[^#]*$/);
+  const shared = page.locator("[data-block-type=graph]");
+  await expect(lines(shared)).toHaveCount(19);
+  await expect(shared.getByText("This has too many points or shapes to draw, so it was left out.")).toHaveCount(4);
+  await expectDrawn(shared, "blue", 2, 4);
+  // It still does what it is told, without a long wait.
+  await pressLine(shared, 1);
+  await page.keyboard.press("End");
+  await page.keyboard.type("+1");
+  await expectDrawn(shared, "blue", 2, 5);
+  // So does the page around it, and the pictures of the graph elsewhere.
+  await add(page, "Text", "Still here");
+  await saved(page);
+  await page.getByRole("button", { name: "Version history" }).click();
+  await expect(page.getByRole("dialog", { name: "Version history" })).toContainText("Still here");
+  expect(elsewhere).toEqual([]);
 });
 
 test("clicking a point carries out what it is set to do", async ({ page }) => {

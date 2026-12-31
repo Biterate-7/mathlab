@@ -97,9 +97,21 @@ export function fitLatex(session: Session, model: ModelId, x: Column, y: Column,
 
 // ------------------------------------------------------------- as text
 
+/** A number, or words with nothing in them that means something to a spreadsheet. */
+const PLAIN = /^(-?\d+(\.\d+)?(e[+-]?\d+)?|[\p{L}\p{N}_. ]*)$/iu;
+/**
+ * One cell. A spreadsheet would carry out text that starts like a formula, and a
+ * graph's tables may be someone else's. Many of them split cells at semicolons
+ * or tabs and not at commas, and then pay no attention to quotes in the middle of
+ * a line, so what comes after one of those counts as a start too.
+ */
+function quoted(text: string): string {
+  if (PLAIN.test(text)) return text;
+  const safe = text.replace(/(^|[;|\t\r\n])([\s"]*)(?=[=+\-@＝＋－＠])/g, "$1$2'");
+  return `"${safe.replaceAll('"', '""')}"`;
+}
 /** Comma-separated values, for spreadsheets. Columns that are worked out come out as numbers. */
 export function tableCsv(session: Session, table: TableItem): string {
-  const quoted = (text: string) => (/[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text);
   const columns = table.columns.map((c) => {
     const values = columnValues(session, c.id);
     return { header: c.header.replace(/[{}\\]/g, "") || "column", cells: isTyped(c) ? c.cells.map((cell, i) => (cell.trim() === "" ? "" : Number.isFinite(values?.[i]) ? String(values![i]) : cell)) : (values ?? []).map((v) => (Number.isFinite(v) ? String(v) : "")) };

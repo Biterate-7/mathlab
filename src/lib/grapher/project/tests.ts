@@ -1,7 +1,7 @@
 import { CannotTest, goodnessOfFit, independence, meanT, meanZ, meansT, meansZ, proportion, proportions, sampleOf, type Outcome, type Sample, type Tail } from "../analysis/inference";
 import { MeaningProblem } from "../engine/values";
 import { SyntaxProblem } from "../language/tokens";
-import { TooSlow } from "../engine/guard";
+import { TooSlow, withLimit } from "../engine/guard";
 import type { Session } from "../runtime/session";
 import type { ItemOf, TestKind } from "./model";
 
@@ -57,7 +57,10 @@ export const listNames = (session: Session): string[] => session.engine.names.va
 export type Result = { outcome: Outcome; alpha: number; samples: Sample[] } | { problem: string; isUnfinished: boolean };
 
 /** Carries out a test on what its fields come to now, so that sliders and tables can drive it. */
-export function resultOf(session: Session, item: TestItem): Result {
+/** For all the values of a test together. */
+const PATIENCE = 1000;
+export const resultOf = (session: Session, item: TestItem): Result => withLimit(PATIENCE, () => worked(session, item));
+function worked(session: Session, item: TestItem): Result {
   const info = testInfo(item.test);
   const source = sourceOf(item);
   const labels = new Map(fieldsOf(item).map((f) => [f.key, f]));

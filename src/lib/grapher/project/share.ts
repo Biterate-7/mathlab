@@ -53,7 +53,11 @@ export async function unpacked(text: string): Promise<{ graph: Graph; skipped: n
   if (!isPacked(text)) return null;
   try {
     const stream = new Blob([toBytes(text.slice(LINK.length))]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return asNew(JSON.parse(new TextDecoder().decode(await through(stream, MOST_UNPACKED))));
+    const read = asNew(JSON.parse(new TextDecoder().decode(await through(stream, MOST_UNPACKED))));
+    if (!read) return null;
+    // A link made here never holds a picture.
+    const items = read.graph.items.filter((item) => item.type !== "image");
+    return { graph: { ...read.graph, items }, skipped: read.skipped + read.graph.items.length - items.length };
   } catch {
     return null;
   }

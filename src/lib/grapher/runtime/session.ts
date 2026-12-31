@@ -12,6 +12,7 @@ import { isTyped, linesOf, optionsOf } from "../project/lines";
 import { isConcealed, newExpression, nextColor, type Expression, type Graph, type Item, type TableItem, type View } from "../project/model";
 import { GraphStore } from "../project/store";
 import { Clock, smoothStep, stepped } from "./clock";
+import { effortOf, MOST_EFFORT, POINT_EFFORT } from "./effort";
 import { Sampler, openSampler, type SamplerPort } from "./sampler";
 import { onceAFrame } from "./soon";
 import { covering, isSoundView, panned, spanOf, squared, toPixel, windowFor, zoomed, type Size } from "./view";
@@ -56,6 +57,8 @@ export class Session {
   private readonly drawings = new Map<string, Drawn>();
   private readonly spaces = new Map<string, DrawnInSpace>();
   private readonly failures = new Map<string, string>();
+  /** What has too many points or shapes to draw, and what to say about it. */
+  private readonly leftOut = new Map<string, string>();
   private readonly learned = new Map<string, string | null>();
   private readonly asked = new Set<string>();
   /** Integrals that the algebra system is still working on. */
@@ -203,7 +206,10 @@ export class Session {
     return flat !== undefined && flat.strokes.length + flat.fills.length + flat.dots.length === 0;
   }
   failure(id: string): string | null {
-    return this.failures.get(id) ?? null;
+    return this.failures.get(id) ?? this.leftOut.get(id) ?? null;
+  }
+  isLeftOut(id: string): boolean {
+    return this.leftOut.has(id);
   }
   /** What a line says now, including a slider that is being moved. */
   latexOf(id: string): string {
@@ -293,10 +299,30 @@ export class Session {
         this.failures.delete(line.id);
       }
     }
+    this.allow();
     this.askAlgebra();
     this.request();
     this.notify();
     this.paint();
+  }
+  /** Goes through what can be seen from the top, and leaves out each line that there is no longer room for. */
+  private allow(): void {
+    const { items, settings } = this.store.graph;
+    this.leftOut.clear();
+    let room = MOST_EFFORT;
+    const take = (id: string, effort: number): void => {
+      if (effort <= room) room -= effort;
+      else this.leftOut.set(id, effort > MOST_EFFORT ? "This has too many points or shapes to draw, so it was left out." : "There are too many points and shapes on this graph to draw these too.");
+    };
+    for (const item of items) {
+      if (isConcealed(items, item)) continue;
+      const ids = item.type === "table" ? item.columns.slice(1).filter((column) => !column.isHidden).map((column) => column.id) : item.type === "expression" || item.type === "study" ? [item.id] : [];
+      for (const id of ids) {
+        const statement = this.engine.statement(id);
+        if (!statement || statement.problem) continue;
+        take(id, item.type === "table" ? (statement.type?.list ? (statement.value as readonly unknown[]).length * POINT_EFFORT : 0) : effortOf(statement.plots, settings.dimension === 3));
+      }
+    }
   }
 
   private request(): void {

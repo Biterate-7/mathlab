@@ -1,4 +1,5 @@
 import { Engine, type Problem, type Statement } from "../engine/engine";
+import { unlessSlow } from "../engine/guard";
 import { branch } from "../engine/plots";
 import { nameLatex } from "../language/latex";
 import { linesOf, optionsOf } from "./lines";
@@ -21,7 +22,22 @@ export interface LineReading {
   problem: Problem | null;
 }
 
-function shownBy(statement: Statement): Shown[] {
+/** For the heights of all curves of a graph together, which are only looked at to choose a view and a colour. */
+const PATIENCE = 1000;
+type Limited = (run: () => number) => number;
+/** Shares out that time. Once it is used up nothing has a height, as where a curve isn't defined. */
+function limited(): Limited {
+  let left = PATIENCE;
+  return (run) => {
+    if (left <= 0) return NaN;
+    const from = performance.now();
+    const found = unlessSlow(left, run, NaN);
+    left -= performance.now() - from;
+    return found;
+  };
+}
+
+function shownBy(statement: Statement, within: Limited): Shown[] {
   // An integral without limits is found by the algebra system, once the graph is open.
   if (statement.asks) return [{ kind: "other" }];
   return statement.plots.flatMap((plot): Shown[] => {
@@ -29,7 +45,11 @@ function shownBy(statement: Statement): Shown[] {
     if (plot.p !== "explicit" || plot.axis !== "y") return [{ kind: "other" }];
     const { f, range } = plot;
     const run = branch(f, 0);
-    return [{ kind: "y-of-x", f: (x) => { const [low, high] = range?.() ?? [-Infinity, Infinity]; return x < low || x > high ? NaN : run(x); } }];
+    const heightAt = (x: number): number => {
+      const [low, high] = range?.() ?? [-Infinity, Infinity];
+      return x < low || x > high ? NaN : run(x);
+    };
+    return [{ kind: "y-of-x", f: (x) => within(() => heightAt(x)) }];
   });
 }
 
@@ -37,10 +57,11 @@ function shownBy(statement: Statement): Shown[] {
 export function readLines(graph: Pick<Graph, "items" | "settings" | "seed">): Map<string, LineReading> {
   const engine = new Engine();
   engine.update(graph.items.flatMap(linesOf), optionsOf(graph));
+  const within = limited();
   return new Map(
     graph.items.flatMap((item) => {
       const statement = engine.statement(item.id);
-      return statement ? [[item.id, { shown: shownBy(statement), isNumber: statement.type?.kind === "num" && !statement.type.list && statement.plots.length === 0, defines: statement.defines?.name ?? null, problem: statement.problem }] as const] : [];
+      return statement ? [[item.id, { shown: shownBy(statement, within), isNumber: statement.type?.kind === "num" && !statement.type.list && statement.plots.length === 0, defines: statement.defines?.name ?? null, problem: statement.problem }] as const] : [];
     }),
   );
 }

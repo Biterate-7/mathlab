@@ -30,7 +30,8 @@ export const largest = (v: Numbers): number => v.reduce((m, x) => (x > m || Numb
 export function modes(v: Numbers): number[] {
   const counts = new Map<number, number>();
   for (const x of v) counts.set(x, (counts.get(x) ?? 0) + 1);
-  const most = Math.max(0, ...counts.values());
+  let most = 0;
+  for (const n of counts.values()) most = Math.max(most, n);
   const found = [...counts].filter(([, n]) => n === most).map(([x]) => x);
   return most <= 1 || (found.length === counts.size && found.length > 1) ? [] : found.sort((a, b) => a - b);
 }

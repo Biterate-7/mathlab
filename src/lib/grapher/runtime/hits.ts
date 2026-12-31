@@ -1,4 +1,6 @@
+import { unlessSlow } from "../engine/guard";
 import { branch, type Plot } from "../engine/plots";
+import type { Program } from "../engine/compile";
 import type { Shape } from "../engine/values";
 import type { Feature } from "../sampling/features";
 import type { Layer, Mark } from "./layers";
@@ -126,6 +128,10 @@ function followed(session: Session, id: string): Extract<Plot, { p: "explicit" |
   const [plot] = plots;
   return plots.length === 1 && plot && (plot.p === "explicit" || plot.p === "parametric" || plot.p === "polar") ? plot : null;
 }
+/** For one value of a curve that is already drawn, which is far more than it took to draw it. */
+const PATIENCE = 200;
+const heightOf = (program: Program, k: number) => (v: number): number => unlessSlow(PATIENCE, () => branch(program, k)(v), NaN);
+
 /** Works out a place exactly, where the drawn line alone would be a pixel or so off. */
 function placed(session: Session, layer: Layer, k: number, along: number, x: number | null, scale: Scale): CurveHit | null {
   const stroke = layer.drawn?.strokes[k];
@@ -140,7 +146,7 @@ function placed(session: Session, layer: Layer, k: number, along: number, x: num
   if (!plot || stroke.at.length < stroke.points.length / 2) return { ...base, ...near };
   const t = mix(stroke.at, i, i + 1);
   if (plot.p === "explicit") {
-    const f = branch(plot.f, stroke.branch);
+    const f = heightOf(plot.f, stroke.branch);
     // Along the axis, so that moving sideways gives round numbers. Where the curve is steep the nearest place is better.
     const wanted = plot.axis === "y" && x !== null ? tidyAt(x, scale.kx) : tidyAt(t, plot.axis === "y" ? scale.kx : scale.ky);
     for (const v of [wanted, t]) {
@@ -151,11 +157,11 @@ function placed(session: Session, layer: Layer, k: number, along: number, x: num
     return { ...base, ...near };
   }
   if (plot.p === "polar") {
-    const r = branch(plot.f, stroke.branch)(t);
+    const r = heightOf(plot.f, stroke.branch)(t);
     const angle = session.engine.settings.degrees ? (t * Math.PI) / 180 : t;
     return { ...base, x: r * Math.cos(angle), y: r * Math.sin(angle), t };
   }
-  const point = plot.f.list ? null : (plot.f.run as unknown as (t: number) => readonly number[])(t);
+  const point = plot.f.list ? null : unlessSlow(PATIENCE, () => (plot.f.run as unknown as (t: number) => readonly number[])(t), null);
   return point && point.every(Number.isFinite) ? { ...base, x: point[0]!, y: point[1]!, t } : { ...base, ...near, t };
 }
 /** To about a fifth of a pixel, and never to more figures than that needs. */
@@ -171,7 +177,7 @@ export function traceTo(session: Session, layers: readonly Layer[], scale: Scale
   const drawn = layer?.drawn?.strokes[Math.min(stroke, (layer.drawn?.strokes.length ?? 1) - 1)];
   if (layer && drawn && plot?.p === "explicit" && plot.axis === "y") {
     const x = tidyAt(scale.fromX(px), scale.kx);
-    const y = branch(plot.f, drawn.branch)(x);
+    const y = heightOf(plot.f, drawn.branch)(x);
     const range = plot.range?.();
     if (Number.isFinite(y) && (!range || (x >= range[0] && x <= range[1]))) {
       const strokes = layer.drawn!.strokes;

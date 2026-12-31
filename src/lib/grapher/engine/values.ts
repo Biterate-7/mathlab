@@ -1,3 +1,5 @@
+import { tick } from "./guard";
+
 /** What an expression can come to. */
 export interface Complex {
   re: number;
@@ -111,6 +113,7 @@ export const identity = (n: number): Matrix => Array.from({ length: n }, (_, i) 
 export const transposed = (m: Matrix): Matrix => m[0]!.map((_, j) => m.map((row) => row[j]!));
 export function matrixProduct(a: Matrix, b: Matrix): Matrix {
   if (a[0]!.length !== b.length) throw new MeaningProblem(`A ${size(a)} matrix can’t multiply a ${size(b)} one. The columns of the first must match the rows of the second.`);
+  tick(a.length * b.length * b[0]!.length);
   return a.map((row) => b[0]!.map((_, j) => row.reduce((sum, v, k) => sum + v * b[k]![j]!, 0)));
 }
 export const size = (m: Matrix): string => `${m.length} × ${m[0]!.length}`;
@@ -126,6 +129,7 @@ export function reduced(m: Matrix): { rows: number[][]; pivots: number[]; det: n
   let det = 1;
   let r = 0;
   for (let c = 0; c < rows[0]!.length && r < rows.length; c += 1) {
+    tick(rows.length * rows[0]!.length);
     let best = r;
     for (let i = r + 1; i < rows.length; i += 1) if (Math.abs(rows[i]![c]!) > Math.abs(rows[best]![c]!)) best = i;
     if (Math.abs(rows[best]![c]!) <= 1e-12 * scale) {
@@ -211,6 +215,7 @@ export function polynomialRoots(coefficients: number[]): Complex[] {
   const reach = 1 + Math.max(...monic.slice(1).map(Math.abs));
   let roots = Array.from({ length: n }, (_, k) => cMul(cx(Math.min(reach, 2)), cExp(cx(0, (2 * Math.PI * k) / n + 0.4))));
   for (let step = 0; step < 500; step += 1) {
+    tick(4 * n * n);
     let moved = 0;
     roots = roots.map((z, i) => {
       const value = monic.reduce((sum, v) => cAdd(cMul(sum, z), cx(v)), cx(0));

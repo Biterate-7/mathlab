@@ -1,6 +1,7 @@
 import {
   areaOf, around, centroid, circlesMeet, crossing, distance, enlarged, foot, heading, lineMeetsCircle, plus, positive, quarter, reflected, rotated, signedArea, unit, minus, times, TURN, type Pt as Pair,
 } from "@/lib/diagram/geometry";
+import { tick } from "./guard";
 import { MeaningProblem, type Pt, type Shape } from "./values";
 
 /** Geometry on shapes, with the same arithmetic that diagrams use. */
@@ -132,8 +133,10 @@ const isWithin = (t: number, { low, high }: { low: number; high: number }) => t 
 export function crossingsOf(one: Shape, other: Shape): Pt[] {
   const found: Pair[] = [];
   const [round, second] = [roundOf(one), roundOf(other)];
-  for (const s of sidesOf(one)) {
-    for (const t of sidesOf(other)) {
+  const [sides, others] = [sidesOf(one), sidesOf(other)];
+  for (const s of sides) {
+    tick(1 + others.length);
+    for (const t of others) {
       const at = crossing(s.a, s.b, t.a, t.b);
       if (at && isWithin(at.t, s) && isWithin(at.u, t)) found.push(plus(s.a, times(minus(s.b, s.a), at.t)));
     }
@@ -150,7 +153,10 @@ export function crossingsOf(one: Shape, other: Shape): Pt[] {
     if (second) found.push(...circlesMeet(round.c, round.r, second.c, second.r).filter((p) => round.has(p) && second.has(p)));
   }
   // Corners are shared by two sides, and would count twice.
-  return found.filter((p, i) => found.findIndex((q) => distance(p, q) < 1e-9 * (1 + Math.hypot(...p))) === i);
+  return found.filter((p, i) => {
+    tick(1 + i);
+    return found.findIndex((q) => distance(p, q) < 1e-9 * (1 + Math.hypot(...p))) === i;
+  });
 }
 
 // ------------------------------------------------------ transformations

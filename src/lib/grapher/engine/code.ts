@@ -1,5 +1,5 @@
 import { tick } from "./guard";
-import { MeaningProblem, cx, describeType, type Complex, type Kind, type Scalar, type Type, type Value } from "./values";
+import { MeaningProblem, cx, describeType, type Complex, type Kind, type Matrix, type Scalar, type Shape, type Type, type Value } from "./values";
 
 /** Where letters that change from call to call are kept, such as x while a curve is sampled. */
 export type Frame = unknown[];
@@ -35,9 +35,31 @@ export function nothing(kind: Kind): Scalar {
   }
 }
 
+/** The most a list may hold. */
+export const MOST_MEMBERS = 100_000;
+
+/** How much there is to go through in one value: the corners of a polygon, or the entries of a matrix. */
+const sizeOf = (kind: Kind, value: Value): number => {
+  if (kind === "matrix") return (value as Matrix).length * ((value as Matrix)[0]?.length ?? 0);
+  return kind === "shape" && (value as Shape).s === "polygon" ? (value as Extract<Shape, { s: "polygon" }>).pts.length : 1;
+};
+const isLarge = (kind: Kind): boolean => kind === "shape" || kind === "matrix";
+/** Reports what goes into a function and what comes out, where one value can hold very many numbers. */
+function weighed(codes: readonly Code[], kind: Kind, f: (...values: Value[]) => Scalar): (...values: Value[]) => Scalar {
+  if (!isLarge(kind) && !codes.some((code) => isLarge(code.kind))) return f;
+  return (...values) => {
+    let size = 0;
+    for (let i = 0; i < codes.length; i += 1) size += sizeOf(codes[i]!.kind, values[i]!);
+    tick(size);
+    const out = f(...values);
+    tick(sizeOf(kind, out));
+    return out;
+  };
+}
+
 /** Applies a function to each member of any lists, as far as the shortest goes, and otherwise just once. */
 export function lift(codes: readonly Code[], kind: Kind, f: (...values: never[]) => Scalar): Code {
-  const g = f as unknown as (...values: Value[]) => Scalar;
+  const g = weighed(codes, kind, f as unknown as (...values: Value[]) => Scalar);
   const fixed = codes.every((c) => c.fixed);
   if (!codes.some((c) => c.list)) {
     const [a, b, c] = codes.map((code) => code.run) as [Code["run"], Code["run"], Code["run"]];
@@ -53,10 +75,10 @@ export function lift(codes: readonly Code[], kind: Kind, f: (...values: never[])
       codes.forEach((code, i) => {
         if (code.list) length = Math.min(length, (values[i] as Scalar[]).length);
       });
-      tick(length);
       const out = new Array<Scalar>(length);
       const args = [...values];
       for (let k = 0; k < length; k += 1) {
+        tick();
         for (let i = 0; i < codes.length; i += 1) if (codes[i]!.list) args[i] = (values[i] as Scalar[])[k]!;
         out[k] = g(...args);
       }
@@ -88,7 +110,15 @@ export function as(code: Code, kind: Kind, what: string): Code {
 export function gathered(args: readonly Code[], kind: Kind, what: string): (s: Frame) => Scalar[] {
   for (const arg of args) if (arg.kind !== kind) throw new MeaningProblem(`${what} works on ${describeType({ kind, list: true })}, not ${describeType(arg)}.`);
   if (args.length === 1 && args[0]!.list) return args[0]!.run as (s: Frame) => Scalar[];
-  return (s) => args.flatMap((arg) => membersOf(arg, s));
+  return (s) => together(args, s);
 }
 /** What a list holds, or the one thing there is. A point is one thing, though it is kept as an array. */
 export const membersOf = (code: Code, s: Frame): readonly Scalar[] => (code.list ? (code.run(s) as readonly Scalar[]) : [code.run(s) as Scalar]);
+/** One list out of several, or out of single things. Lists put together again and again would soon fill the memory. */
+export function together(codes: readonly Code[], s: Frame): Scalar[] {
+  const parts = codes.map((code) => membersOf(code, s));
+  const count = parts.reduce((sum, part) => sum + part.length, 0);
+  if (count > MOST_MEMBERS) throw new MeaningProblem("This list would have more than 100 000 members.");
+  tick(count);
+  return parts.flat() as Scalar[];
+}

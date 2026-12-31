@@ -68,6 +68,8 @@ by parts give the answer, without the working.
   than about a pixel can be missed.
 - Graphs: an antiderivative is only given where the algebra system finds one. Definite integrals, limits and infinite sums are numerical, to about
   9 figures, and say "undefined" where they don't settle.
+- Graphs: binomial, Poisson and chi-squared shares are "undefined" for more than about three million trials, where too few figures are left.
+- Graphs: a graph draws up to about 120 000 points, 5 000 circles or one polygon of 9 000 corners. Lines beyond that are left out and say so.
 - Graphs: dense equations such as sin(xy) = cos(x), and surfaces given by an equation, took about a tenth of a second to work
   out on this computer, against under 2 ms for y = f(x). They follow a slider less smoothly.
 - Graphs: SVG is for 2D graphs. 3D graphs are saved as PNG. A link leaves images out, and a graph too large for one has to be sent as a file.
@@ -96,8 +98,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 2990 pass |
-| Browser, production build | All 92 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 3039 pass |
+| Browser, production build | All 94 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.
