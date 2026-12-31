@@ -1,6 +1,6 @@
 import * as D from "../analysis/distributions";
 import * as S from "../analysis/summary";
-import { as, constant, gathered, lift, lift1, lift2, settled, type Code, type Frame, membersOf } from "./code";
+import { as, constant, gathered, lift, lift1, lift2, settled, together, type Code, type Frame } from "./code";
 import { tick } from "./guard";
 import * as G from "./shapes";
 import {
@@ -260,15 +260,16 @@ export const BUILTINS: Record<string, Builtin> = {
   unique: relisted((v) => {
     const seen = new Set<string>();
     return v.filter((x) => {
-      const before = seen.size;
-      return seen.add(JSON.stringify(x)).size > before;
+      const [before, key] = [seen.size, JSON.stringify(x)];
+      tick(1 + key.length / 16);
+      return seen.add(key).size > before;
     });
   }),
   reverse: relisted((v) => [...v].reverse()),
   join: (args) => {
     const kind = args.some((a) => a.kind === "complex") ? "complex" : args[0]!.kind;
     const parts = args.map((a) => as(a, kind, "join"));
-    return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => parts.flatMap((p) => counted(membersOf(p, s))) });
+    return settled({ kind, list: true, fixed: args.every((a) => a.fixed), run: (s) => together(parts, s) });
   },
   repeat: (args) => {
     const [list, n] = args as [Code, Code | undefined];
@@ -457,6 +458,7 @@ export const BUILTINS: Record<string, Builtin> = {
       run: (s) => {
         const [value, k] = [z.run(s) as Complex, Math.round(n.run(s) as number)];
         if (!(k >= 1 && k <= 1000)) throw new MeaningProblem("The order of a root goes from 1 to 1000.");
+        tick(k);
         const [r, t] = [cAbs(value) ** (1 / k), cArg(value) / k];
         return Array.from({ length: k }, (_unused, i) => cMul(cx(r), cExp(cx(0, t + (2 * Math.PI * i) / k))));
       },

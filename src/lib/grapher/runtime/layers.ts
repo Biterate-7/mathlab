@@ -87,7 +87,7 @@ function allLayers(session: Session): Layer[] {
     }
     if (item.type !== "expression" && item.type !== "study") continue;
     const statement = session.statement(item.id);
-    if (!statement || statement.problem) continue;
+    if (!statement || statement.problem || session.isLeftOut(item.id)) continue;
     const points = pointsOf(statement);
     const isMovable = statement.movers !== null && points.length === 1;
     const [style, label] = item.type === "expression" ? [item.style, item.hasLabel ? (item.label.trim() ? labelText(session, item.label) : points.length === 1 ? coordinates(points[0]!, precision) : null) : null] : [DEFAULT_STYLE, null];
@@ -114,7 +114,7 @@ function tableLayers(session: Session, table: TableItem, isSelected: boolean): L
   const xs = first ? columnValues(session, first.id) : null;
   if (!xs || !first) return [];
   return others.flatMap((column): Layer[] => {
-    const ys = column.isHidden ? null : columnValues(session, column.id);
+    const ys = column.isHidden || session.isLeftOut(column.id) ? null : columnValues(session, column.id);
     if (!ys) return [];
     const count = Math.min(xs.length, ys.length);
     const marks: Mark[] = [];

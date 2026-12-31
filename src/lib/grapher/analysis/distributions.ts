@@ -1,5 +1,7 @@
 /** Probability distributions, to about 14 figures, from the incomplete gamma and beta functions. */
 
+import { tick } from "../engine/guard";
+
 const LANCZOS = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059, 12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
 
 export function logGamma(x: number): number {
@@ -26,6 +28,7 @@ export function gammaShare(a: number, x: number): { below: number; above: number
     let term = 1 / a;
     let sum = term;
     for (let n = 1; n < 10_000; n += 1) {
+      tick();
       term *= x / (a + n);
       sum += term;
       if (term < sum * 1e-17) break;
@@ -40,6 +43,7 @@ export function gammaShare(a: number, x: number): { below: number; above: number
   let h = d;
   let by = 0;
   for (let i = 1; i < 10_000; i += 1) {
+    tick();
     const an = -i * (i - a);
     b += 2;
     d = an * d + b;
@@ -72,6 +76,7 @@ function betaFraction(x: number, a: number, b: number): number {
   d = 1 / d;
   let h = d;
   for (let m = 1; m < 10_000; m += 1) {
+    tick(2);
     for (const an of [(m * (b - m) * x) / ((a + 2 * m - 1) * (a + 2 * m)), (-(a + m) * (a + b + m) * x) / ((a + 2 * m) * (a + 2 * m + 1))]) {
       d = 1 + an * d;
       if (Math.abs(d) < small) d = small;
@@ -148,6 +153,7 @@ function inverse(p: number, below: (x: number) => number, low: number, high: num
   if (p === 1) return high;
   let isLost = false;
   const share = (x: number): number => {
+    tick();
     const v = below(x);
     isLost ||= Number.isNaN(v);
     return v;

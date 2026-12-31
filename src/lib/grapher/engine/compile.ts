@@ -1,7 +1,7 @@
 import { call, div, literal, mul, name, neg, num, replace, sub, add, type Node, type NodeOf, type RelationSign } from "../language/ast";
 import { CONSTANTS } from "../language/names";
 import { BUILTINS, realRoot, vectorProduct, type Setting } from "./builtins";
-import { as, constant, lift, lift1, lift2, membersOf, nothing, settled, typeOf, type Code, type Frame, type NumberRun } from "./code";
+import { MOST_MEMBERS, as, constant, lift, lift1, lift2, nothing, settled, together, typeOf, type Code, type Frame, type NumberRun } from "./code";
 import { tick } from "./guard";
 import { integrate, inverseAt, limitOf, slope } from "./numerics";
 import { transformed } from "./shapes";
@@ -42,7 +42,6 @@ type Scope = ReadonlyMap<string, Type & { slot: number }>;
 
 /** The most parts one line may grow to once the functions in it are written out. */
 const MOST_PARTS = 60_000;
-const MOST_MEMBERS = 100_000;
 
 export interface Program extends Type {
   /** The letters it is a function of, in order. */
@@ -505,7 +504,7 @@ class Compiler {
       return as(part, kind, "A list");
     });
     if (all.every((p) => !p.list)) return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => all.map((p) => p.run(s) as Scalar) });
-    return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => all.flatMap((p) => { const members = membersOf(p, s); tick(members.length); return members; }) });
+    return settled({ kind, list: true, fixed: all.every((p) => p.fixed), run: (s) => together(all, s) });
   }
 
   private range(node: NodeOf<"range">, scope: Scope): Code {
@@ -534,10 +533,10 @@ class Compiler {
     const pick = (list: Scalar[], k: number): Scalar => list[Math.floor(k) - 1] ?? none;
     const fixed = a.fixed && at.fixed;
     if (at.kind === "bool" && at.list) {
-      return settled({ kind: a.kind, list: true, fixed, run: (s) => { const keep = at.run(s) as boolean[]; return (a.run(s) as Scalar[]).filter((_, i) => keep[i]); } });
+      return settled({ kind: a.kind, list: true, fixed, run: (s) => { const keep = at.run(s) as boolean[]; tick(keep.length); return (a.run(s) as Scalar[]).filter((_, i) => keep[i]); } });
     }
     if (at.kind !== "num") throw new MeaningProblem("Say which member with a number, as in L[2], or a condition, as in L[L > 2].");
-    if (at.list) return settled({ kind: a.kind, list: true, fixed, run: (s) => { const list = a.run(s) as Scalar[]; return (at.run(s) as number[]).filter((k) => k >= 1 && k <= list.length).map((k) => pick(list, k)); } });
+    if (at.list) return settled({ kind: a.kind, list: true, fixed, run: (s) => { const [list, places] = [a.run(s) as Scalar[], at.run(s) as number[]]; tick(places.length); return places.filter((k) => k >= 1 && k <= list.length).map((k) => pick(list, k)); } });
     return settled({ kind: a.kind, list: false, fixed, run: (s) => pick(a.run(s) as Scalar[], at.run(s) as number) });
   }
 

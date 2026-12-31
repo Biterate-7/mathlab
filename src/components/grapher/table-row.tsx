@@ -100,8 +100,8 @@ export function TableRow({ item, index, depth }: { item: TableItem; index: numbe
   ];
   const setColumn = (i: number, change: Partial<Column>, tag?: string) => update({ columns: item.columns.map((c, k) => (k === i ? { ...c, ...change } : c)) }, tag);
   const problems = item.columns.flatMap((column) => {
-    const problem = session.statement(column.id)?.problem;
-    return problem ? [{ id: column.id, message: problem.message }] : [];
+    const message = session.statement(column.id)?.problem?.message ?? session.failure(column.id);
+    return message ? [{ id: column.id, message }] : [];
   });
   const lead = item.columns[1] ?? item.columns[0]!;
 

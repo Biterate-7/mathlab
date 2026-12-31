@@ -270,12 +270,15 @@ test("a link made to do harm neither freezes the page nor reaches another site",
   graph.items.push(
     { ...first, id: "slow", latex: "\\operatorname{nCr}(10^{12},5\\cdot 10^{11})+\\operatorname{total}(\\operatorname{unique}([1...100000]))" },
     ...Array.from({ length: 12 }, (_, i) => ({ ...first, id: `label${i}`, latex: `(1,${i})`, hasLabel: true, label: `\${${endless}+${i}}` })),
+    { ...first, id: "many", latex: "L=[1...100000]" },
+    ...Array.from({ length: 4 }, (_, i) => ({ ...first, id: `circles${i}`, latex: `\\operatorname{circle}((\\frac{L}{10000},${i}),1)` })),
     { type: "image", id: "spy", folder: null, title: "", isHidden: false, source: "https://example.com/seen.png", opacity: 1, isBehind: true, fields: { width: "4", height: "4" } },
   );
   await page.goto("about:blank");
   await page.goto(`${address}#g1.${deflateRawSync(JSON.stringify(graph)).toString("base64url")}`);
   await page.waitForURL(/\/g\/gr_/);
-  await expect(lines(page)).toHaveCount(14);
+  await expect(lines(page)).toHaveCount(19);
+  await expect(page.getByText("This has too many points or shapes to draw, so it was left out.")).toHaveCount(4);
   await expectDrawn(page, "blue", 2, 4);
   // It still does what it is told, without a long wait.
   await line(page, 1).locator("math-field, .syntax").first().click();
