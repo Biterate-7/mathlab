@@ -86,7 +86,7 @@ function Measurements({ diagram, onChoose }: { diagram: Diagram; onChoose(id: st
         <div key={id} role="group" aria-label={name}>
           <p className="px-2 pt-1.5 pb-0.5 text-xs text-muted">{name}</p>
           {found.map((measure, j) => (
-            <button key={measure.part} type="button" role="menuitem" data-autofocus={i + j === 0 ? "" : undefined} className="block w-full rounded px-2 py-1 text-left hover:bg-panel focus-visible:bg-panel focus-visible:outline-none" onClick={() => onChoose(id, measure)}>
+            <button key={measure.part} type="button" role="menuitem" data-autofocus={i + j === 0 ? "" : undefined} className="block w-full rounded px-2 py-1 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none" onClick={() => onChoose(id, measure)}>
               {measure.name}
             </button>
           ))}

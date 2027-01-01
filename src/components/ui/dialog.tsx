@@ -10,7 +10,9 @@ export function Dialog({ title, onClose, wide = false, children }: { title: stri
   const titleId = useId();
   useEffect(() => {
     const dialog = ref.current;
-    if (dialog && !dialog.open) dialog.showModal();
+    if (!dialog || dialog.open) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
   }, []);
   return (
     <dialog
@@ -20,7 +22,7 @@ export function Dialog({ title, onClose, wide = false, children }: { title: stri
       onClick={(event) => {
         if (event.target === event.currentTarget) event.currentTarget.close();
       }}
-      className={`${wide ? "h-[min(48rem,calc(100dvh-2rem))] w-[min(68rem,calc(100vw-2rem))]" : "w-[min(27rem,calc(100vw-2rem))]"} rounded-lg border border-line bg-canvas p-0 shadow-pop backdrop:bg-ink/25`}
+      className={`${wide ? "h-[min(48rem,calc(100dvh-2rem))] w-[min(68rem,calc(100vw-2rem))]" : "w-[min(27rem,calc(100vw-2rem))]"} elevated rounded-lg border border-line bg-canvas p-0 shadow-pop backdrop:bg-scrim`}
     >
       <div className={wide ? "flex h-full flex-col" : "p-5"}>
         {wide ? (

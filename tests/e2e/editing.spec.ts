@@ -299,13 +299,13 @@ test("a complex number is dragged to another place, and is still written as one"
   const errors = watchForErrors(page);
   await start(page);
   const graph = await add(page, "Graph", "3+4i");
-  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await expect(graph.locator(`.graph-surface ellipse[fill$=", ${COLORS.blue})"]`)).toBeVisible();
   await takeUp(page, graph);
   await mode(page, "Deform");
   await drag(page, "Complex number", -60, 80);
   const [moved] = await latexIn(graph);
   expect(moved).toMatch(/^\d(\.\d+)?\+(\d(\.\d+)?)?i$/);
   expect(moved).not.toBe("3+4i");
-  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await expect(graph.locator(`.graph-surface ellipse[fill$=", ${COLORS.blue})"]`)).toBeVisible();
   expect(errors).toEqual([]);
 });

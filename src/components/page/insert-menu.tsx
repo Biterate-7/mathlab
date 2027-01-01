@@ -116,7 +116,7 @@ export function InsertBar({ pageId, index }: { pageId: string; index: number }) 
             key={type}
             type="button"
             onClick={() => insertAt(pageId, index, { type })}
-            className="flex items-center gap-1.5 rounded px-2 py-1.5 text-muted hover:bg-panel hover:text-ink"
+            className="flex items-center gap-1.5 rounded px-2 py-1.5 text-muted hover:bg-hover hover:text-ink"
           >
             <Icon size={15} aria-hidden />
             {blockDefinitions[type].label}
@@ -126,7 +126,7 @@ export function InsertBar({ pageId, index }: { pageId: string; index: number }) 
       <button
         type="button"
         aria-haspopup="menu"
-        className="flex items-center gap-1.5 rounded px-2 py-1.5 text-muted hover:bg-panel hover:text-ink"
+        className="flex items-center gap-1.5 rounded px-2 py-1.5 text-muted hover:bg-hover hover:text-ink"
         {...figures.trigger}
       >
         <Shapes size={15} aria-hidden />

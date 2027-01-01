@@ -167,7 +167,7 @@ function List({ label, rows, onClose }: { label: string; rows: Row[][]; onClose(
                 onClose();
                 run();
               }}
-              className={`flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left hover:bg-panel focus-visible:bg-panel focus-visible:outline-none ${isInUse ? "text-accent" : ""}`}
+              className={`flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none ${isInUse ? "text-accent" : ""}`}
             >
               <span className={isInUse ? "" : "text-muted"}>{icon}</span>
               <span className="flex-1">{name}</span>

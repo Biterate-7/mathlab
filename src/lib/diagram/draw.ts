@@ -1,5 +1,5 @@
 import { drawPlot } from "@/lib/visualisation/plot-scene";
-import { PALETTE, type SceneItem, type Spot } from "@/lib/visualisation/scene";
+import { PALETTE, PAPER, type SceneItem, type Spot } from "@/lib/visualisation/scene";
 import type { GraphColor } from "@/lib/notebook/colors";
 import {
   TURN, along, areaOf, boxAround, centroid, chordsIn, distance, heading, insideAngles, middle, minus, plus, polar, quarter, ring, share, signedArea, size, sweep, times, unit,
@@ -87,7 +87,7 @@ export function drawObject(object: DiagramObject, { scale, resolved, marks, reac
 
   switch (shown.kind) {
     case "point":
-      if (object.kind !== "point" || object.isDot) items.push({ kind: "circle", ...at(spot(shown.at, scale)), radius: 3.4, fill: inkOf(style.color), stroke: "#ffffff", strokeWidth: 1.2 });
+      if (object.kind !== "point" || object.isDot) items.push({ kind: "circle", ...at(spot(shown.at, scale)), radius: 3.4, fill: inkOf(style.color), stroke: PAPER, strokeWidth: 1.2 });
       break;
     case "line": {
       const [a, b] = drawnEnds(shown, reach);
@@ -520,8 +520,8 @@ export function drawGrid({ left, right, bottom, top }: Box, scale: number, { has
     return lines;
   };
   if (hasGrid) {
-    items.push({ kind: "path", lines: rules(minor, major), stroke: "#f1f3f5", strokeWidth: 1 });
-    items.push({ kind: "path", lines: rules(major, null), stroke: "#e0e4e8", strokeWidth: 1 });
+    items.push({ kind: "path", lines: rules(minor, major), stroke: PALETTE.gridMinor, strokeWidth: 1 });
+    items.push({ kind: "path", lines: rules(major, null), stroke: PALETTE.gridMajor, strokeWidth: 1 });
   }
   if (!hasAxes) return items;
   // An axis that is out of view is drawn along the edge it is beyond.

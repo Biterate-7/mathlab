@@ -7,6 +7,7 @@ import type { Editor, Press } from "@/lib/diagram/editor";
 import type { Box, Pt } from "@/lib/diagram/geometry";
 import { needs, type Diagram, type DiagramObject, type DiagramSettings, type View } from "@/lib/diagram/model";
 import type { Shown as ShownObject } from "@/lib/diagram/resolve";
+import { onScreen } from "@/lib/theme/ink";
 import { PALETTE } from "@/lib/visualisation/scene";
 import { Item } from "@/components/visualisation/scene-svg";
 import { Overlay } from "./overlay";
@@ -335,8 +336,8 @@ function Ink({ editor }: { editor: Editor }) {
       const [item] = inked(ink.length === 1 ? [...ink, ink[0]!] : ink, PALETTE[color], Number(width), editor.diagram.view.scale);
       if (item?.kind !== "path") return;
       node.setAttribute("d", item.lines.map((line) => `M${line.map(([x, y]: Pt) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}${item.closed ? "Z" : ""}`).join(""));
-      node.setAttribute("fill", item.fill ?? "none");
-      node.setAttribute("stroke", item.stroke ?? "none");
+      node.setAttribute("fill", onScreen(item.fill ?? "none"));
+      node.setAttribute("stroke", onScreen(item.stroke ?? "none"));
       node.setAttribute("stroke-width", String(item.strokeWidth ?? 0));
     };
     const stop = editor.onInk(() => {

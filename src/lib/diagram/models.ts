@@ -1,6 +1,6 @@
 import { ONE, ZERO, plus as sumOf, times as product, toLatex, toNumber } from "@/lib/math/rational";
 import type { GraphColor } from "@/lib/notebook/colors";
-import { PALETTE, type SceneItem } from "@/lib/visualisation/scene";
+import { PALETTE, PAPER, type SceneItem } from "@/lib/visualisation/scene";
 import { TURN, areaOfPieces, centroid, intersect, ring, without, areaOf, type Pieces, type Pt } from "./geometry";
 import type { NewObject } from "./edit";
 import type { Measure } from "./measure";
@@ -118,7 +118,7 @@ function drawBars(model: Bars, sheet: Sheet) {
     sheet.slots.push({ key: `label:${r}`, outline: box(sheet.left, y, Math.max(from - sheet.left, 1), tall), text: row.label, label: `Name of bar ${r + 1}` });
     row.parts.forEach((part, p) => {
       const width = part.size * unit;
-      sheet.rect(x, y, width, tall, part.isShaded || part.color ? colorOf(model, part.color) : "#ffffff", part.isShaded ? strengthOf(model) : part.color ? 0.12 : 1);
+      sheet.rect(x, y, width, tall, part.isShaded || part.color ? colorOf(model, part.color) : PAPER, part.isShaded ? strengthOf(model) : part.color ? 0.12 : 1);
       if (part.text && (wide(part.text, sheet.size) < width + 4 || part.text.length < 3)) sheet.text(x + width / 2, y + tall / 2, part.text);
       sheet.slots.push({ key: `part:${r}:${p}`, outline: box(x, y, width, tall), text: part.text, label: `Part ${p + 1} of bar ${r + 1}`, isShadeable: true });
       x += width;
@@ -166,7 +166,7 @@ function drawArea(model: AreaModel, sheet: Sheet) {
     let x = x0;
     model.columns.forEach((column, c) => {
       const width = (column.size / across) * w;
-      sheet.rect(x, y, width, tall, "#ffffff", 1, undefined);
+      sheet.rect(x, y, width, tall, PAPER, 1, undefined);
       if (column.isShaded) sheet.rect(x, y, width, tall, PALETTE.blue, strengthOf(model), undefined);
       if (row.isShaded) sheet.rect(x, y, width, tall, PALETTE.red, strengthOf(model) * 0.9, undefined);
       sheet.rect(x, y, width, tall);
@@ -212,7 +212,7 @@ function drawNumberLine(model: NumberLine, sheet: Sheet) {
     const high = y - size * 0.95;
     sheet.line([[[a, high], [b, high]], ...(range.from === null ? [[[a + barb, high - barb * 0.7], [a, high], [a + barb, high + barb * 0.7]] as [number, number][]] : []), ...(range.to === null ? [[[b - barb, high - barb * 0.7], [b, high], [b - barb, high + barb * 0.7]] as [number, number][]] : [])], { stroke: color, strokeWidth: 2.4 });
     for (const [end, value, isOpen] of [[a, range.from, range.isFromOpen], [b, range.to, range.isToOpen]] as const) {
-      if (value !== null) sheet.items.push({ kind: "circle", x: end, y: high, radius: size * 0.3, fill: isOpen ? "#ffffff" : color, stroke: color, strokeWidth: 1.8 });
+      if (value !== null) sheet.items.push({ kind: "circle", x: end, y: high, radius: size * 0.3, fill: isOpen ? PAPER : color, stroke: color, strokeWidth: 1.8 });
     }
   });
   model.jumps.forEach((jump, i) => {
@@ -230,7 +230,7 @@ function drawNumberLine(model: NumberLine, sheet: Sheet) {
   });
   model.marks.forEach((mark, i) => {
     const at = x(mark.value);
-    sheet.items.push({ kind: "circle", x: at, y, radius: size * 0.33, fill: mark.isOpen ? "#ffffff" : color, stroke: mark.isOpen ? color : "#ffffff", strokeWidth: mark.isOpen ? 1.8 : 1 });
+    sheet.items.push({ kind: "circle", x: at, y, radius: size * 0.33, fill: mark.isOpen ? PAPER : color, stroke: mark.isOpen ? color : PAPER, strokeWidth: mark.isOpen ? 1.8 : 1 });
     sheet.text(at, y - size, mark.text, { color });
     sheet.slots.push({ key: `mark:${i}`, outline: box(at - size * 0.6, y - size * 1.6, size * 1.2, size * 2.2), text: mark.text, label: `Mark at ${rounded(mark.value, 4)}` });
     sheet.grips.push({ key: `mark:${i}`, at: [at, y], axis: "x" });
@@ -258,7 +258,7 @@ function drawVenn(model: Venn, sheet: Sheet) {
   const { left, top, width, height, size } = sheet;
   const { rings, circles } = vennRings(model, sheet);
   const frame = box(left, top, width, height);
-  sheet.rect(left, top, width, height, "#ffffff", 1);
+  sheet.rect(left, top, width, height, PAPER, 1);
   const pieces = vennParts(model.sets.length).map((key) => {
     const [inside, outside] = [rings.filter((_, i) => key.includes(String(i))), rings.filter((_, i) => !key.includes(String(i)))];
     return { key, pieces: outside.reduce<Pieces>((left_, one) => without(left_, [one]), inside.reduce<Pieces>((all, one) => intersect(all, [one]), [frame])) };
@@ -316,7 +316,7 @@ function drawTable(model: TwoWayTable, sheet: Sheet) {
   const [columns, rows] = [model.columns.length + (model.hasTotals ? 1 : 0), model.rows.length + (model.hasTotals ? 1 : 0)];
   const [w, h] = [(width - head) / columns, height / (rows + 1)];
   const totals = tableTotals(model);
-  sheet.rect(left, top, width, height, "#ffffff", 1);
+  sheet.rect(left, top, width, height, PAPER, 1);
   sheet.rect(left, top, width, h, PALETTE.panel, 1);
   if (model.hasTotals) sheet.rect(left + width - w, top, w, height, PALETTE.panel, 0.7, undefined);
   sheet.line([

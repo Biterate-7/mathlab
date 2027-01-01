@@ -10,7 +10,7 @@ import { MathStatic } from "@/components/math/math-static";
 
 const small = "inline-flex h-7 items-center justify-center rounded-md px-2.5 font-medium whitespace-nowrap disabled:opacity-40";
 const QUIET = `${small} border border-line-strong hover:bg-panel-strong`;
-const MAIN = `${small} bg-accent text-white hover:bg-[#2a62a6]`;
+const MAIN = `${small} bg-accent-fill text-white hover:bg-accent-fill-hover`;
 const MOST_SHOWN = 3;
 
 /** Something that can be made of a drawing. The first is what the Enter key means as well. */
