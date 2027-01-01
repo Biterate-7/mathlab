@@ -6,6 +6,7 @@ import { GraphStore } from "@/lib/grapher/project/store";
 import { Session } from "@/lib/grapher/runtime/session";
 import { workspace } from "@/lib/store";
 import { addOpenGraph } from "@/lib/store/open-graphs";
+import { useTheme } from "@/lib/theme/store";
 
 /** One graph on the page, at work for as long as its block is there. */
 class Opening {
@@ -42,10 +43,14 @@ class Opening {
     const store = new GraphStore(graph);
     const unlink = linkGraph(store, { read, write: (change) => workspace.updateBlock(blockId, "graph", change), subscribe: (listener) => workspace.store.subscribe(listener) });
     const session = new Session(store);
+    const wear = () => session.wear(useTheme.getState().theme);
+    wear();
+    const unfollow = useTheme.subscribe(wear);
     const remove = addOpenGraph(blockId, { selected: () => session.selected, save: () => session.flush() });
     this.session = session;
     this.close = () => {
       remove();
+      unfollow();
       // What was still moving is written as it closes, so the notebook has to hear of it until then.
       session.dispose();
       unlink();

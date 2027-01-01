@@ -71,7 +71,7 @@ export function Popover({
     <div
       ref={ref}
       popover={mode}
-      className={`rounded-lg border border-line bg-canvas shadow-pop ${className}`}
+      className={`elevated rounded-lg border border-line bg-canvas shadow-pop ${className}`}
     >
       {children}
     </div>

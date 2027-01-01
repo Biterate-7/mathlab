@@ -7,6 +7,7 @@ import { paintPlane } from "@/lib/grapher/render/plane";
 import { ScenePen } from "@/lib/grapher/render/scene-pen";
 import { layersOf, picturesOf, stepsOf } from "@/lib/grapher/runtime/layers";
 import { Session } from "@/lib/grapher/runtime/session";
+import type { Theme } from "@/lib/theme/theme";
 import type { Scene, SceneItem } from "./scene";
 
 export interface WorkedGraph {
@@ -22,10 +23,11 @@ const SHARPNESS = 3;
 /**
  * A graph drawn once, for paper and for earlier versions of a page. It is the
  * graph itself that is opened, worked out and painted, exactly as it is on the
- * page, only onto white and with nothing to take hold of.
+ * page, only onto white and with nothing to take hold of. On a dark page it
+ * is drawn for that instead.
  */
-export async function workOutGraph(content: Graph, width: number, height: number): Promise<WorkedGraph> {
-  const session = new Session(new GraphStore({ ...content, settings: { ...content.settings, theme: "light" } }));
+export async function workOutGraph(content: Graph, width: number, height: number, theme: Theme = "light"): Promise<WorkedGraph> {
+  const session = new Session(new GraphStore({ ...content, settings: { ...content.settings, theme } }));
   try {
     session.setSize({ width, height });
     await session.whenStill();
@@ -36,7 +38,7 @@ export async function workOutGraph(content: Graph, width: number, height: number
       const latex = item.type === "expression" ? item.latex : statement?.node ? toLatex(statement.node) : "";
       if (!latex.trim()) return [];
       const problem = statement?.problem?.message ?? session.failure(item.id);
-      return [{ latex, color: problem || !statement || statement.plots.length === 0 ? null : shadeOf(item.color, "light"), problem }];
+      return [{ latex, color: problem || !statement || statement.plots.length === 0 ? null : shadeOf(item.color, theme), problem }];
     });
     const items = graph.settings.dimension === 3 ? await inSpace(session) : await onPlane(session);
     return { key, scene: items && { width, height, label: content.title || "Graph", items } };
@@ -50,7 +52,7 @@ async function onPlane(session: Session): Promise<SceneItem[]> {
   const loaded = new Map(await Promise.all([...new Set(pictures.map((p) => p.source))].map(async (source) => [source, await asPng(source)] as const)));
   const pen = new ScenePen((image) => [...loaded.values()].find((one) => one?.image === image)?.png ?? "");
   paintPlane(pen, {
-    view: session.view, size: session.size, settings: session.store.graph.settings, steps: stepsOf(session),
+    view: session.view, size: session.size, settings: session.shownSettings, steps: stepsOf(session),
     layers: layersOf(session), pictures, imageOf: (source) => loaded.get(source)?.image ?? null,
   });
   return pen.items;
@@ -82,7 +84,7 @@ async function inSpace(session: Session): Promise<SceneItem[] | null> {
     const painter = new SpacePainter(() => {}, SHARPNESS);
     try {
       painter.resize(session.size);
-      painter.setScene(layersOf(session), graph.space, graph.settings);
+      painter.setScene(layersOf(session), graph.space, session.shownSettings);
       painter.render(graph.space);
       const pen = new ScenePen();
       paintLabels(pen as Pen, painter, session, graph.space);

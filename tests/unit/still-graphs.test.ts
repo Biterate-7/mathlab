@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { curveLayer, piecesOf, regionLayer } from "@/lib/graph/curves";
 import { tracePoint } from "@/lib/graph/view";
+import { GROUNDS, shadeOf } from "@/lib/grapher/project/colors";
 import { newExpression, newGraph, type Graph } from "@/lib/grapher/project/model";
 import { GraphStore } from "@/lib/grapher/project/store";
 import { paintPlane } from "@/lib/grapher/render/plane";
@@ -45,6 +46,12 @@ describe("a graph drawn once", () => {
     const [light, dark] = await Promise.all([still(graph), still({ ...graph, settings: { ...graph.settings, theme: "dark" } })]);
     expect(dark.scene).toEqual(light.scene);
   });
+  it("is drawn for a dark page where that is asked for, in the colours the graph itself would have", async () => {
+    const { scene, key } = await workOutGraph(newGraph({ items: lines("y=x") }), 500, 500, "dark");
+    expect(key[0]!.color).toBe(shadeOf("blue", "dark"));
+    expect(strokes(scene!.items, shadeOf("blue", "dark")).length).toBeGreaterThan(0);
+    expect(scene!.items[0]).toMatchObject({ fill: GROUNDS.dark.paper });
+  });
   it("shades a region", async () => {
     const { scene } = await still({ items: lines("y>x") });
     expect(scene!.items.some((item) => item.kind === "path" && item.fill)).toBe(true);
@@ -62,7 +69,7 @@ describe("a graph drawn once", () => {
     session.setSize({ width: 500, height: 500 });
     await session.whenStill();
     const pen = new ScenePen();
-    paintPlane(pen, { view: session.view, size: session.size, settings: session.store.graph.settings, steps: stepsOf(session), layers: layersOf(session), pictures: picturesOf(session), imageOf: () => null });
+    paintPlane(pen, { view: session.view, size: session.size, settings: session.shownSettings, steps: stepsOf(session), layers: layersOf(session), pictures: picturesOf(session), imageOf: () => null });
     session.dispose();
     expect(scene!.items).toEqual(pen.items);
   });

@@ -31,6 +31,7 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/notebook` | The data model, and `workspace-api.ts`, the way in for code that reads or changes notebooks by ID |
 | `src/lib/persistence` | IndexedDB storage, migrations, autosave and crash recovery |
 | `src/lib/store` | Application state |
+| `src/lib/theme` | Light, dark and system: the choice, the script that applies it before the first paint, and what drawings' colours are on screen |
 | `src/lib/math` | Parsing, algebra and exact answers, in a worker |
 | `src/lib/visualisation` | Figures: what each works out, how it is drawn as a list of shapes, and playing it through time |
 | `src/lib/space` | 3D: meshes, the camera, the three.js view, and a flat drawing for when WebGL is missing |
@@ -49,6 +50,14 @@ To add a kind of block, define its content in `model.ts` and `block-definitions.
 To add a kind of figure, define its settings in `figures.ts` and `figure-definitions.ts`, work it out in `lib/math`, and draw it in `figure-scenes.ts`. The page, version history and PDF all draw from there.
 
 To change a stored format, raise `RECORD_VERSION` and add a step to `MIGRATIONS` in `records.ts`.
+
+## Colours
+
+Every colour in the interface is a variable in `src/app/globals.css`, which also holds the dark theme. Use `bg-canvas`, `text-muted` and so on, never a colour itself. What floats over the page is given the class `elevated`, which makes it and everything in it lighter in the dark.
+
+A graph has the page's colours unless it is given its own, which its block then takes on through `data-theme`. It is painted on a canvas, where variables can't be used, so the painter is told which theme it is (`session.theme`).
+
+Drawings take their colours from `PALETTE` in `src/lib/visualisation/scene.ts`, which are the ones for white paper, and pass through `onScreen` on their way to the screen. To add one, give it a `--draw-…` value in the dark theme too. A PDF is always set on white, and its preview shows it that way.
 
 ## Fonts
 

@@ -49,7 +49,7 @@ describe("graphs of a page from before", () => {
     expect(contentOf(block)).toMatchObject({
       items: [{ id: "expr_1", latex: "y=x^2", color: "orange", isHidden: false, hasLabel: true }, { id: "expr_2", latex: "y=\\sin(x)", color: "graphite", isHidden: true, hasLabel: false }],
       view: { x: [-2, 4], y: [-1, 5] }, home: { x: [-2, 4], y: [-1, 5] },
-      settings: { grid: "none", hasAxes: false, hasNumbers: true, isLocked: false, theme: "light" }, height: 500,
+      settings: { grid: "none", hasAxes: false, hasNumbers: true, isLocked: false, theme: "app" }, height: 500,
     });
   });
   it("are the same graph every time they are read", () => expect(old(content)).toEqual(old(structuredClone(content))));
@@ -85,7 +85,7 @@ describe("graphs kept outside notebooks", () => {
     expect(contentOf(ws.state.blocks[id!])).toMatchObject({
       title: "Waves", items: [{ latex: "y=ax" }, { latex: "a=2", fields: { min: "0", max: "5" } }], view: { x: [-3, 3], y: [-2, 2] }, seed: 7,
       // Dark was what they all were unless it was changed. A page is white.
-      settings: { isDegrees: true, theme: "light" },
+      settings: { isDegrees: true, theme: "app" },
     });
   });
   it("are only moved once", async () => {

@@ -98,7 +98,7 @@ function Layout() {
   };
 
   return (
-    <div ref={root} data-graph-editor data-theme={theme} className="my-1 rounded-md border border-line bg-canvas text-ink focus-within:border-line-strong" onKeyDown={onKeyDown}>
+    <div ref={root} data-graph-editor data-theme={theme === "app" ? undefined : theme} className="my-1 rounded-md border border-line bg-canvas text-ink focus-within:border-line-strong" onKeyDown={onKeyDown}>
       <GraphStage id={blockId} hasBar={false}>
         <div className="@container/graph flex h-full flex-col">
           <Bar painter={painter} />

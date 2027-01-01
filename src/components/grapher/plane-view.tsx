@@ -84,20 +84,18 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
       const pen = sharp(over.current, session);
       if (!pen) return;
       pen.clearRect(0, 0, session.size.width, session.size.height);
-      const { graph } = session.store;
       const { trace, pins, panel, picked, tool: held } = board.getState();
       const traced = trace && layers().find((l) => l.id === trace.id);
       paintOver(pen as Pen, {
-        view: session.view, size: session.size, settings: graph.settings, features: features(), hovered: hovered.current,
-        asymptotes: panel === "analysis" && session.findings ? session.findings.found.asymptotes : [], pins, trace: traced ? trace : null, traceColor: traced?.color ?? shadeOf("blue", graph.settings.theme),
+        view: session.view, size: session.size, settings: session.shownSettings, features: features(), hovered: hovered.current,
+        asymptotes: panel === "analysis" && session.findings ? session.findings.found.asymptotes : [], pins, trace: traced ? trace : null, traceColor: traced?.color ?? shadeOf("blue", session.theme),
         pointer: pointer.current, picked: pickedPlaces(session, picked), isConstructing: held !== null, isOpenEnded: held !== null && (toolNamed(held).isOpenEnded ?? false),
       });
     });
     const paintAll = onceAFrame(() => {
       const pen = sharp(base.current, session);
       if (!pen) return;
-      const { settings } = session.store.graph;
-      paintPlane(pen as Pen, { view: session.view, size: session.size, settings, steps: stepsOf(session), layers: layers(), pictures: picturesOf(session), imageOf: (source) => imageOf(source, () => session.paint()) });
+      paintPlane(pen as Pen, { view: session.view, size: session.size, settings: session.shownSettings, steps: stepsOf(session), layers: layers(), pictures: picturesOf(session), imageOf: (source) => imageOf(source, () => session.paint()) });
       paintTop();
     });
     top.current = paintTop;
@@ -428,7 +426,7 @@ function ToolHint() {
   if (!tool) return null;
   const { label, steps, isOpenEnded } = toolNamed(tool);
   return (
-    <div data-panel className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
+    <div data-panel className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 elevated rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
       <strong className="font-medium">{label}</strong>
       <span className="text-muted">{steps[isOpenEnded ? 0 : picked.length]?.says}</span>
       <IconButton label="Put the tool away" onClick={() => takeTool(board, null)}><X size={14} /></IconButton>
@@ -454,7 +452,7 @@ function Inspector() {
   const letter = trace && trace.t !== null ? (session.statement(trace.id)?.plots[0]?.p === "polar" ? "θ" : "t") : null;
   const gradient = trace ? gradientAt(session, trace) : null;
   return (
-    <div data-panel className="absolute bottom-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
+    <div data-panel className="absolute bottom-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center gap-x-4 gap-y-1 elevated rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
       <span className="text-muted">{trace ? shortName(session, trace.item) || "Curve" : pin!.what}</span>
       <span className="font-medium tabular-nums">{placeText(at.x, at.y, settings)}</span>
       {letter && trace?.t !== null && <span className="tabular-nums"><span className="text-muted">{letter} = </span>{plainNumber(trace!.t!, settings.precision)}</span>}

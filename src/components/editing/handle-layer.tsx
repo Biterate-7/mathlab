@@ -1,6 +1,7 @@
 "use client";
 
 import type { Handle } from "@/lib/editing/handles";
+import { onScreen } from "@/lib/theme/ink";
 
 /** The marks on a graph that can be taken hold of. Which one the pointer is on is shown with its name and value. */
 export function HandleLayer({ handles, at, width }: { handles: readonly Handle[]; at: { id: string; isHeld: boolean } | null; width: number }) {
@@ -18,7 +19,8 @@ export function HandleLayer({ handles, at, width }: { handles: readonly Handle[]
 }
 
 function Mark({ handle, spot, state, width }: { handle: Handle; spot: NonNullable<Handle["spot"]>; state: "idle" | "over" | "held"; width: number }) {
-  const { label, value, color = "var(--color-accent)", look = "dot", moves = "both" } = handle;
+  const { label, value, look = "dot", moves = "both" } = handle;
+  const color = onScreen(handle.color ?? "var(--color-accent)");
   const isOn = state !== "idle";
   return (
     <div className="absolute" style={{ left: spot.left, top: spot.top }} data-handle={label} data-state={state}>
@@ -34,7 +36,7 @@ function Mark({ handle, spot, state, width }: { handle: Handle; spot: NonNullabl
         />
       )}
       {isOn && (
-        <span className={`absolute rounded border border-line bg-canvas px-1.5 py-0.5 text-xs whitespace-nowrap tabular-nums shadow-sm ${spot.left > width - 190 ? "right-5" : "left-5"} ${spot.top < 40 ? "top-4" : "bottom-4"}`}>
+        <span className={`elevated absolute rounded border border-line bg-canvas px-1.5 py-0.5 text-xs whitespace-nowrap tabular-nums shadow-sm ${spot.left > width - 190 ? "right-5" : "left-5"} ${spot.top < 40 ? "top-4" : "bottom-4"}`}>
           {label}
           {value && <span className="ml-1.5 text-muted">{value}</span>}
         </span>

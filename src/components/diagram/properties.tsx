@@ -43,7 +43,7 @@ export function Properties({ blockId, editor, diagram, shown, onDone }: { blockI
   if (placed.of !== of) setPlaced({ of, isLeft: isOnTheRight(editor, shown, refs) });
   const title = refs.length === 1 ? headingOf(parts, refs[0]!) : `${refs.length} things chosen`;
   return (
-    <section aria-label="Properties" className={`absolute top-2.5 flex w-64 ${placed.isLeft ? "left-2.5 max-h-[calc(100%-4rem)]" : "right-2.5 max-h-[calc(100%-1.25rem)]"} flex-col overflow-hidden rounded-md border border-line bg-canvas text-[13px] shadow-sm`}>
+    <section aria-label="Properties" className={`elevated absolute top-2.5 flex w-64 ${placed.isLeft ? "left-2.5 max-h-[calc(100%-4rem)]" : "right-2.5 max-h-[calc(100%-1.25rem)]"} flex-col overflow-hidden rounded-md border border-line bg-canvas text-[13px] shadow-sm`}>
       <header className="flex h-9 shrink-0 items-center gap-1 border-b border-line pr-1.5 pl-3">
         <h3 className="min-w-0 flex-1 truncate font-medium">{title}</h3>
         <IconButton label={isOpen ? "Hide the properties" : "Show the properties"} aria-expanded={isOpen} className="size-6" onClick={() => setOpen(!isOpen)}>

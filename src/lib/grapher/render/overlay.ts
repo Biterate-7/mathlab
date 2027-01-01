@@ -1,6 +1,6 @@
 import { plainNumber } from "../engine/write";
 import { GROUNDS, shadeOf } from "../project/colors";
-import type { GraphSettings, View } from "../project/model";
+import type { GraphSettings, ShownSettings, View } from "../project/model";
 import type { CurveHit } from "../runtime/hits";
 import { scaleOf, type Size } from "../runtime/view";
 import type { Asymptote, Feature, FeatureKind } from "../sampling/features";
@@ -13,7 +13,7 @@ export const FEATURE_NAMES: Record<FeatureKind, string> = { zero: "Zero", interc
 export interface Over {
   view: View;
   size: Size;
-  settings: GraphSettings;
+  settings: ShownSettings;
   /** Points of interest on the selected line. */
   features: readonly Feature[];
   hovered: Feature | null;

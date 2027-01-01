@@ -5,6 +5,7 @@ import { onceAFrame } from "@/lib/grapher/runtime/soon";
 import { windowFor } from "@/lib/grapher/runtime/view";
 import type { Window } from "@/lib/grapher/sampling/curve";
 import type { Viewport } from "@/lib/notebook/model";
+import { inkOn } from "@/lib/theme/ink";
 import { curveLayer, regionLayer, settingsOf } from "./curves";
 import { nearestOnPath } from "./path";
 import type { Curve, GraphView, GraphViewOptions, Region, TracePoint } from "./types";
@@ -22,7 +23,9 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
   if (!pen) throw new Error("This browser can’t draw on a canvas.");
   host.append(canvas);
 
-  let { display } = options;
+  let { display, theme } = options;
+  // A canvas can't be coloured by variables, so what they come to is read for it.
+  let ink = inkOn(host);
   let [width, height] = [host.clientWidth, host.clientHeight];
   let curves: Curve[] = [];
   let regions: Region[] = [];
@@ -51,7 +54,7 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
     const [wide, tall] = [Math.round(width * ratio), Math.round(height * ratio)];
     if (canvas.width !== wide || canvas.height !== tall) [canvas.width, canvas.height] = [wide, tall];
     pen.setTransform(ratio, 0, 0, ratio, 0, 0);
-    paintPlane(pen as Pen, { view, size, settings: settingsOf(display), steps: { x: null, y: null }, layers: [...filled, ...layers], pictures: [], imageOf: () => null });
+    paintPlane(pen as Pen, { view, size, settings: settingsOf(display, theme), steps: { x: null, y: null }, layers: [...filled, ...layers].map((layer) => ({ ...layer, color: ink(layer.color) })), pictures: [], imageOf: () => null });
   };
   const paintSoon = onceAFrame(paint);
 
@@ -107,6 +110,12 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
       display = next;
       paintSoon();
       if (isEqualized) navigate(fit(viewport));
+    },
+    setTheme(next) {
+      if (next === theme) return;
+      theme = next;
+      ink = inkOn(host);
+      paintSoon();
     },
     setViewport(next) {
       viewport = fit(next);

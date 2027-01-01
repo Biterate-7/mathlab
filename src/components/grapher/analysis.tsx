@@ -97,7 +97,7 @@ function Features({ title, points: all }: { title: string; points: readonly Feat
       </div>
       <ul>
         {points.slice(0, 40).map((point) => (
-          <li key={placeText(point.x, point.y, settings)} className="flex items-center justify-between gap-2 rounded hover:bg-panel">
+          <li key={placeText(point.x, point.y, settings)} className="flex items-center justify-between gap-2 rounded hover:bg-hover">
             <button type="button" title="Show on the graph" className="flex-1 rounded px-1 py-0.5 text-left tabular-nums" onClick={() => board.setState(({ pins }) => ({ pins: [...pins.filter((p) => p.x !== point.x || p.y !== point.y), { x: point.x, y: point.y, what: FEATURE_NAMES[point.kind], of: point.of }], said: `${FEATURE_NAMES[point.kind]} at ${placeText(point.x, point.y, settings)}` }))}>
               {placeText(point.x, point.y, settings)}
             </button>

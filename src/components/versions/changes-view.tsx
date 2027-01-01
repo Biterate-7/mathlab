@@ -10,7 +10,7 @@ import { Diagrams, StaticBlock } from "@/components/static/static-block";
 import { WithMath } from "@/components/visualisation/controls";
 
 const WORDS = { added: "Added", removed: "Removed", changed: "Changed", moved: "Moved" } as const;
-const TONES = { added: "text-[#2a7a4b]", removed: "text-danger", changed: "text-accent", moved: "text-muted" } as const;
+const TONES = { added: "text-success", removed: "text-danger", changed: "text-accent", moved: "text-muted" } as const;
 
 export function ChangesView({ diff }: { diff: Diff }) {
   if (isUnchanged(diff)) return <p className="py-6 text-muted">There are no differences.</p>;

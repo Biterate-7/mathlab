@@ -1,5 +1,6 @@
 import type { Plot } from "@/lib/math/plot";
 import type { Viewport } from "@/lib/notebook/model";
+import type { Theme } from "@/lib/theme/theme";
 
 /** A curve that a figure has worked out for itself, to be drawn as those of a graph are. */
 export interface Curve {
@@ -40,6 +41,8 @@ export interface GraphView {
   setCurves(curves: Curve[]): void;
   setRegions(regions: Region[]): void;
   setDisplay(display: GraphDisplay): void;
+  /** Once the page has it already, as the colours are read from there. */
+  setTheme(theme: Theme): void;
   setViewport(viewport: Viewport): void;
   getViewport(): Viewport;
   /** Factors below 1 zoom in. `at` is in pixels and stays put; it defaults to the centre. */
@@ -54,6 +57,7 @@ export interface GraphView {
 export interface GraphViewOptions {
   viewport: Viewport;
   display: GraphDisplay;
+  theme: Theme;
   /** Called when the person pans or zooms, not when the app sets the viewport. */
   onNavigate(viewport: Viewport): void;
 }

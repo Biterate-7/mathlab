@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 31 December 2026, after making the graphing engine part of the notebook.
+Last updated 1 January 2027, after adding the dark theme and making the graphing engine part of the notebook.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -19,6 +19,7 @@ to a server.
 | 3D | Cube, cuboid, sphere, cylinder, cone, plane, and surfaces z = f(x, y). Measurements, cross-sections, camera. |
 | Editing tools | On the graph itself, with a mouse, a pen or a finger. Navigate, grab, rotate and deform; drawing that is put right into lines, shapes, functions or a smooth curve. See `src/lib/editing/README.md`. |
 | Version history | Named commits, comparison of any two versions, restore. A commit of the current state is made before a restore. |
+| Appearance | Light, dark, or whichever the device uses. Chosen in Settings, and remembered in this browser. |
 | PDF export | Full notebook, clean notes and study edition, on A4 or Letter, for a notebook or one page, with a preview. |
 
 ## Mathematics
@@ -98,8 +99,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 3039 pass |
-| Browser, production build | All 94 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 3053 pass |
+| Browser, production build | All 100 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.

@@ -64,5 +64,5 @@ export function GraphTools({ id, onZoomIn, onZoomOut, onReset, onFit, canEdit = 
 }
 
 function Tools({ children }: { children: ReactNode }) {
-  return <div className="flex flex-col rounded border border-line bg-canvas/95">{children}</div>;
+  return <div className="elevated flex flex-col rounded border border-line bg-canvas/95">{children}</div>;
 }

@@ -1,6 +1,6 @@
 import type { Pt, Shape } from "../engine/values";
 import { GROUNDS, type Ground } from "../project/colors";
-import type { GraphSettings, Style, View } from "../project/model";
+import type { GraphSettings, ShownSettings, Style, View } from "../project/model";
 import type { Layer, Mark, Picture } from "../runtime/layers";
 import { scaleOf, type Scale, type Size } from "../runtime/view";
 import type { Fill } from "../sampling/area";
@@ -11,7 +11,7 @@ import { ticksFor, type Ticks } from "./ticks";
 export interface Scene {
   view: View;
   size: Size;
-  settings: GraphSettings;
+  settings: ShownSettings;
   /** Steps set by hand, worked out, or null. */
   steps: { x: number | null; y: number | null };
   layers: readonly Layer[];
@@ -60,7 +60,7 @@ function pictures(pen: Pen, scene: Scene, scale: Scale, isBehind: boolean): void
 /** Half a pixel off, so that a thin line fills one pixel instead of half of two. */
 const crisp = (v: number): number => Math.round(v) + 0.5;
 
-export const ticksOf = ({ view, size, settings, steps }: Pick<Scene, "view" | "size" | "settings" | "steps">): { x: Ticks; y: Ticks } => {
+export const ticksOf = ({ view, size, settings, steps }: Pick<Scene, "view" | "size" | "steps"> & { settings: GraphSettings }): { x: Ticks; y: Ticks } => {
   const wish = { divisions: settings.divisions, isPi: settings.isPi && !settings.isDegrees };
   const apart = 78 * settings.textSize ** 0.5;
   return { x: ticksFor(view.x, size.width, { ...wish, step: steps.x }, apart), y: ticksFor(view.y, size.height, { ...wish, step: steps.y, isPi: false }, apart * 0.82) };

@@ -64,13 +64,13 @@ export function RoomButtons({ blockId }: { blockId: string }) {
 const ZOOM_STEP = 1.3;
 export function ZoomButtons({ blockId, editor }: { blockId: string; editor: Editor }) {
   const isFull = useStage((s) => modeOf(s, blockId)) === "screen";
-  const button = "flex size-7 items-center justify-center text-muted hover:bg-panel hover:text-ink";
+  const button = "flex size-7 items-center justify-center text-muted hover:bg-hover hover:text-ink";
   return (
-    <div role="group" aria-label="View" className="absolute bottom-2.5 left-2.5 flex overflow-hidden rounded-md border border-line bg-canvas shadow-sm">
+    <div role="group" aria-label="View" className="elevated absolute bottom-2.5 left-2.5 flex overflow-hidden rounded-md border border-line bg-canvas shadow-sm">
       <button type="button" aria-label="Zoom out" title="Zoom out (−)" className={button} onClick={() => editor.zoomBy(1 / ZOOM_STEP)}><Minus size={14} /></button>
       <button type="button" aria-label="Zoom in" title="Zoom in (+)" className={button} onClick={() => editor.zoomBy(ZOOM_STEP)}><Plus size={14} /></button>
       <button type="button" aria-label="Show everything" title="Show everything (0)" className={button} onClick={() => editor.fit()}><Scan size={14} /></button>
-      {isFull && <button type="button" className="border-l border-line px-2.5 text-[13px] text-muted hover:bg-panel hover:text-ink" onClick={leaveFullScreen}>Leave full screen</button>}
+      {isFull && <button type="button" className="border-l border-line px-2.5 text-[13px] text-muted hover:bg-hover hover:text-ink" onClick={leaveFullScreen}>Leave full screen</button>}
     </div>
   );
 }

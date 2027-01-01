@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createId } from "@/lib/id";
-import { CURVE_COLORS, type CurveColor } from "./colors";
+import { CURVE_COLORS, LOOKS, type CurveColor, type Theme } from "./colors";
 
 /**
  * A graph, as it is kept in its block of a page. Everything in it is what the
@@ -101,7 +101,8 @@ export const settingsSchema = z.object({
   dimension: z.union([z.literal(2), z.literal(3)]).catch(2),
   isDegrees: z.boolean().catch(false),
   isComplex: z.boolean().catch(false),
-  theme: z.enum(["dark", "light", "contrast"]).catch("light"),
+  /** Its colours. */
+  theme: z.enum(LOOKS).catch("app"),
   grid: z.enum(["none", "major", "all", "polar"]).catch("all"),
   hasAxes: z.boolean().catch(true),
   hasNumbers: z.boolean().catch(true),
@@ -121,8 +122,10 @@ export const settingsSchema = z.object({
   isLocked: z.boolean().catch(true),
 });
 export type GraphSettings = z.infer<typeof settingsSchema>;
+/** As they are when something is drawn, by which time it is known which colours the app has. */
+export type ShownSettings = GraphSettings & { theme: Theme };
 export const DEFAULT_SETTINGS: GraphSettings = {
-  dimension: 2, isDegrees: false, isComplex: false, theme: "light", grid: "all", hasAxes: true, hasNumbers: true, hasOrigin: true, hasArrows: false, hasCrosshair: false, xLabel: "", yLabel: "", zLabel: "", xStep: "", yStep: "", divisions: 0, isPi: false, precision: 6, textSize: 1, isLocked: true,
+  dimension: 2, isDegrees: false, isComplex: false, theme: "app", grid: "all", hasAxes: true, hasNumbers: true, hasOrigin: true, hasArrows: false, hasCrosshair: false, xLabel: "", yLabel: "", zLabel: "", xStep: "", yStep: "", divisions: 0, isPi: false, precision: 6, textSize: 1, isLocked: true,
 };
 
 /** How tall the graph is on its page, in pixels. */
@@ -156,7 +159,11 @@ function distinct(items: readonly Item[]): Item[] {
   });
 }
 
-/** How graphs are written in links and files. 1 is from when graphs were kept apart from notebooks, and was dark unless it was changed. */
+/**
+ * How graphs are written in links and files. 1 is from when graphs were kept
+ * apart from notebooks. Dark was then how they all began, so it doesn't count
+ * as having been chosen.
+ */
 export const GRAPH_VERSION = 2;
 const carriedSchema = z.object({ version: z.union([z.literal(1), z.literal(GRAPH_VERSION)]), items: z.array(z.unknown()).max(MOST_ITEMS), ...parts });
 /** Reads a graph from a link or a file. Damaged lines are left out and counted, rather than losing all the others. */

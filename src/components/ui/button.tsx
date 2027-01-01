@@ -22,9 +22,9 @@ export function IconButton({
 }
 
 const variants = {
-  primary: "bg-accent text-white hover:bg-[#163e6e]",
-  danger: "bg-danger text-white hover:bg-[#8c211a]",
-  quiet: "border border-line-strong bg-canvas hover:bg-panel",
+  primary: "bg-accent-fill text-white hover:bg-accent-fill-hover",
+  danger: "bg-danger-fill text-white hover:bg-danger-fill-hover",
+  quiet: "border border-line-strong bg-canvas hover:bg-hover",
 };
 
 export function Button({

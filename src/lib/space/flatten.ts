@@ -1,5 +1,5 @@
 import type { Camera, Vector } from "@/lib/notebook/figures";
-import type { Scene, SceneItem, Spot } from "@/lib/visualisation/scene";
+import type { Lit, Scene, SceneItem, Spot } from "@/lib/visualisation/scene";
 import { lightFrom, projector } from "./camera";
 import { cross, dot, subtract, unit } from "./geometry";
 import { settled, settledLabels, type SpaceScene } from "./space-scene";
@@ -20,9 +20,10 @@ export function flatten(scene: SpaceScene, camera: Camera, width: number, height
       const corners = [flat[a]!, flat[b]!, flat[c]!];
       const lines: Spot[][] = [corners.map(({ x, y }) => [x, y])];
       const normal = unit(cross(subtract(mesh.points[b]!, mesh.points[a]!), subtract(mesh.points[c]!, mesh.points[a]!)));
-      const fill = shade(color, Math.abs(dot(normal, light)));
+      const lit = litBy(color, Math.abs(dot(normal, light)));
+      const fill = shade(lit);
       const depth = (corners[0]!.depth + corners[1]!.depth + corners[2]!.depth) / 3;
-      pieces.push({ depth, item: { kind: "path", lines, closed: true, fill, fillOpacity: opacity, ...(opacity === 1 ? { stroke: fill, strokeWidth: 0.6 } : {}) } });
+      pieces.push({ depth, item: { kind: "path", lines, closed: true, fill, lit, fillOpacity: opacity, ...(opacity === 1 ? { stroke: fill, strokeWidth: 0.6 } : {}) } });
     }
   }
   // Nudged forward, so an edge shows on the faces it belongs to but not through the ones in front.
@@ -54,11 +55,15 @@ export function labelItems(space: SpaceScene, camera: Camera, width: number, hei
 }
 
 /** Between a dark and a light tint of a colour, by how squarely it faces the light. */
-export function shade(color: string, facing: number): string {
+function litBy(color: string, facing: number): Lit {
   const amount = 0.5 + 0.62 * facing;
+  return amount <= 1 ? { color, mix: "black", share: 1 - amount } : { color, mix: "white", share: Math.min(1, (amount - 1) * 1.6) };
+}
+
+export function shade({ color, mix, share }: Lit): string {
+  const target = mix === "black" ? 0 : 255;
   return `#${[1, 3, 5].map((i) => {
     const channel = parseInt(color.slice(i, i + 2), 16);
-    const value = amount <= 1 ? channel * amount : channel + (255 - channel) * Math.min(1, (amount - 1) * 1.6);
-    return Math.round(Math.min(255, value)).toString(16).padStart(2, "0");
+    return Math.round(channel + (target - channel) * share).toString(16).padStart(2, "0");
   }).join("")}`;
 }

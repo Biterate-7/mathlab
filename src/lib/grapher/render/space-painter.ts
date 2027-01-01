@@ -6,7 +6,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import { GROUNDS } from "../project/colors";
-import type { GraphSettings, SpaceView } from "../project/model";
+import type { ShownSettings, SpaceView } from "../project/model";
 import type { Layer } from "../runtime/layers";
 import type { Size } from "../runtime/view";
 import type { Box, DrawnInSpace } from "../sampling/space";
@@ -66,7 +66,7 @@ export class SpacePainter {
 
   // ------------------------------------------------------------- the scene
 
-  setScene(layers: readonly Layer[], view: SpaceView, settings: GraphSettings): void {
+  setScene(layers: readonly Layer[], view: SpaceView, settings: ShownSettings): void {
     const box = boxOf(view);
     const frameKey = JSON.stringify([box, settings.grid, settings.hasAxes, settings.hasNumbers, settings.theme, settings.xLabel, settings.yLabel, settings.zLabel, settings.isPi]);
     const isMoved = frameKey !== this.frameKey;
@@ -86,7 +86,7 @@ export class SpacePainter {
     }
     for (const layer of layers) this.put(layer, isMoved, settings);
   }
-  private put(layer: Layer, isMoved: boolean, settings: GraphSettings): void {
+  private put(layer: Layer, isMoved: boolean, settings: ShownSettings): void {
     const look = JSON.stringify([layer.color, layer.style, layer.isSelected, settings.theme]);
     const shape = JSON.stringify([layer.marks.map((m) => m.at), layer.shapes, layer.joined.length]);
     const before = this.held.get(layer.id);
@@ -169,7 +169,7 @@ export class SpacePainter {
     line.frustumCulled = false;
     return line;
   }
-  private layFrame(frame: Frame, settings: GraphSettings): void {
+  private layFrame(frame: Frame, settings: ShownSettings): void {
     this.release(this.frame);
     this.world.add(this.frame);
     this.frame.scale.copy(this.cube.scale);

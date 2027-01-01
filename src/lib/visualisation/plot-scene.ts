@@ -6,7 +6,7 @@ import { ScenePen } from "@/lib/grapher/render/scene-pen";
 import type { Window } from "@/lib/grapher/sampling/curve";
 import type { Plot } from "@/lib/math/plot";
 import type { Viewport } from "@/lib/notebook/viewport";
-import type { Scene, SceneItem, Spot } from "./scene";
+import { PAPER, type Scene, type SceneItem, type Spot } from "./scene";
 
 /** A figure's curves and regions drawn once, for paper and for earlier versions, by the painter that draws every graph. */
 export interface PlotDrawing {
@@ -24,7 +24,7 @@ export function plotScene({ curves, regions = [], viewport, display, width, heig
   const window: Window = { ...view, width, height };
   const pen = new ScenePen();
   paintPlane(pen, {
-    view, size: { width, height }, settings: settingsOf(display), steps: { x: null, y: null },
+    view, size: { width, height }, settings: settingsOf(display, "light"), steps: { x: null, y: null },
     layers: [...regions.map(regionLayer), ...curves.map((curve) => curveLayer(curve, window))], pictures: [], imageOf: () => null,
   });
   return { width, height, label, items: pen.items };
@@ -33,7 +33,7 @@ export function plotScene({ curves, regions = [], viewport, display, width, heig
 /** One curve by itself, with nothing round it, for a drawing that has a place for it already. */
 export function drawPlot(plot: Plot, color: string, v: Viewport, width: number, height: number, px: (x: number) => number, py: (y: number) => number): SceneItem[] {
   if (plot.kind === "point") {
-    return plot.x < v.xMin || plot.x > v.xMax || plot.y < v.yMin || plot.y > v.yMax ? [] : [{ kind: "circle", x: px(plot.x), y: py(plot.y), radius: 3.6, fill: color, stroke: "#ffffff", strokeWidth: 1 }];
+    return plot.x < v.xMin || plot.x > v.xMax || plot.y < v.yMin || plot.y > v.yMax ? [] : [{ kind: "circle", x: px(plot.x), y: py(plot.y), radius: 3.6, fill: color, stroke: PAPER, strokeWidth: 1 }];
   }
   const lines = piecesOf(plot, { ...viewFrom(v), width, height }).map(({ points }) => Array.from({ length: points.length / 2 }, (_, i): Spot => [px(points[2 * i]!), py(points[2 * i + 1]!)]));
   return [{ kind: "path", lines, stroke: color, strokeWidth: 1.8 }];

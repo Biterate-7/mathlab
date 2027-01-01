@@ -9,7 +9,7 @@ import { shadeOf, type CurveColor } from "@/lib/grapher/project/colors";
 import type { Item } from "@/lib/grapher/project/model";
 import { MenuButton, useDisclosure, type MenuItem } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
-import { useGraph, useSession } from "./context";
+import { useGraph, useGraphTheme, useSession } from "./context";
 import { duplicateItem, removeLine } from "./commands";
 
 const KINDS: Record<Item["type"], string> = { expression: "Line", table: "Table", note: "Note", folder: "Folder", image: "Image", study: "Study", test: "Test" };
@@ -33,7 +33,7 @@ export function Row({ item, index, depth, color, isHidden = false, onHide, looks
   const session = useSession();
   const { store } = session;
   const isSelected = useGraph((s) => s.selected === item.id);
-  const theme = useGraph((s) => s.graph.settings.theme);
+  const theme = useGraphTheme();
   const { setNodeRef, attributes, listeners, transform, transition, isDragging, setActivatorNodeRef } = useSortable({ id: item.id });
   const style = useDisclosure<Element>();
   const name = nameOfRow(item, index);

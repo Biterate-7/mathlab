@@ -20,7 +20,7 @@ import { PlaneEditor, type PlaneEditing } from "@/components/editing/plane-editi
 import { SketchPanel, type Make } from "@/components/editing/sketch-panel";
 import { NOTHING_TO_MAKE, makesOf } from "@/components/editing/use-creation";
 import { LiveEquation } from "@/components/graph/live-equation";
-import { useGraph, useSession } from "./context";
+import { useGraph, useGraphTheme, useSession } from "./context";
 import { redoHere, undoHere } from "./undo";
 
 const ACTIVITIES = ["navigate", "manipulate", "draw", "create"] as const;
@@ -73,7 +73,7 @@ function linesFor(session: Session, curves: readonly Candidate[]): Expression[] 
  */
 function useCurveEditing(blockId: string, session: Session, isActive: boolean): { curves: Curve[]; editing: PlaneEditing } {
   const items = useGraph((s) => s.graph.items);
-  const theme = useGraph((s) => s.graph.settings.theme);
+  const theme = useGraphTheme();
   const isDegrees = useGraph((s) => s.graph.settings.isDegrees);
   const lines = useMemo(() => (isActive ? visibleIn(items) : []), [items, isActive]);
   const wanted = useMemo(() => lines.map((line) => unnamed(line.latex)).filter((latex) => !isDegrees || !TURNS.test(latex)), [lines, isDegrees]);

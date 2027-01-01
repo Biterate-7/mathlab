@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { shadeOf, type CurveColor } from "@/lib/grapher/project/colors";
+import { shadeOf, type CurveColor, type Theme } from "@/lib/grapher/project/colors";
 
 /** Fails a test on any console error or uncaught exception. */
 export function watchForErrors(page: Page): string[] {
@@ -88,7 +88,7 @@ export async function placeOf(block: Locator, x: number, y: number): Promise<{ x
   return { x: box.x + ((x - view.x[0]) / (view.x[1] - view.x[0])) * box.width, y: box.y + ((view.y[1] - y) / (view.y[1] - view.y[0])) * box.height };
 }
 /** Whether something of this colour is drawn at a place on a graph. */
-async function isDrawnAt(block: Locator, color: CurveColor, x: number, y: number, within = 3): Promise<boolean> {
+async function isDrawnAt(block: Locator, color: CurveColor, x: number, y: number, theme: Theme, within = 3): Promise<boolean> {
   const at = await placeOf(block, x, y);
   return board(block).evaluate((canvas: HTMLCanvasElement, { at, shade, within }) => {
     const box = canvas.getBoundingClientRect();
@@ -98,10 +98,10 @@ async function isDrawnAt(block: Locator, color: CurveColor, x: number, y: number
     const wanted = [1, 3, 5].map((i) => parseInt(shade.slice(i, i + 2), 16));
     for (let i = 0; i < data.length; i += 4) if (wanted.every((v, k) => Math.abs(data[i + k]! - v) < 26)) return true;
     return false;
-  }, { at, shade: shadeOf(color, "light"), within });
+  }, { at, shade: shadeOf(color, theme), within });
 }
-export const expectDrawn = (block: Locator, color: CurveColor, x: number, y: number) => expect.poll(() => isDrawnAt(block, color, x, y), { message: `${color} at (${x}, ${y})` }).toBe(true);
-export const expectNotDrawn = (block: Locator, color: CurveColor, x: number, y: number) => expect.poll(() => isDrawnAt(block, color, x, y), { message: `no ${color} at (${x}, ${y})` }).toBe(false);
+export const expectDrawn = (block: Locator, color: CurveColor, x: number, y: number, theme: Theme = "light") => expect.poll(() => isDrawnAt(block, color, x, y, theme), { message: `${color} at (${x}, ${y})` }).toBe(true);
+export const expectNotDrawn = (block: Locator, color: CurveColor, x: number, y: number) => expect.poll(() => isDrawnAt(block, color, x, y, "light"), { message: `no ${color} at (${x}, ${y})` }).toBe(false);
 
 /** Presses a line, which puts the caret in it. */
 export async function pressLine(block: Locator, n: number): Promise<void> {

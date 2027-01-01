@@ -1,4 +1,5 @@
-import { DEFAULT_SETTINGS, DEFAULT_STYLE, type GraphSettings } from "@/lib/grapher/project/model";
+import type { Theme } from "@/lib/theme/theme";
+import { DEFAULT_SETTINGS, DEFAULT_STYLE, type ShownSettings } from "@/lib/grapher/project/model";
 import type { Layer } from "@/lib/grapher/runtime/layers";
 import { contour } from "@/lib/grapher/sampling/contour";
 import { sampleExplicit, sampleMoving, type Piece, type Window } from "@/lib/grapher/sampling/curve";
@@ -34,6 +35,6 @@ export function regionLayer({ id, color, opacity, outline, polygons }: Region): 
   return { ...plain, id, item: id, color, style: { ...DEFAULT_STYLE, width: 1, fill: opacity }, drawn: { strokes: edges, fills: loops.length > 0 ? [{ loops, sign: 1 }] : [], dots: [] }, marks: [] };
 }
 
-export const settingsOf = ({ showGrid, showAxes, showLabels, equalScale }: GraphDisplay): GraphSettings => ({
-  ...DEFAULT_SETTINGS, grid: showGrid ? "major" : "none", hasAxes: showAxes, hasNumbers: showLabels, isLocked: equalScale,
+export const settingsOf = ({ showGrid, showAxes, showLabels, equalScale }: GraphDisplay, theme: Theme): ShownSettings => ({
+  ...DEFAULT_SETTINGS, theme, grid: showGrid ? "major" : "none", hasAxes: showAxes, hasNumbers: showLabels, isLocked: equalScale,
 });

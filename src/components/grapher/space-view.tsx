@@ -80,7 +80,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
     const paint = onceAFrame(() => {
       if (!painter) return;
       eye.sync();
-      painter.setScene(layersOf(session), eye.view, session.store.graph.settings);
+      painter.setScene(layersOf(session), eye.view, session.shownSettings);
       painter.render(eye.view);
       const canvas = over.current;
       const pen = canvas?.getContext("2d");
@@ -235,7 +235,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
       <div data-panel className="contents cursor-default [&>div]:z-2">
         <GraphTools id={blockId} canEdit={false} onZoomIn={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1.3) })} onZoomOut={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1 / 1.3) })} onReset={goHome} />
       </div>
-      <div data-panel className="absolute top-2 right-11 z-2 flex cursor-default rounded border border-line bg-canvas/95">
+      <div data-panel className="elevated absolute top-2 right-11 z-2 flex cursor-default rounded border border-line bg-canvas/95">
         <IconButton label={isSpinning ? "Stop turning" : "Turn slowly"} aria-pressed={isSpinning} onClick={() => setIsSpinning(!isSpinning)} className={isSpinning ? "bg-panel-strong text-ink" : ""}><Orbit size={15} /></IconButton>
         <IconButton label={isFlat ? "Use perspective" : "Remove perspective"} aria-pressed={isFlat} onClick={() => {
           eye.move({ isFlat: !isFlat });
@@ -246,7 +246,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
         {PRESETS.map(({ name, turn, tilt }) => <button key={name} type="button" className="chip bg-canvas" onClick={() => eye.move({ turn, tilt, pan: [0, 0] })}>{name}</button>)}
       </div>
       {found && (
-        <div data-panel className="absolute bottom-3 left-3 z-2 flex cursor-default items-center gap-3 rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
+        <div data-panel className="absolute bottom-3 left-3 z-2 flex cursor-default items-center gap-3 elevated rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
           <span className="text-muted">{shortName(session, found.id)}</span>
           <span className="font-medium tabular-nums">{place3(found.at, 4)}</span>
           <button type="button" className="chip" onClick={() => {

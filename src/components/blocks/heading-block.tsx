@@ -65,7 +65,7 @@ export function HeadingBlock({ block }: BlockViewProps<"heading">) {
         aria-label="Heading size"
         value={level}
         onChange={(e) => workspace.updateBlock(block.id, "heading", { level: Number(e.target.value) as Level })}
-        className="block-tools cursor-pointer rounded bg-transparent px-1 text-muted hover:bg-panel focus-visible:opacity-100"
+        className="block-tools cursor-pointer rounded bg-transparent px-1 text-muted hover:bg-hover focus-visible:opacity-100"
         data-heading-size
       >
         {([1, 2, 3] as const).map((l) => (

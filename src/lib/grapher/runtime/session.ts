@@ -1,5 +1,6 @@
 import { createId } from "@/lib/id";
 import { mathClient } from "@/lib/math/client";
+import type { Theme as AppTheme } from "@/lib/theme/theme";
 import type { NodeOf } from "../language/ast";
 import { nameLatex, numberLatex, toLatex } from "../language/latex";
 import { Engine, isPlainNumber, type LineInput, type Statement } from "../engine/engine";
@@ -8,8 +9,9 @@ import { valueLatex } from "../engine/write";
 import type { Window } from "../sampling/curve";
 import type { Drawn, Findings } from "../sampling/draw";
 import type { DrawnInSpace } from "../sampling/space";
+import { themeOf, type Theme } from "../project/colors";
 import { isTyped, linesOf, optionsOf } from "../project/lines";
-import { isConcealed, newExpression, nextColor, type Expression, type Graph, type Item, type TableItem, type View } from "../project/model";
+import { isConcealed, newExpression, nextColor, type Expression, type Graph, type Item, type ShownSettings, type TableItem, type View } from "../project/model";
 import { GraphStore } from "../project/store";
 import { Clock, smoothStep, stepped } from "./clock";
 import { effortOf, MOST_EFFORT, POINT_EFFORT } from "./effort";
@@ -69,6 +71,7 @@ export class Session {
   private readonly listeners = new Set<() => void>();
   private readonly painters = new Set<() => void>();
   private readonly savers = new Set<() => void>();
+  private appTheme: AppTheme = "light";
   private version = 0;
   private drawnVersion = 0;
   private idle: ReturnType<typeof setTimeout> | undefined;
@@ -176,6 +179,19 @@ export class Session {
   paint = (): void => {
     for (const painter of this.painters) painter();
   };
+  /** Takes on the app's colours, unless the graph has its own. */
+  wear(theme: AppTheme): void {
+    if (theme === this.appTheme) return;
+    this.appTheme = theme;
+    this.notify();
+    this.paint();
+  }
+  get theme(): Theme {
+    return themeOf(this.store.graph.settings.theme, this.appTheme);
+  }
+  get shownSettings(): ShownSettings {
+    return { ...this.store.graph.settings, theme: this.theme };
+  }
   private notify(): void {
     this.version += 1;
     for (const listener of this.listeners) listener();

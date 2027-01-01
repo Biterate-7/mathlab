@@ -1,6 +1,6 @@
 import type { Arrangement, SeriesValue } from "@/lib/math/series";
 import type { Summation } from "@/lib/notebook/figures";
-import { PALETTE, label, plainNumber, ticks, type Scene, type SceneItem, type Spot } from "./scene";
+import { PALETTE, PAPER, label, plainNumber, ticks, type Scene, type SceneItem, type Spot } from "./scene";
 
 /**
  * Pictures of a sum being added up. `shown` counts the terms so far. A fraction
@@ -147,7 +147,7 @@ function cells(x: number, y: number, across: number, up: number, unit: number): 
   const lines: Spot[][] = [];
   for (let i = 0; i <= across; i += 1) lines.push([[x + i * unit, y], [x + i * unit, y + up * unit]]);
   for (let i = 0; i <= up; i += 1) lines.push([[x, y + i * unit], [x + across * unit, y + i * unit]]);
-  return [{ kind: "path", lines, stroke: "#ffffff", strokeWidth: unit > 12 ? 1.5 : 0.75 }];
+  return [{ kind: "path", lines, stroke: PAPER, strokeWidth: unit > 12 ? 1.5 : 0.75 }];
 }
 
 /** 1 + 2 + … + n as columns, and the same again upside down to make a rectangle. */
@@ -168,7 +168,7 @@ function staircase(drawing: SumDrawing): SceneItem[] {
   // Column i of the rectangle holds i squares of the staircase, which leaves room for n − i of the copy.
   for (let i = 0; i < n; i += 1) {
     const [x, y] = [left + i * unit, bottom - n * unit];
-    items.push({ kind: "rect", x, y, width: unit, height: (n - i) * unit, fill: PALETTE.ochre, fillOpacity: 0.14, stroke: "#ffffff", strokeWidth: 0.75 });
+    items.push({ kind: "rect", x, y, width: unit, height: (n - i) * unit, fill: PALETTE.ochre, fillOpacity: 0.14, stroke: PAPER, strokeWidth: 0.75 });
   }
   items.push({ kind: "rect", x: left, y: bottom - n * unit, width: (n + 1) * unit, height: n * unit, stroke: PALETTE.axis, strokeWidth: 1.2 });
   items.push(caption(drawing, `Two copies fill a rectangle of ${n} by ${n + 1}, so one copy is half of ${label(n * (n + 1), 9)}: ${plainNumber(drawing.value.total.latex)}`));
@@ -225,7 +225,7 @@ function halves(drawing: SumDrawing): SceneItem[] {
     const grown = i < done ? 1 : part;
     const across = i % 2 === 0;
     const piece = across ? { x, y, width: (w / 2) * grown, height: h } : { x, y, width: w, height: (h / 2) * grown };
-    items.push({ kind: "rect", ...piece, fill: PALETTE.blue, fillOpacity: tone(i, i === done - (part > 0 ? 0 : 1) && done < n), stroke: "#ffffff", strokeWidth: Math.min(1, w / 8) });
+    items.push({ kind: "rect", ...piece, fill: PALETTE.blue, fillOpacity: tone(i, i === done - (part > 0 ? 0 : 1) && done < n), stroke: PAPER, strokeWidth: Math.min(1, w / 8) });
     if (grown === 1 && Math.min(piece.width, piece.height) > 24) {
       items.push({ kind: "text", x: piece.x + piece.width / 2, y: piece.y + piece.height / 2 + 5, text: plainNumber(drawing.value.terms[i]!.latex), size: 13, color: PALETTE.ink, anchor: "middle" });
     }

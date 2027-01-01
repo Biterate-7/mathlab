@@ -9,6 +9,8 @@ import { mathClient } from "@/lib/math/client";
 import { figureLabel } from "@/lib/notebook/figure-definitions";
 import type { Block, BlockOf } from "@/lib/notebook/model";
 import { named, nameOf } from "@/lib/notebook/names";
+import { useTheme } from "@/lib/theme/store";
+import type { Theme } from "@/lib/theme/theme";
 import { workOutGraph, type WorkedGraph } from "@/lib/visualisation/graph-scene";
 import { workOut, type Calculate, type WorkedFigure } from "@/lib/visualisation/worked";
 import { Result } from "@/components/blocks/calculation-block";
@@ -114,7 +116,11 @@ const WIDTH = 640;
 const Undrawn = () => <p className="text-danger">This couldn’t be drawn.</p>;
 
 function Graph({ block }: { block: BlockOf<"graph"> }) {
-  const worked = useWorked<WorkedGraph>(() => workOutGraph(block.content, WIDTH, block.content.height));
+  const theme = useTheme((s) => s.theme);
+  return <GraphPicture key={theme} block={block} theme={theme} />;
+}
+function GraphPicture({ block, theme }: { block: BlockOf<"graph">; theme: Theme }) {
+  const worked = useWorked<WorkedGraph>(() => workOutGraph(block.content, WIDTH, block.content.height, theme));
   if (worked === "failed") return <Undrawn />;
   if (!worked) return <Working />;
   return (

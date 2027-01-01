@@ -1,7 +1,13 @@
+import type { Theme as AppTheme } from "@/lib/theme/theme";
+
 /** The colours of curves. Each is a different shade on dark and on light, chosen so that neighbours can be told apart by everyone. */
 export const CURVE_COLORS = ["blue", "orange", "green", "violet", "ochre", "rose", "graphite"] as const;
 export type CurveColor = (typeof CURVE_COLORS)[number];
 export type Theme = "dark" | "light" | "contrast";
+/** What can be chosen for a graph. "app" is whatever the rest of MathLab has, also when that changes. */
+export const LOOKS = ["app", "light", "dark", "contrast"] as const;
+export type Look = (typeof LOOKS)[number];
+export const themeOf = (look: Look, app: AppTheme): Theme => (look === "app" ? app : look);
 
 export const COLOR_NAMES: Record<CurveColor, string> = { blue: "Blue", orange: "Orange", green: "Green", violet: "Violet", ochre: "Ochre", rose: "Rose", graphite: "Grey" };
 
@@ -24,8 +30,9 @@ export interface Ground {
   halo: string;
   strong: string;
 }
+/** The dark ones are those of the dark page in globals.css, so that there is no edge where the graph begins. */
 export const GROUNDS: Record<Theme, Ground> = {
-  dark: { paper: "#121315", minor: "#1c1e21", major: "#2a2d32", axis: "#7b828c", text: "#9da4ae", halo: "#121315", strong: "#f1f2f4" },
+  dark: { paper: "#111111", minor: "#1b1b1b", major: "#2b2b2b", axis: "#85858f", text: "#a1a1aa", halo: "#111111", strong: "#f5f5f5" },
   light: { paper: "#ffffff", minor: "#eff1f3", major: "#dadee3", axis: "#555d67", text: "#59626d", halo: "#ffffff", strong: "#16191d" },
   contrast: { paper: "#000000", minor: "#2c2c2c", major: "#565656", axis: "#ffffff", text: "#ffffff", halo: "#000000", strong: "#ffffff" },
 };

@@ -10,7 +10,7 @@ import { boxOf, in3, isInBox } from "./space-scene";
 
 /** The numbers along the axes and the names of things, drawn flat over the 3D picture. */
 export function paintLabels(pen: Pen, painter: Pick<SpacePainter, "labels" | "size">, session: Session, view: SpaceView): void {
-  const { settings } = session.store.graph;
+  const settings = session.shownSettings;
   const ground = GROUNDS[settings.theme];
   const sight = sightOf(view);
   const box = boxOf(view);

@@ -144,7 +144,7 @@ export function FormView({ block, figure, live, playing, update, play, pause }: 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-line px-3 py-1.5">
         {options.length > 1 && <Choice label="Made into" value={made} options={options.map((value) => ({ value, label: MADE[value] }))} onChange={(next) => update({ made: next })} />}
         {isFlat && paths.length < MOST_PATHS && (
-          <button type="button" className="flex h-7 items-center gap-1 rounded px-1.5 text-muted hover:bg-panel hover:text-ink" onClick={addOutline}>
+          <button type="button" className="flex h-7 items-center gap-1 rounded px-1.5 text-muted hover:bg-hover hover:text-ink" onClick={addOutline}>
             <Plus size={14} aria-hidden /> Add an outline
           </button>
         )}
