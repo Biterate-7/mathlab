@@ -9,10 +9,10 @@ export type Op =
   | { op: "text"; x: number; y: number; text: string; font: string; size: number; color: string }
   /** An outline of a letter or symbol in a formula. The same outline is stored once however often it is used. */
   | { op: "glyph"; d: string; matrix: Matrix; color: string; clip?: { x: number; y: number; width: number; height: number } }
-  | { op: "path"; lines: [number, number][][]; closed?: boolean; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
+  | { op: "path"; lines: [number, number][][]; closed?: boolean; fill?: string; fillOpacity?: number; isEvenOdd?: boolean; stroke?: string; strokeOpacity?: number; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
   | { op: "rect"; x: number; y: number; width: number; height: number; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }
-  | { op: "circle"; x: number; y: number; radius: number; fill?: string; stroke?: string; strokeWidth?: number }
-  | { op: "image"; x: number; y: number; width: number; height: number; href: string }
+  | { op: "circle"; x: number; y: number; radius: number; fill?: string; fillOpacity?: number; stroke?: string; strokeOpacity?: number; strokeWidth?: number }
+  | { op: "image"; x: number; y: number; width: number; height: number; href: string; angle?: number; opacity?: number }
   /** Everything inside is cut off at the frame. */
   | { op: "group"; x: number; y: number; width: number; height: number; label: string; ops: Op[] };
 

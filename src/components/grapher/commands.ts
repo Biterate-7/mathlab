@@ -97,6 +97,13 @@ export function stepLine(session: Session, from: string, way: "previous" | "next
   lineFocus.focus(next.id, way === "previous" ? "end" : "start");
   return true;
 }
+/** Puts the caret in the first line, or in the last. */
+export function focusEdge(session: Session, edge: "start" | "end"): void {
+  const item = shownItems(session).at(edge === "start" ? 0 : -1);
+  if (!item) return void addExpression(session, null);
+  session.store.select(item.id);
+  lineFocus.focus(item.id, edge);
+}
 /** Takes a line away and leaves the caret on the one before it. */
 export function removeLine(session: Session, id: string): void {
   const items = shownItems(session);

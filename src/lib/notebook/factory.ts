@@ -1,3 +1,4 @@
+import { copiesOf } from "@/lib/grapher/project/model";
 import { createId } from "@/lib/id";
 import { blockDefinitions } from "./block-definitions";
 import type { Block, BlockContent, BlockLink, BlockType, Notebook, Page, Settings } from "./model";
@@ -58,7 +59,7 @@ export function duplicateBlock(source: Exclude<Block, { type: "unreadable" }>): 
   // Two equations can't both be equation one.
   delete copy.metadata.name;
   if (copy.type === "graph") {
-    copy.content.expressions = copy.content.expressions.map((e) => ({ ...e, id: createId("expr") }));
+    copy.content.items = copiesOf(copy.content.items);
   }
   return copy;
 }

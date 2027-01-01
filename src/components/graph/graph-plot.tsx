@@ -5,6 +5,7 @@ import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/g
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
 import { onScreen } from "@/lib/theme/ink";
+import { useTheme } from "@/lib/theme/store";
 import { useActivity, useEditing } from "@/lib/editing";
 import { PlaneEditor, type PlaneEditing } from "@/components/editing/plane-editing";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ export function GraphPlot(props: GraphPlotProps) {
   );
 }
 
-/** Hosts the graphing engine. The instance lives as long as the block is on screen. */
+/** Shows curves that a figure has worked out. The painter is the one that every graph is drawn with. */
 function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onViewportChange, viewRef, overlay, editing, onReset = () => onViewportChange({ ...DEFAULT_VIEWPORT }) }: GraphPlotProps) {
   const frame = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
@@ -63,8 +64,9 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
   const [trace, setTrace] = useState<TraceLabel | null>(null);
   const [focused, setFocused] = useState(false);
   const [shown, setShown] = useState(viewport);
+  const theme = useTheme((s) => s.theme);
 
-  const initial = useRef({ label, viewport, display });
+  const initial = useRef({ display });
   const report = useRef(onViewportChange);
   useEffect(() => {
     report.current = onViewportChange;
@@ -99,13 +101,14 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
       setTrace(null);
     });
 
-    import("@/lib/graph/jsxgraph-view").then(
+    import("@/lib/graph/view").then(
       ({ createGraphView }) => {
         if (cancelled) return;
         try {
           instance = createGraphView(host, {
             ...initial.current,
             viewport: known.current,
+            theme: useTheme.getState().theme,
             onNavigate: (next) => {
               setTrace(null);
               if (hasOverlay.current) setShown(next);
@@ -123,7 +126,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
         }
       },
       (error: unknown) => {
-        console.error("The graphing library failed to load", error);
+        console.error("The graph could not be loaded", error);
         if (!cancelled) setFailed(true);
       },
     );
@@ -154,6 +157,7 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
   useEffect(() => view?.setRegions(regions), [view, regions]);
   useEffect(() => view?.setCurves(curves), [view, curves]);
   useEffect(() => view?.setDisplay(display), [view, display]);
+  useEffect(() => view?.setTheme(theme), [view, theme]);
   useEffect(() => {
     if (!view || sameViewport(viewport, known.current)) return;
     known.current = viewport;

@@ -15,7 +15,7 @@ const functionIn = (latex: string): string | null => {
 export function figuresFor(block: Block): { label: string; figure: Figure }[] {
   let latex = "";
   if (block.type === "equation" || block.type === "calculation") ({ latex } = block.content);
-  else if (block.type === "graph") latex = block.content.expressions.find((e) => e.visible && e.latex.trim())?.latex ?? "";
+  else if (block.type === "graph") latex = block.content.items.flatMap((item) => (item.type === "expression" && !item.isHidden ? [item.latex] : [])).find((written) => written.trim() !== "" && looksGraphable(written)) ?? "";
   if (!latex.trim()) return [];
   const sum = readSum(latex);
   if (sum) return [{ label: "Visualise this sum", figure: { ...figureDefinitions.summation.create(), ...sum } }];

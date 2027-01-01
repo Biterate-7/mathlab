@@ -134,8 +134,9 @@ export const LEXICON = {
   equalscale: "same scale|equal scale|equal axis|square scale|equal scaling|one to one|true shape|proportional",
   add: "add|include|put|overlay|superimpose|also show|also draw|also plot|draw also|throw in|append|insert|on top of|also",
   another: "another|one more|extra|additional|second function|new function|new curve|more",
+  slider: "slider|slide bar|slidebar",
   colour: "colour|color|recolour",
-  blue: "turn blue|paint blue|in blue|blue", red: "turn red|paint red|in red|red", green: "turn green|paint green|in green|green", violet: "turn violet|paint violet|in violet|purple|violet", ochre: "orange|yellow|gold|ochre|brown", graphite: "black|grey|gray|graphite",
+  blue: "turn blue|paint blue|in blue|blue", red: "turn red|paint red|in red|red", green: "turn green|paint green|in green|green", violet: "turn violet|paint violet|in violet|purple|violet", orange: "orange|amber", rose: "pink|rose|magenta", ochre: "yellow|gold|ochre|brown", graphite: "black|grey|gray|graphite",
 
   // -------------------------------------------------------------- tables
   table: "table|table of value|tabulate|value table|xy table|input output table|table for|set of value|tabular|work out some value|input and output",

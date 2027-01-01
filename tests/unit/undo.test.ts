@@ -16,8 +16,8 @@ beforeEach(() => {
 });
 const graph = () => {
   const id = workspace.insertBlock(pageId, { type: "graph" })!;
-  const latex = () => { const block = workspace.state.blocks[id]; return block?.type === "graph" ? block.content.expressions.map((e) => e.latex) : null; };
-  const write = (next: string) => { const block = workspace.state.blocks[id]!; if (block.type === "graph") workspace.updateBlock(id, "graph", { expressions: block.content.expressions.map((e, i) => (i === 0 ? { ...e, latex: next } : e)) }); };
+  const latex = () => { const block = workspace.state.blocks[id]; return block?.type === "graph" ? block.content.items.map((item) => (item.type === "expression" ? item.latex : "")) : null; };
+  const write = (next: string) => { const block = workspace.state.blocks[id]!; if (block.type === "graph") workspace.updateBlock(id, "graph", { items: block.content.items.map((item, i) => (i === 0 && item.type === "expression" ? { ...item, latex: next } : item)) }); };
   return { id, latex, write };
 };
 
@@ -42,11 +42,11 @@ describe("taking back what was done on a graph", () => {
   it("isn’t bothered by the view having moved, and leaves the view alone", () => {
     const { id, latex, write } = graph();
     steps.change(id, "One", () => write("y=1"));
-    const viewport = { xMin: 0, xMax: 1, yMin: 0, yMax: 1 };
-    workspace.updateBlock(id, "graph", { viewport });
+    const view = { x: [0, 1] as [number, number], y: [0, 1] as [number, number] };
+    workspace.updateBlock(id, "graph", { view });
     steps.undo();
     expect(latex()![0]).not.toBe("y=1");
-    expect(workspace.state.blocks[id]).toMatchObject({ content: { viewport } });
+    expect(workspace.state.blocks[id]).toMatchObject({ content: { view } });
   });
   it("won’t take back what was changed since", () => {
     const { id, latex, write } = graph();

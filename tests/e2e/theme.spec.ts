@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { COLORS, add, curvePath, newBlockId, start, watchForErrors } from "./helpers";
+import { add, expectDrawn, expectNotDrawn, newBlockId, pressLine, saved, start, watchForErrors, writeLines } from "./helpers";
 
 const theme = (page: Page) => page.evaluate(() => document.documentElement.getAttribute("theme"));
 const background = (page: Page) => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -88,28 +88,78 @@ test("a choice reaches the other tabs", async ({ page, context }) => {
   await expect.poll(() => theme(other)).toBe("dark");
 });
 
+/** What each drawing on the page is painted on. */
+const papers = (page: Page) =>
+  page.locator("canvas").evaluateAll((all) => all.flatMap((canvas) => {
+    // Some hold only what lies over a graph, and are clear.
+    const [r, g, b, a] = (canvas as HTMLCanvasElement).getContext("2d")?.getImageData(3, 3, 1, 1).data ?? [];
+    return a === 255 ? [`rgb(${r}, ${g}, ${b})`] : [];
+  }));
+
 test("everything on a page is dark, and a graph keeps its place and its curves", async ({ page }) => {
   const errors = watchForErrors(page);
   await page.emulateMedia({ colorScheme: "light" });
   await start(page);
   await add(page, "Text", "Some words");
   await add(page, "Calculation", "2+3");
-  const graph = await add(page, "Graph", "x^2-1");
-  await expect.poll(async () => (await curvePath(graph, COLORS.blue)).some((d) => d.length > 200)).toBe(true);
-  const before = await curvePath(graph, COLORS.blue);
+  await newBlockId(page, async () => {
+    await page.getByRole("group", { name: "Add a block" }).getByRole("button", { name: "Visualise" }).click();
+    await page.getByRole("menuitem", { name: "Integral", exact: true }).click();
+  });
+  const graph = await add(page, "Graph");
+  await writeLines(page, "y=x^2-1");
+  await expectDrawn(graph, "blue", 2, 3);
+  await expect.poll(() => papers(page)).toEqual([LIGHT, LIGHT]);
 
   await (await choose(page, "Dark")).getByRole("button", { name: "Done" }).click();
   expect(await whites(page)).toEqual([]);
-  expect(await curvePath(graph, COLORS.blue)).toEqual(before);
-  const stroke = () => graph.locator(`.graph-surface path[stroke$=", ${COLORS.blue})"]`).first().evaluate((el) => getComputedStyle(el).stroke);
-  expect(await stroke()).toBe("rgb(92, 157, 237)");
+  await expectDrawn(graph, "blue", 2, 3, "dark");
+  await expect.poll(() => papers(page)).toEqual([DARK, DARK]);
 
   // It is still a graph: it zooms and can be written in.
   await graph.getByRole("button", { name: "Zoom in" }).click();
-  await expect.poll(() => curvePath(graph, COLORS.blue)).not.toEqual(before);
+  await pressLine(graph, 1);
+  await page.keyboard.press("End");
+  await page.keyboard.type("+1");
+  await expectDrawn(graph, "blue", 1, 1, "dark");
 
   await newBlockId(page, () => page.getByRole("group", { name: "Add a block" }).getByRole("button", { name: "Diagram", exact: true }).click());
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   expect(await whites(page)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("a graph can keep colours of its own, on a page of either theme", async ({ page }) => {
+  const errors = watchForErrors(page);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await start(page);
+  const graph = await add(page, "Graph");
+  const around = () => graph.locator("[data-graph-editor]").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const give = async (name: string) => {
+    await graph.getByRole("button", { name: "Graph settings" }).click();
+    await graph.getByRole("radio", { name, exact: true }).click();
+    await graph.getByRole("button", { name: "Graph settings" }).click();
+  };
+  await writeLines(page, "y=x");
+  await expectDrawn(graph, "blue", 2, 2, "dark");
+  expect(await around()).toBe(DARK);
+
+  await give("Light");
+  await expectDrawn(graph, "blue", 2, 2, "light");
+  expect(await around()).toBe(LIGHT);
+  expect(await background(page)).toBe(DARK);
+  await saved(page);
+  await page.reload();
+  await expectDrawn(graph, "blue", 2, 2, "light");
+
+  await give("High contrast");
+  await expectDrawn(graph, "blue", 2, 2, "contrast");
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect.poll(() => background(page)).toBe(LIGHT);
+  expect(await around()).toBe("rgb(0, 0, 0)");
+
+  await give("The same as the rest of MathLab");
+  await expectDrawn(graph, "blue", 2, 2, "light");
+  await expectNotDrawn(graph, "blue", 2, -2);
   expect(errors).toEqual([]);
 });

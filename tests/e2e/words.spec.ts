@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { add, latexIn, reload, start, watchForErrors } from "./helpers";
+import { add, expectDrawn, latexIn, reload, start, watchForErrors } from "./helpers";
 
 // Mathematics written in words, which MathLab reads and works out itself.
 const field = (page: Page) => page.getByRole("textbox", { name: "Mathematics in words" });
@@ -96,7 +96,7 @@ test("a graph and an area can be asked for", async ({ page }) => {
   await start(page);
   await add(page, "Equation", "f(x)=x^2");
   await write(page, "Plot this");
-  await expect(page.locator("[data-block-type=graph] .graph-surface path").first()).toBeAttached();
+  await expectDrawn(page.locator("[data-block-type=graph]"), "blue", 2, 4);
   await page.locator("[data-block-type=equation] math-field").click();
   await write(page, "Visualise the area under this from 0 to 2");
   await expect(page.locator("[data-block-type=visualisation]").getByLabel("Results")).toContainText("2.6666");

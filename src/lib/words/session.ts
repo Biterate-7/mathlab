@@ -1,6 +1,6 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { createId } from "@/lib/id";
-import { blockDefinitions, blockLabel, getBlockPlainText } from "@/lib/notebook/block-definitions";
+import { blockLabel, getBlockPlainText, isBlockEmpty } from "@/lib/notebook/block-definitions";
 import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { markdownToRichText } from "@/lib/notebook/markdown";
 import type { AngleUnit, Block, BlockLink } from "@/lib/notebook/model";
@@ -14,7 +14,7 @@ import { aboutIn, completionsFor, type Completion } from "./complete";
 import { diagramHeadline } from "./describe-diagrams";
 import { isDrawing, isNew, plainness, readDiagram, type DiagramAsk } from "./diagram-words";
 import { expressionsOf, sceneOf, type PendingEntry, type Scene } from "./context";
-import { drawnOn, graphOf, redrawn, regraphed, viewOf } from "./drawings";
+import { drawnOn, graphOf, redrawn, regraphed, sliding, suited } from "./drawings";
 import { alike, edited as changed, settled, showing } from "./figure-edits";
 import type { AmbiguityKind, Preferences } from "./grammar";
 import { CONFIDENCE, interpret, type Interpretation } from "./interpret";
@@ -81,7 +81,7 @@ export interface WordsOptions {
   math: Calculate;
   settings(): { angleUnit: AngleUnit };
   /** The block the person is working on. */
-  selection: { get(): string | null; set(blockId: string | null): void };
+  selection: { get(): string | null; set(blockId: string | null): void; /** The line that is chosen on a graph. */ line?(blockId: string): string | null };
   /** Starts and stops the figures on the page. */
   player?: { play(blockId: string): boolean; pause(blockId: string): boolean };
   /** The diagrams on the page, which are fetched only when there is something to draw. */
@@ -468,7 +468,7 @@ export class WordsSession {
     return {
       selected: block ? { id: block.id, preview: previewOf(block).slice(0, 80) || blockLabel(block) } : null,
       math: this.options.math, angleUnit: this.options.settings().angleUnit, variable: this.variable,
-      blocks, scene: sceneOf(blocks, pending, block?.id ?? null, this.lastMade, selected !== this.selectedThen, this.originals),
+      blocks, scene: sceneOf(blocks, pending, block?.id ?? null, this.lastMade, selected !== this.selectedThen, this.originals, (block && this.options.selection.line?.(block.id)) ?? null),
     };
   }
 
@@ -638,7 +638,8 @@ export class WordsSession {
     this.said = [];
     const actions = new NotebookActions(api, proposal.pageId, this.putBack);
     const id = await this.make(actions, step, proposal);
-    for (const more of option.also ?? []) await this.make(actions, id === null ? more : renamed(more, MADE, id), proposal);
+    // Whatever goes with it comes after it.
+    for (const more of option.also ?? []) await this.make(actions, id === null ? more : renamed(more, MADE, id), { ...proposal, after: id ?? proposal.after, name: null });
     const change: Change = { label: labelOf(step), selected, id, actions };
     this.done.push(change);
     this.undone = [];
@@ -683,7 +684,7 @@ export class WordsSession {
     /** Finishes what was added, from the top down. An empty line that was waiting for something gives way to it. */
     const filling = async (...added: string[]) => {
       const id = added.at(-1)!;
-      if (afterBlock && (afterBlock.type === "equation" || afterBlock.type === "text") && isEmpty(afterBlock)) actions.delete(afterBlock.id);
+      if (afterBlock && (afterBlock.type === "equation" || afterBlock.type === "text") && isBlockEmpty(afterBlock)) actions.delete(afterBlock.id);
       if (proposal.after === null && ids.length > 0) for (const each of added.toReversed()) await actions.moveToTop(each);
       if (proposal.name) actions.name(need(id), proposal.name);
       return id;
@@ -705,20 +706,26 @@ export class WordsSession {
           type: "table", content: step.content, origin: { author: "engine", operation: "make_table", check: step.check, operand: null, given: step.given }, links: linked("derived-from", step.from),
         }, after));
       case "graph": {
-        const content = await graphOf(step.drawn.map(latest), step.range, math, step.marks);
+        const content = await graphOf(step.drawn.map(latest), step.range, step.marks, step.sliders);
         return filling(await actions.add({ type: "graph", content, links: linked("graphs", step.drawn.map((d) => d.from)), origin: DRAWN }, after));
       }
       case "redraw": {
         const block = need(step.id);
         if (block.type !== "graph") return fail("That is no longer a graph.");
-        actions.update(block, await drawnOn(block.content, step.drawn.map(latest), step.range, math, step.marks));
+        actions.update(block, await drawnOn(block.content, step.drawn.map(latest), step.range, step.marks));
         return block.id;
       }
       case "regraph": {
         const block = need(step.id);
         if (block.type !== "graph") return fail("That is no longer a graph.");
         const changed = regraphed(block.content, step.change);
-        actions.update(block, step.change.swap ? { ...changed, ...(await viewOf({ ...block.content, ...changed }, math)) } : changed);
+        actions.update(block, step.change.swap ? { ...changed, ...(await suited({ ...block.content, ...changed })) } : changed);
+        return block.id;
+      }
+      case "slide": {
+        const block = need(step.id);
+        if (block.type !== "graph") return fail("That is no longer a graph.");
+        actions.update(block, await sliding(block.content, step.names, step.range));
         return block.id;
       }
       case "retable": {
@@ -748,7 +755,7 @@ export class WordsSession {
       }
       case "change": {
         const block = need(step.id);
-        if (block.type === "graph") actions.update(block, await redrawn(block.content, step.latex, math));
+        if (block.type === "graph") actions.update(block, await redrawn(block.content, step.latex));
         else if (block.type === "visualisation") actions.update(block, { figure: await settled(showing(block.content.figure, step.latex), math) });
         else if (block.type !== "equation" && block.type !== "calculation") return fail("Only an equation can be changed like this.");
         else {
@@ -884,12 +891,11 @@ function isSure({ operations, missed, problem }: ReturnType<typeof understand>):
   });
 }
 
-const isEmpty = (block: Exclude<Block, { type: "unreadable" }>) => (blockDefinitions[block.type].isEmpty as (content: unknown) => boolean)(block.content);
 
 const labelOf = (step: Step): string =>
   step.kind === "figure" && step.figure.kind === "area"
     ? "Area added"
-    : { regraph: "Graph changed", retable: "Table changed", restate: "Rewritten", equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "", diagram: "id" in step && step.id === null ? "Diagram added" : "Diagram changed" }[step.kind];
+    : { regraph: "Graph changed", slide: "Slider added", retable: "Table changed", restate: "Rewritten", equation: "Added", text: "Added", table: "Table added", graph: "Graph added", redraw: "Graph changed", figure: "Figure added", refigure: "Figure changed", change: "Changed", remove: "Removed", name: "Named", select: "", play: "", diagram: "id" in step && step.id === null ? "Diagram added" : "Diagram changed" }[step.kind];
 
 const renamed = (step: Step, from: string, to: string): Step => {
   const swap = (id: string) => (id === from ? to : id);

@@ -43,7 +43,7 @@ function fetched<T extends BlockType>(fetchView: () => Promise<BlockView<T>>, he
   };
 }
 
-const GraphBlock = fetched<"graph">(() => import("./graph-block").then((m) => m.GraphBlock), "h-[380px]");
+const GraphBlock = fetched<"graph">(() => import("./graph-block").then((m) => m.GraphBlock), "h-[448px]");
 const VisualisationBlock = fetched<"visualisation">(() => import("./visualisation-block").then((m) => m.VisualisationBlock), "h-[460px]");
 const DiagramBlock = fetched<"diagram">(() => import("./diagram-block").then((m) => m.DiagramBlock), "h-[604px]");
 

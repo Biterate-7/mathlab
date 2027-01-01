@@ -2,9 +2,10 @@
 
 import { useStore } from "zustand";
 import { createId } from "@/lib/id";
-import { createJournal, getLocalStorage, replayJournals } from "@/lib/persistence/journal";
+import { adoptGraphs, createJournal, getLocalStorage, replayJournals } from "@/lib/persistence/journal";
 import { IndexedDbRepository } from "@/lib/persistence/repository";
 import { History } from "@/lib/versions/history";
+import { saveOpenGraphs } from "./open-graphs";
 import { showToast } from "./ui";
 import { UndoStack } from "./undo";
 import { Workspace, type WorkspaceState } from "./workspace";
@@ -12,7 +13,7 @@ import { Workspace, type WorkspaceState } from "./workspace";
 const SYNC_CHANNEL = "mathlab:sync";
 
 const storage = getLocalStorage();
-export const repository = new IndexedDbRepository();
+const repository = new IndexedDbRepository();
 let channel: BroadcastChannel | null = null;
 
 export const workspace = new Workspace({
@@ -40,15 +41,28 @@ export function startWorkspace(): () => void {
     } catch (error) {
       console.error("Could not recover unsaved changes from the last session", error);
     }
+    try {
+      const moved = await adoptGraphs(storage, (unsaved) => repository.adoptGraphs(unsaved));
+      if (moved > 0) {
+        channel?.postMessage("saved");
+        showToast(moved === 1 ? "Graphs are part of notebooks now. Yours is in the notebook called Graphs." : `Graphs are part of notebooks now. Your ${moved} graphs are in the notebook called Graphs.`);
+      }
+    } catch (error) {
+      // They stay where they are, and are moved the next time the app opens.
+      console.error("Could not move graphs into a notebook", error);
+    }
     await workspace.load();
     // Ask the browser not to evict notebooks when the disk runs low.
     await navigator.storage?.persist?.().catch(() => false);
   })();
 
-  const onHide = () => {
-    if (document.visibilityState === "hidden") autosaver.protect();
+  const onPageHide = () => {
+    saveOpenGraphs();
+    autosaver.protect();
   };
-  const onPageHide = () => autosaver.protect();
+  const onHide = () => {
+    if (document.visibilityState === "hidden") onPageHide();
+  };
   document.addEventListener("visibilitychange", onHide);
   window.addEventListener("pagehide", onPageHide);
 

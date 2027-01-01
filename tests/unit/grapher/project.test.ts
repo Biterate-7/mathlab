@@ -1,12 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createGraphExpression } from "@/lib/notebook/block-definitions";
-import { DEFAULT_GRAPH_SETTINGS } from "@/lib/notebook/model";
-import type { StoredRecord } from "@/lib/persistence/records";
 import { describeGraph } from "@/lib/grapher/project/describe";
 import { diagramFrom, graphFromDiagram } from "@/lib/grapher/project/diagrams";
-import { GraphLibrary, type GraphRepository } from "@/lib/grapher/project/library";
-import { arranged, isConcealed, newColumn, newExpression, newGraph, readGraph, type Expression, type Graph, type Item } from "@/lib/grapher/project/model";
-import { graphFromNotebook, notebookGraphOf } from "@/lib/grapher/project/notebook";
+import { linkGraph } from "@/lib/grapher/project/link";
+import { GRAPH_VERSION, arranged, copiesOf, graphSchema, isConcealed, newColumn, newExpression, newGraph, readGraph, type Expression, type Graph, type Item } from "@/lib/grapher/project/model";
 import { asNew, fileOf, fromFile, listText, packed, unpacked } from "@/lib/grapher/project/share";
 import { GraphStore } from "@/lib/grapher/project/store";
 import { curvesIn, shortName, STUDIES, studiesFor } from "@/lib/grapher/project/studies";
@@ -70,72 +66,94 @@ describe("editing and undoing", () => {
   });
 });
 
-class Memory implements GraphRepository {
-  readonly rows = new Map<string, StoredRecord>();
-  isBroken = false;
-  async allGraphs() { return [...this.rows.values()]; }
-  async loadGraph(id: string) { return this.rows.get(id) ?? null; }
-  async saveGraph(record: StoredRecord) {
-    if (this.isBroken) throw new Error("The disk is full");
-    this.rows.set(String(record.id), structuredClone(record));
-    return true;
-  }
-  async deleteGraph(id: string) { this.rows.delete(id); }
-}
-
-describe("the library", () => {
-  it("saves a graph as it changes, and opens it as it was", async () => {
-    const repository = new Memory();
-    const library = new GraphLibrary({ repository, delayMs: 1 });
-    await library.load();
-    const id = library.create({ title: "First", items: [newExpression({ latex: "y=x^2", fields: { from: "0" }, motion: { speed: 2, mode: "loop", isReversed: true } })] });
-    const opened = await library.acquire(id);
-    if (typeof opened === "string") throw new Error(opened);
-    opened.store.setSettings({ isDegrees: true, theme: "contrast" });
-    opened.store.setSpace({ turn: 1.25 });
-    await library.flush();
-    expect(library.state.getState().save.status).toBe("saved");
-
-    const again = new GraphLibrary({ repository, delayMs: 1 });
-    await again.load();
-    expect(again.state.getState().list.map((g) => g.title)).toEqual(["First"]);
-    const same = await again.acquire(id);
-    if (typeof same === "string") throw new Error(same);
-    expect(same.store.graph).toEqual(opened.store.graph);
-  });
-  it("copies, renames and removes", async () => {
-    const repository = new Memory();
-    const library = new GraphLibrary({ repository, delayMs: 1 });
-    await library.load();
-    const id = library.create({ title: "One" });
-    const copy = await library.duplicate(id);
-    await library.rename(id, "Two");
-    await library.flush();
-    expect(library.state.getState().list.map((g) => g.title).sort()).toEqual(["One copy", "Two"]);
-    await library.remove(id);
-    expect([...repository.rows.keys()]).toEqual([copy]);
-    expect(await library.acquire(id)).toBe("missing");
-  });
-  it("says when it couldn’t save, keeps the change and tries again", async () => {
-    const repository = new Memory();
-    const library = new GraphLibrary({ repository, delayMs: 1 });
-    await library.load();
-    repository.isBroken = true;
-    const id = library.create({ title: "Kept" });
-    await library.flush();
-    expect(library.state.getState().save.status).toBe("error");
-    expect(library.hasUnsaved).toBe(true);
-    repository.isBroken = false;
-    await library.flush();
-    expect(repository.rows.get(id)).toMatchObject({ title: "Kept" });
-  });
-  it("opens what it can of a damaged graph", () => {
-    const { graph } = asNew(newGraph({ items: [newExpression({ latex: "y=x" })] }))!;
-    const read = readGraph({ ...graph, items: [...graph.items, { type: "nonsense" }, null], settings: { theme: "purple", precision: "lots" } })!;
+describe("what is stored", () => {
+  it("opens what it can of a damaged graph from a link or a file", () => {
+    const { graph } = asNew({ ...newGraph({ items: [newExpression({ latex: "y=x" })] }), version: GRAPH_VERSION })!;
+    const read = readGraph({ ...graph, version: GRAPH_VERSION, items: [...graph.items, { type: "nonsense" }, null], settings: { theme: "purple", precision: "lots" } })!;
     expect(read.graph.items).toHaveLength(1);
     expect(read.skipped).toBe(2);
     expect(read.graph.settings.theme).toBe("app");
     expect(readGraph("nothing")).toBeNull();
+  });
+  it("never holds two lines with the same id, whatever is stored", () => {
+    const twice = graphSchema.parse(newGraph({ items: [newExpression({ id: "a", latex: "y=1" }), newExpression({ id: "a", latex: "y=2" })] }));
+    expect(new Set(twice.items.map((i) => i.id)).size).toBe(2);
+    expect(twice.items).toHaveLength(2);
+  });
+  it("copies lines under new ids, with what refers to another referring to its copy", () => {
+    const session = start([{ type: "folder", id: "f", folder: null, title: "", isOpen: true, isHidden: false }, { id: "a", latex: "y=x^2", folder: "f" }]);
+    addStudy(session, "a", STUDIES.find((s) => s.kind === "tangent")!);
+    const copies = copiesOf(session.store.items);
+    const [folder, curve, study] = copies;
+    expect(copies.some((c) => session.store.items.some((i) => i.id === c.id))).toBe(false);
+    expect(curve!.folder).toBe(folder!.id);
+    expect(study).toMatchObject({ type: "study", of: curve!.id });
+  });
+});
+
+describe("a graph and its block", () => {
+  /** A block of a page, as far as a graph knows. */
+  function held(graph: Graph | null) {
+    const listeners = new Set<() => void>();
+    const set = (next: Graph | null) => {
+      graph = next;
+      for (const listener of listeners) listener();
+    };
+    const write = vi.fn((change: Partial<Graph>) => set({ ...graph!, ...change }));
+    return { set, write, read: () => graph, subscribe: (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener)) };
+  }
+  const first = newGraph({ items: [newExpression({ id: "a", latex: "y=x" })] });
+  it("writes what is done on the graph, and only the parts that changed", () => {
+    const holder = held(first);
+    const store = new GraphStore(first);
+    const stop = linkGraph(store, holder);
+    store.setView({ x: [0, 1], y: [0, 1] });
+    store.update<Expression>("a", { latex: "y=2x" });
+    expect(holder.write.mock.calls.map(([change]) => Object.keys(change))).toEqual([["view"], ["items"]]);
+    expect(holder.read()).toMatchObject({ view: { x: [0, 1] }, items: [{ latex: "y=2x" }] });
+    // Choosing a line isn't part of the graph.
+    store.select("a");
+    expect(holder.write).toHaveBeenCalledTimes(2);
+    stop();
+    store.rename("After");
+    expect(holder.read()!.title).toBe("");
+  });
+  it("takes in what is done to the block without writing it back, and can undo it", () => {
+    const holder = held(first);
+    const store = new GraphStore(first);
+    linkGraph(store, holder);
+    store.select("a");
+    holder.set({ ...first, items: [...first.items, newExpression({ id: "b", latex: "y=x^2" })] });
+    expect(store.items.map((i) => i.id)).toEqual(["a", "b"]);
+    expect(store.api.getState().selected).toBe("a");
+    expect(holder.write).not.toHaveBeenCalled();
+    store.undo();
+    expect(store.items.map((i) => i.id)).toEqual(["a"]);
+    expect(holder.read()!.items.map((i) => i.id)).toEqual(["a"]);
+  });
+  it("follows an undoing done on the page, rather than adding a step for it", () => {
+    const store = new GraphStore(first);
+    store.update<Expression>("a", { latex: "y=2x" });
+    store.take(structuredClone(first));
+    expect([store.api.getState().past.length, store.api.getState().future.length]).toEqual([0, 1]);
+    expect(store.redo()).toBe(true);
+    expect(store.item("a")).toMatchObject({ latex: "y=2x" });
+  });
+  it("keeps the very same lines when a copy of them comes back from another tab", () => {
+    const store = new GraphStore(first);
+    const { items } = store;
+    store.take(structuredClone({ ...first, title: "Named" }));
+    expect(store.items).toBe(items);
+    expect(store.graph.title).toBe("Named");
+    expect(store.api.getState().past).toEqual([]);
+  });
+  it("does nothing once the block has gone", () => {
+    const holder = held(first);
+    const store = new GraphStore(first);
+    linkGraph(store, holder);
+    holder.set(null);
+    store.rename("Late");
+    expect(holder.write).not.toHaveBeenCalled();
   });
 });
 
@@ -147,12 +165,14 @@ describe("links and files", () => {
     expect(dropped).toBe(1);
     expect(text).toMatch(/^g1\.[\w-]+$/);
     const back = (await unpacked(text))!.graph;
-    expect(back).toMatchObject({ title: "Waves", items: full.items, view: full.view, settings: full.settings });
-    expect(back.id).not.toBe(full.id);
+    const written = (items: readonly Item[]) => items.map((item) => (item.type === "expression" ? [item.latex, item.fields] : item.type === "table" ? item.columns.map((c) => c.cells) : null));
+    expect(back).toMatchObject({ title: "Waves", view: full.view, settings: full.settings });
+    expect(written(back.items)).toEqual(written(full.items));
+    expect(back.items[0]!.id).not.toBe(full.items[0]!.id);
   });
   it.each(["", "g1.", "g1.@@@", "g1.AAAA", "g2.abcd", "hello"])("finds nothing in the link %s", async (text) => expect(await unpacked(text)).toBeNull());
   it("reads back a file, and nothing else", () => {
-    expect(fromFile(fileOf(full))!.graph.items).toEqual(full.items);
+    expect(fromFile(fileOf(full))!.graph).toMatchObject({ title: "Waves", items: [{ latex: "y=a\\sin(x)" }, { latex: "a=2", fields: { min: "0", max: "5" } }, { type: "table" }] });
     for (const text of ["", "{}", "[1]", "null", '{"kind":"other","graph":{}}']) expect(fromFile(text)).toBeNull();
   });
   it("lists its lines so that they can be pasted back in", () => {
@@ -185,27 +205,7 @@ describe("pasting", () => {
   });
 });
 
-describe("notebooks and drawings", () => {
-  it("opens a page’s graph with its curves, colours and view", () => {
-    const [a, b] = [{ ...createGraphExpression("y=x^2"), color: "red" as const }, { ...createGraphExpression("y=x"), visible: false }];
-    const graph = graphFromNotebook({ expressions: [a, b, createGraphExpression("")], viewport: { xMin: -2, xMax: 4, yMin: -1, yMax: 5 }, settings: { ...DEFAULT_GRAPH_SETTINGS, showGrid: false } });
-    expect(graph.view).toEqual({ x: [-2, 4], y: [-1, 5] });
-    expect(graph.items).toMatchObject([{ latex: "y=x^2", color: "orange", isHidden: false }, { latex: "y=x", isHidden: true }]);
-    expect(graph.settings.grid).toBe("none");
-  });
-  it("gives a page curves with their letters’ values put in, and counts what it leaves out", () => {
-    const session = start(["a=3", "f(x)=ax^2", "y=f(x)+1", "P=(1,a)", { type: "table", id: "t", folder: null, isHidden: false, hasStatistics: false, columns: [newColumn({ cells: ["1"] })] }]);
-    const { content, left } = notebookGraphOf(session);
-    const latex = content.expressions.map((e) => e.latex.replace(/\s/g, ""));
-    expect(latex.some((l) => /3x\^\{?2/.test(l) && /\+1/.test(l))).toBe(true);
-    expect(latex.join().replace(/\\(left|right|frac)/g, "")).not.toMatch(/[af]/);
-    expect(left).toBe(1);
-  });
-  it("leaves out a line that is nowhere", () => {
-    const { content, left } = notebookGraphOf(start(["y=1/0", "y=2"]));
-    expect(content.expressions.map((e) => e.latex)).toEqual(["y=2"]);
-    expect(left).toBe(1);
-  });
+describe("drawings", () => {
   it("takes points and shapes to a drawing and back to the same places", () => {
     const session = start(["A=(1,2)", "B=(4,-2)", "\\operatorname{segment}(A,B)", "\\operatorname{circle}(A,B)", "y=x^2"]);
     const { diagram, left } = diagramFrom(session);

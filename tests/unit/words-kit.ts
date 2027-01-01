@@ -29,11 +29,12 @@ async function notebook() {
 export async function words() {
   const page = await notebook();
   let active: string | null = null;
+  let line: string | null = null;
   const desk = new Editors(page.ws, new UndoStack(page.ws, () => {}));
   const begin = () => {
     const started = new WordsSession({
       api: page.api, math, settings: () => ({ angleUnit: "radians" }),
-      selection: { get: () => active, set: (id) => (active = id) },
+      selection: { get: () => active, set: (id) => (active = id), line: () => line },
       desk: async () => desk,
     });
     started.open(page.notebookId, page.pageId);
@@ -52,6 +53,10 @@ export async function words() {
     },
     get active() { return active; },
     select: (id: string | null) => (active = id),
+    /** The line that is chosen on the graph that is selected. */
+    choose: (id: string | null) => (line = id),
+    /** What is written on each line of the last graph. */
+    drawn: () => (page.only("graph").at(-1)?.content.items ?? []).flatMap((item) => (item.type === "expression" ? [item.latex] : [])),
     write: (text: string) => session.submit(text),
     /** Everything on the page, top to bottom. */
     page: () => page.blocks().map(latexOf),

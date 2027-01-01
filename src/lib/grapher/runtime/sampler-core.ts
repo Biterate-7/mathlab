@@ -20,7 +20,6 @@ export interface SampleRequest {
   learned: [string, string | null][];
 }
 export type SampleReply =
-  | { kind: "ready" }
   | { kind: "drawing"; serial: number; id: string }
   | { kind: "drawn"; serial: number; id: string; window: Window; drawn: Drawn }
   | { kind: "space"; serial: number; id: string; drawn: DrawnInSpace }

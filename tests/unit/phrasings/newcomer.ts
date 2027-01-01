@@ -1,4 +1,4 @@
-import { figureIn, graphIn, isOnGraph, isTold, type Row } from "./run";
+import { figureIn, graphIn, isOnGraph, isTold, marksIn, widthIn, type Row } from "./run";
 
 /**
  * A set written after the vocabulary was finished, as someone new to MathLab
@@ -118,16 +118,16 @@ export const NEWCOMER: Row[] = [
   { id: "inverse matrix", given: ["matrix 2, 1; 1, 2"], means: { do: "matrix", operation: "inverse" }, gives: "\\frac{2}{3}", say: `find the inverse
       invert this matrix
       what's the inverse of this` },
-  { id: "zoom in", given: GRAPH, means: { do: "change-graph" }, gives: (page) => { const v = graphIn(page)?.viewport; return !!v && v.xMax - v.xMin < 9; }, say: `zoom in a bit
+  { id: "zoom in", given: GRAPH, means: { do: "change-graph" }, gives: (page) => widthIn(page) < 9, say: `zoom in a bit
       zoom in around the turning point
       look more closely at the middle` },
-  { id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => (graphIn(page)?.settings.height ?? 0) > 380, say: `make the graph bigger
+  { id: "bigger", given: GRAPH, means: [{ do: "change-graph" }, { do: "change-figure" }], gives: (page) => (graphIn(page)?.height ?? 0) > 400, say: `make the graph bigger
       make the graph easier to understand
       the graph needs to be larger` },
-  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.showGrid === false, say: `hide the grid
+  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.grid === "none", say: `hide the grid
       i don't want to see the grid
       can we lose the grid lines` },
-  { id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => (graphIn(page)?.expressions.filter((e) => e.isMarked).length ?? 0) >= 2, say: `add labels to the intercepts
+  { id: "mark the roots", given: GRAPH, means: { do: "mark" }, gives: (page) => marksIn(page).length >= 2, say: `add labels to the intercepts
       mark where it crosses the x axis
       show the roots on the graph please` },
   { id: "extend a table", given: TABLE, means: [{ do: "change-table" }, { do: "change-figure" }], gives: (page) => page.only("table").at(-1)?.content.rows.at(-1)?.[0] === "10", say: `make the table go up to ten

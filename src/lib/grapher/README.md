@@ -1,4 +1,7 @@
-# The graphing workspace
+# The graphing engine
+
+Every graph in MathLab is drawn by this engine: graph blocks, the integral figure, the curves on a diagram, and the still pictures in version history
+and PDFs. There is no other.
 
 A graph is a list of lines, some settings and a view (`project/model.ts`). A line is an expression, a table, a note, a folder, an image, a
 study of a curve (a tangent, an area, a solid) or a statistical test. Everything else is worked out from the lines and never stored.
@@ -17,11 +20,28 @@ they also run in the worker. `project`, `runtime` and `render` work together on 
 | `analysis` | Statistics: distributions, tests and intervals, least squares, summaries |
 | `engine` | What a tree means. `outline.ts` decides what kind of line it is (a value, a function, a curve, a region). `compile.ts` turns a tree into closures. `symbolic.ts` differentiates and simplifies. `study.ts` holds tangents, areas and the rest. `engine.ts` keeps all lines up to date |
 | `sampling` | From a function to a drawing: `curve.ts` for curves, `contour.ts` for equations and regions, `space.ts` for surfaces, `features.ts` for zeros, turning points, holes, asymptotes and crossings |
-| `project` | The document: undo, saving, sharing, tables, geometry tools, and carrying graphs to and from notebooks and diagrams |
+| `project` | The document: undo, saving, sharing, tables, geometry tools, making a graph from a diagram, and reading links to graphs |
 | `runtime` | One open graph. `session.ts` joins the document, the engine and what is drawn. `clock.ts` plays sliders. `sampler.ts` runs the sampling in a worker |
 | `render` | Drawing on a canvas or into SVG through one interface (`pen.ts`), and 3D with three.js |
 
 The interface is in `components/grapher`.
+
+## A graph on a page
+
+What a graph block holds is the graph itself, as plain data (`Graph` in `project/model.ts`), so it is saved, copied, versioned and synchronised
+between tabs by the notebook like the content of any other block.
+
+- `components/grapher/use-open-graph.ts` opens a block's graph for as long as the block is on the page: a `GraphStore` for it, a `Session` that draws it, and a link that carries
+  changes both ways (`project/link.ts`). Each block has its own, so one graph never disturbs another.
+- A change made in the graph reaches the notebook once it is settled. A slider that is being dragged, or a view that is moving, stays in the session.
+  The page isn't rendered again for either.
+- A change made elsewhere, such as by a request in words, another tab or the page's own undo, is taken into the store, as one step to undo there.
+- Curves are sampled in one worker, shared by all the graphs on the page.
+- Requests in words change the block's content only (`lib/words`). They never touch the session or the drawing. What they need to know about a
+  graph, such as whether a line can be drawn, is asked of this engine through `project/outside.ts`.
+
+Graphs from when they had a section of their own are moved into a notebook called Graphs, one to a page, the first time MathLab is opened
+(`lib/persistence/graphs.ts`). Graph blocks from before that are brought up to date like any other record (`MIGRATIONS` in `records.ts`).
 
 ## What happens when a slider moves
 

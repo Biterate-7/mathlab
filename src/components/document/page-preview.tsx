@@ -2,10 +2,11 @@
 
 import { memo, useEffect, useRef, useState } from "react";
 import type { LaidOutDocument, Op } from "@/lib/document/ops";
+import { turnedBy } from "@/components/visualisation/scene-svg";
 
 const r = (n: number) => Math.round(n * 100) / 100;
-const paint = (op: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }) => ({
-  fill: op.fill ?? "none", fillOpacity: op.fillOpacity, stroke: op.stroke, strokeWidth: op.strokeWidth, strokeDasharray: op.dash?.join(" "), strokeLinejoin: "round" as const, strokeLinecap: op.hasRoundEnds ? ("round" as const) : undefined,
+const paint = (op: { fill?: string; fillOpacity?: number; isEvenOdd?: boolean; stroke?: string; strokeOpacity?: number; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }) => ({
+  fill: op.fill ?? "none", fillOpacity: op.fillOpacity, fillRule: op.isEvenOdd ? ("evenodd" as const) : undefined, stroke: op.stroke, strokeOpacity: op.strokeOpacity, strokeWidth: op.strokeWidth, strokeDasharray: op.dash?.join(" "), strokeLinejoin: "round" as const, strokeLinecap: op.hasRoundEnds ? ("round" as const) : undefined,
 });
 
 function Drawn({ op, id }: { op: Op; id: string }) {
@@ -29,7 +30,7 @@ function Drawn({ op, id }: { op: Op; id: string }) {
     case "circle":
       return <circle cx={op.x} cy={op.y} r={op.radius} {...paint(op)} />;
     case "image":
-      return <image x={op.x} y={op.y} width={op.width} height={op.height} href={op.href} />;
+      return <image x={op.x} y={op.y} width={op.width} height={op.height} href={op.href} preserveAspectRatio="none" opacity={op.opacity} transform={turnedBy(op)} />;
     case "group":
       return (
         <svg x={op.x} y={op.y} width={op.width} height={op.height} viewBox={`${op.x} ${op.y} ${op.width} ${op.height}`} role="img" aria-label={op.label}>

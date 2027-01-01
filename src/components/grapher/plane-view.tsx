@@ -1,7 +1,7 @@
 "use client";
 
-import { Home, Maximize2, Minus, Plus, X } from "lucide-react";
-import { useCallback, useEffect, useRef, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
+import { Plus, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import { unlessSlow } from "@/lib/grapher/engine/guard";
 import { plainNumber } from "@/lib/grapher/engine/write";
 import { toolNamed } from "@/lib/grapher/project/construct";
@@ -12,19 +12,29 @@ import { paintPlane, ticksOf } from "@/lib/grapher/render/plane";
 import type { Pen } from "@/lib/grapher/render/pen";
 import { fittingView } from "@/lib/grapher/runtime/fit";
 import { curveAt, featureAt, markAt, shapeAt, startOn, stepAlong, traceTo, type CurveHit } from "@/lib/grapher/runtime/hits";
-import { layersOf, picturesOf, type Layer } from "@/lib/grapher/runtime/layers";
+import { layersOf, picturesOf, stepsOf, type Layer } from "@/lib/grapher/runtime/layers";
 import type { Handle, Session } from "@/lib/grapher/runtime/session";
 import { onceAFrame } from "@/lib/grapher/runtime/soon";
 import { scaleOf } from "@/lib/grapher/runtime/view";
 import type { Feature } from "@/lib/grapher/sampling/features";
+import type { Pad } from "@/lib/sketch/pad";
+import { modeOf, useStage } from "@/lib/graph/stage";
 import { showToast } from "@/lib/store/ui";
+import { GraphTools } from "@/components/graph/graph-tools";
+import { padKey } from "@/components/graph/undo-keys";
 import { IconButton } from "@/components/ui/button";
 import { pick, pickedPlaces, takeTool, useBoard, useBoardApi } from "./board";
 import { pointText } from "./commands";
-import { useGraph, useSession, useSessionVersion } from "./context";
+import { useBlockId, useGraph, useSession, useSessionVersion } from "./context";
+import { HandEditing } from "./hand-editing";
 import { imageOf } from "./pictures";
+import { undoKeyHere } from "./undo";
 
 const STILL_PX = 4;
+/** What lies over the graph and has a use of its own for the pointer. */
+const OTHER = "[data-panel], .hud, button, input, select, a";
+/** Whether the wheel belongs to the graph rather than to the page it is on: once it has been pressed, or has been given all the room. */
+export const isEngaged = (box: HTMLElement): boolean => box.contains(document.activeElement) || box.closest("[data-stage]") !== null;
 const reachOf = (event: { pointerType: string }) => (event.pointerType === "mouse" ? 1 : 1.7);
 const NONE: readonly Feature[] = [];
 
@@ -37,16 +47,6 @@ function useLayers(session: Session): () => Layer[] {
     return cache.current.layers;
   }, [session]);
 }
-/** A step typed into the settings, which may be something like π/2. */
-export function stepOf(session: Session, text: string): number | null {
-  if (!text.trim()) return null;
-  try {
-    const v = session.engine.calculate(text).run();
-    return typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null;
-  } catch {
-    return null;
-  }
-}
 
 type Drag =
   | { kind: "pan"; x: number; y: number }
@@ -57,6 +57,10 @@ type Drag =
 export function PlaneView({ describedBy }: { describedBy: string }) {
   const session = useSession();
   const board = useBoardApi();
+  const blockId = useBlockId();
+  const isEnlarged = useStage((s) => modeOf(s, blockId) !== "page");
+  const [isFocused, setIsFocused] = useState(false);
+  const pad = useRef<Pad | null>(null);
   const { store } = session;
   const box = useRef<HTMLDivElement>(null);
   const base = useRef<HTMLCanvasElement>(null);
@@ -91,8 +95,7 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
     const paintAll = onceAFrame(() => {
       const pen = sharp(base.current, session);
       if (!pen) return;
-      const settings = session.shownSettings;
-      paintPlane(pen as Pen, { view: session.view, size: session.size, settings, steps: { x: stepOf(session, settings.xStep), y: stepOf(session, settings.yStep) }, layers: layers(), pictures: picturesOf(session), imageOf: (source) => imageOf(source, () => session.paint()) });
+      paintPlane(pen as Pen, { view: session.view, size: session.size, settings: session.shownSettings, steps: stepsOf(session), layers: layers(), pictures: picturesOf(session), imageOf: (source) => imageOf(source, () => session.paint()) });
       paintTop();
     });
     top.current = paintTop;
@@ -128,7 +131,7 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
     if (!element) return;
     // React listens for the wheel passively, which would let the page scroll as well.
     const onWheel = (event: WheelEvent) => {
-      if ((event.target as Element).closest("[data-panel]")) return;
+      if ((event.target as Element).closest("[data-panel]") || !(event.ctrlKey || isEngaged(element))) return;
       event.preventDefault();
       const { left, top } = element.getBoundingClientRect();
       const lines = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 400 : 1;
@@ -161,7 +164,8 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
   const onPointerDown = (event: PointerEvent) => {
     if (event.button > 1) return;
     const at = placeOf(event);
-    base.current?.focus({ preventScroll: true });
+    // A finger may only be moving the page. The graph is chosen once it has been tapped.
+    if (event.pointerType !== "touch") base.current?.focus({ preventScroll: true });
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, at);
     pressed.current = { ...at, isStill: true };
@@ -264,7 +268,10 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
     const { current } = drag;
     pointers.current.delete(event.pointerId);
     if (current?.kind === "mark") session.settle();
-    if (pressed.current?.isStill && current?.kind !== "pinch" && event.type === "pointerup" && event.button === 0) press(placeOf(event), reachOf(event));
+    if (pressed.current?.isStill && current?.kind !== "pinch" && event.type === "pointerup" && event.button === 0) {
+      base.current?.focus({ preventScroll: true });
+      press(placeOf(event), reachOf(event));
+    }
     pressed.current = null;
     const [left] = pointers.current.values();
     drag.current = left ? { kind: "pan", ...left } : null;
@@ -279,6 +286,8 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (undoKeyHere(event, session, blockId, pad.current)) return event.preventDefault();
+    if (padKey(event, pad.current)) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const scale = scaleOf(session.view, session.size);
     const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key];
@@ -320,8 +329,11 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
   return (
     <div
       ref={box}
-      className="absolute inset-0 touch-none overflow-hidden select-none"
-      onPointerDown={(event) => !(event.target as Element).closest("[data-panel]") && onPointerDown(event)}
+      data-testid="graph-plot"
+      className={`absolute inset-0 overflow-hidden select-none ${isFocused || isEnlarged ? "touch-none" : "touch-pan-y"}`}
+      onFocus={() => setIsFocused(true)}
+      onBlur={() => setIsFocused(false)}
+      onPointerDown={(event) => !(event.target as Element).closest(OTHER) && onPointerDown(event)}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
@@ -330,7 +342,9 @@ export function PlaneView({ describedBy }: { describedBy: string }) {
       <canvas ref={base} data-graph role="application" aria-roledescription="graph" aria-label="Graph" aria-describedby={describedBy} tabIndex={0} onKeyDown={onKeyDown} className="absolute inset-0 size-full focus-visible:-outline-offset-2" />
       <canvas ref={over} aria-hidden className="pointer-events-none absolute inset-0 size-full" />
       <Handles boxRef={box} />
-      <Corner readout={readout} />
+      <p ref={readout} aria-hidden className="pointer-events-none absolute bottom-2 left-2 rounded bg-canvas/80 px-1.5 text-xs text-muted tabular-nums empty:hidden" />
+      <HandEditing blockId={blockId} frame={box} padRef={pad} />
+      <div data-panel><GraphTools id={blockId} onZoomIn={() => session.zoom(1 / 1.5)} onZoomOut={() => session.zoom(1.5)} onReset={() => session.goHome()} onFit={() => fitAll(session)} /></div>
       {tool && <ToolHint />}
       <Inspector />
     </div>
@@ -356,7 +370,7 @@ function tidyPlace(session: Session, { x, y }: { x: number; y: number }): [numbe
 /** The nearest crossing of grid lines, if it is within some pixels. */
 function snapped(session: Session, x: number, y: number, within: number): [number, number] {
   const { settings } = session.store.graph;
-  const ticks = ticksOf({ view: session.view, size: session.size, settings, steps: { x: stepOf(session, settings.xStep), y: stepOf(session, settings.yStep) } });
+  const ticks = ticksOf({ view: session.view, size: session.size, settings, steps: stepsOf(session) });
   const scale = scaleOf(session.view, session.size);
   const near = (v: number, lines: readonly number[], k: number) => {
     const best = lines.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), Infinity);
@@ -404,21 +418,6 @@ function Handles({ boxRef }: { boxRef: RefObject<HTMLDivElement | null> }) {
       />
     );
   });
-}
-
-function Corner({ readout }: { readout: RefObject<HTMLParagraphElement | null> }) {
-  const session = useSession();
-  return (
-    <>
-      <p ref={readout} aria-hidden className="pointer-events-none absolute bottom-2 left-2 rounded bg-canvas/80 px-1.5 text-xs text-muted tabular-nums empty:hidden" />
-      <div data-panel className="absolute top-3 right-3 flex flex-col elevated rounded-md border border-line bg-canvas p-0.5 shadow-pop">
-        <IconButton label="Zoom in" onClick={() => session.zoom(1 / 1.5)}><Plus size={16} /></IconButton>
-        <IconButton label="Zoom out" onClick={() => session.zoom(1.5)}><Minus size={16} /></IconButton>
-        <IconButton label="Go to the starting view" onClick={() => session.goHome()}><Home size={15} /></IconButton>
-        <IconButton label="Fit everything in" onClick={() => fitAll(session)}><Maximize2 size={14} /></IconButton>
-      </div>
-    </>
-  );
 }
 
 function ToolHint() {

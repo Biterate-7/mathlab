@@ -3,7 +3,7 @@ import { boundBy, div, literal, mapParts, mul, name, num, partsOf, replace, some
 import { toLatex } from "../language/latex";
 import { CONSTANTS } from "../language/names";
 import { fromPlain } from "../language/plain";
-import { canBeDefined, headingOf, parse, parseTokens, type Heading, type Vocabulary } from "../language/parse";
+import { canBeDefined, headingOf, parse, parseTokens, slopeIn, type Heading, type Vocabulary } from "../language/parse";
 import { SyntaxProblem, tokenize, type Token } from "../language/tokens";
 import { compile, compileNumber, compileRecursive, type Cell, type Env, type FunctionDef, type Program } from "./compile";
 import { TooSlow, withLimit } from "./guard";
@@ -384,7 +384,7 @@ export class Engine {
       if (draft.tokens.length === 0 && !draft.latex.trim()) continue;
       if (input.kind !== "line") continue;
       try {
-        line.node = draft.tokens.length === 0 && draft.latex.trim() ? parse(draft.latex, this.words) : parseTokens(draft.tokens, this.words, draft.latex.length);
+        line.node = slopeIn(draft.latex, this.words) ?? (draft.tokens.length === 0 && draft.latex.trim() ? parse(draft.latex, this.words) : parseTokens(draft.tokens, this.words, draft.latex.length));
       } catch (error) {
         draft.problem = problemFrom(error);
       }
@@ -465,10 +465,12 @@ export class Engine {
         else this.owners.set(n, line);
       }
     }
+    const used = new Set(twice.size > 0 ? this.order.flatMap((line) => [...line.names, ...line.functions, ...this.usesInFields(line)]) : []);
     for (const line of this.order) {
       const clash = namesFrom(line.outline).find((n) => twice.has(n));
       if (clash && line.outline.is !== "fit") {
-        line.outline = { is: "wrong", problem: { message: `${plain(clash)} is defined more than once. Keep one of the definitions, or use another letter.`, at: null, isUnfinished: false, missing: [] } };
+        // While nothing asks what f is, two curves that are both called f can each be drawn.
+        line.outline = (used.has(clash) ? null : unnamed(line.outline)) ?? { is: "wrong", problem: { message: `${plain(clash)} is defined more than once. Keep one of the definitions, or use another letter.`, at: null, isUnfinished: false, missing: [] } };
         line.outlineKey = "";
       }
     }
@@ -844,6 +846,13 @@ function draftOf(latex: string): Draft {
   }
 }
 
+/** The same curve or point without its name, or null for what is nothing without one. */
+function unnamed(outline: Outline): Outline | null {
+  if (outline.is === "value") return outline.body.t === "tuple" ? { ...outline, name: null } : null;
+  if (outline.is !== "function" || outline.def.isRecursive || outline.def.base.size > 0 || /^[xyz]$/.test(outline.def.name)) return null;
+  const { def, draw, source } = outline;
+  return { is: "draw", bodies: [def.body], letters: def.params, source, draw: (env, range) => ({ note: `Another line is called ${plain(def.name)} as well, so the name can’t be used in other lines.`, ...draw(env, range) }) };
+}
 /** The names a line gives a meaning to. */
 function namesFrom(outline: Outline): string[] {
   switch (outline.is) {

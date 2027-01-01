@@ -63,6 +63,8 @@ export interface Annotated {
   listed?: (Span & { before: string })[][];
   /** Words nothing is known about. */
   unknown: string[];
+  /** Something meant as mathematics, by the signs in it, that can't be read as it is written. */
+  broken: { text: string; why: "unknown-function" | "unclosed" | "unopened" | "unfinished" | "misplaced"; name?: string } | null;
 }
 
 const LEXEME = /\d+(?:\.\d+)?|\.\d+|[a-z]+(?:'[a-z]+)?|[^\sa-z\d]/gi;
@@ -157,7 +159,7 @@ export function annotate(text: string, options: InterpretOptions): Annotated {
   const isLetter = (i: number) => i < words.length && /^[a-z]$/.test(words[i]!.text) && token(i)?.kind === "id";
   const EQUALS = ["equals", "is", "=", "equal", "to", "being", "be", "as", "of"];
 
-  const result: Annotated = { text, words, ideas, spans: [], ref: null, nth: null, at: null, range: null, upTo: null, startAt: null, variable: null, approaches: null, amount: null, places: null, lists: [], unknown: [] };
+  const result: Annotated = { text, words, ideas, spans: [], ref: null, nth: null, at: null, range: null, upTo: null, startAt: null, variable: null, approaches: null, amount: null, places: null, lists: [], unknown: [], broken: null };
 
   // --------------------------------------------------------------- details
 
@@ -408,7 +410,46 @@ export function annotate(text: string, options: InterpretOptions): Annotated {
     if (t && t.kind === "op" && ["the", "of", "and", "or", "is", "to", "from", "as", "by", "if", "all", "Equal", "sub", "over"].includes(t.op)) continue;
     result.unknown.push(word.text);
   }
+  result.broken = brokenIn();
   return result;
+
+  /** Looks for signs that belong to no mathematics that was read, as in "x^^2" and "y = sin(". */
+  function brokenIn(): Annotated["broken"] {
+    const isSign = (i: number) => i >= 0 && i < words.length && !used[i] && !strong[i] && /^[-+*/^=<>()[\]{}]$/.test(words[i]!.text);
+    const isApart = (i: number) => i === 0 || words[i]!.at > words[i - 1]!.end;
+    const left = words.flatMap((_, i) => (isSign(i) ? [i] : []));
+    // A dash between words is punctuation, and so are brackets round a remark.
+    const open: number[] = [];
+    const remarks = new Set<number>();
+    for (const i of left) {
+      if (words[i]!.text === "(") open.push(i);
+      else if (words[i]!.text === ")") {
+        const from = open.pop();
+        if (from !== undefined && isApart(from)) remarks.add(from).add(i);
+      }
+    }
+    const stray = left.find((i) => !remarks.has(i) && (words[i]!.text !== "-" || isSign(i - 1) || isSign(i + 1) || i === words.length - 1));
+    if (stray === undefined) return null;
+
+    const spanAt = (i: number) => result.spans.find((s) => s.from <= i && i < s.to);
+    const isPart = (i: number): boolean => {
+      if (i < 0 || i >= words.length || strong[i]) return false;
+      if (isSign(i) || spanAt(i)) return true;
+      const t = token(i);
+      return !used[i] && ((t !== undefined && t.kind !== "pause" && isMaths(t)) || (words[i + 1]?.text === "(" && !isApart(i + 1)));
+    };
+    let [from, to] = [stray, stray + 1];
+    while (isPart(from - 1)) from = spanAt(from - 1)?.from ?? from - 1;
+    while (isPart(to)) to = spanAt(to)?.to ?? to + 1;
+    const written = text.slice(words[from]!.at, words[to - 1]!.end);
+    const name = words.slice(from, to).find((w, k) => {
+      const t = token(from + k);
+      return result.unknown.includes(w.text) && !(t && isMaths(t)) && words[from + k + 1]?.text === "(";
+    });
+    if (name) return { text: written, why: "unknown-function", name: name.text };
+    const depth = [...written].reduce((d, c) => (d < 0 ? d : c === "(" ? d + 1 : c === ")" ? d - 1 : d), 0);
+    return { text: written, why: depth > 0 ? "unclosed" : depth < 0 ? "unopened" : /[-+*/^=<>]$/.test(written) ? "unfinished" : "misplaced" };
+  }
 }
 /** How far along a point such as (1, 1) is. */
 export const along = (json: MathJson): MathJson | null => {

@@ -62,7 +62,9 @@ describe("comparisons", () => {
   it("says how two functions differ and where they meet", async () => {
     const s = await after("Compare x squared and x cubed");
     expect(s.page()[0]).toContain("They meet at $\\left(0,0\\right)$ and $\\left(1,1\\right)$");
-    expect(last(s)).toBe("x^2\\neq x^3");
+    expect(s.blocks().slice(-2).map((block) => block.type)).toEqual(["equation", "graph"]);
+    expect(s.page().at(-2)).toBe("x^2\\neq x^3");
+    expect(s.drawn()).toEqual(["x^2", "x^3"]);
   });
   it("recognises the same function written two ways", async () => {
     const s = await after("is x squared plus 2 x the same as x times open bracket x plus 2 close bracket");
@@ -145,29 +147,49 @@ describe("graphs of several things", () => {
     const s = await after("Plot x squared and x cubed", "add x plus 1 to the graph");
     const [graph, ...others] = s.only("graph");
     expect(others).toEqual([]);
-    expect(graph!.content.expressions.map((e) => e.latex)).toEqual(["x^2", "x^3", "x+1"]);
-    expect(new Set(graph!.content.expressions.map((e) => e.color)).size).toBe(3);
+    expect(s.drawn()).toEqual(["x^2", "x^3", "x+1"]);
+    expect(new Set(graph!.content.items.map((e) => e.type === "expression" && e.color)).size).toBe(3);
   });
   it("draws the last two lines together", async () => {
     const s = await after("x squared", "x cubed", "plot these together");
-    expect(s.only("graph")[0]!.content.expressions.map((e) => e.latex)).toEqual(["x^2", "x^3"]);
+    expect(s.drawn()).toEqual(["x^2", "x^3"]);
   });
   it("shows the part asked for", async () => {
     const s = await after("plot x squared from 0 to 5");
-    expect(s.only("graph")[0]!.content.viewport).toMatchObject({ xMin: 0, xMax: 5 });
+    expect(s.only("graph")[0]!.content.view.x).toEqual([0, 5]);
     await s.write("make it from -1 to 2");
-    expect(s.only("graph")[0]!.content.viewport).toMatchObject({ xMin: -1, xMax: 2 });
+    expect(s.only("graph")[0]!.content.view.x).toEqual([-1, 2]);
   });
   it("can be worked on, though nothing is written on a line", async () => {
     const s = await after("plot x squared", "differentiate it");
     expect(last(s)).toBe("\\frac{d}{dx}\\left(x^2\\right)=2x");
     s.select(s.blocks()[0]!.id);
     await s.write("change it to x cubed");
-    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "x^3" }]);
+    expect(s.only("graph")[0]!.content.items).toMatchObject([{ latex: "x^3" }]);
   });
   it("plots a derivative that hasn’t been worked out, and never another one instead", async () => {
     const s = await after("x squared", "differentiate this", "x cubed", "plot the derivative");
-    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "3x^2" }]);
+    expect(s.only("graph")[0]!.content.items).toMatchObject([{ latex: "3x^2" }]);
+  });
+});
+
+describe("a graph asked for with something wrong in it", () => {
+  it.each([
+    ["plot y = foo(x)", "“y = foo(x)” can’t be drawn, because MathLab doesn’t know a function called foo."],
+    ["plot y = sin(", "“y = sin(” can’t be drawn, because one of its brackets isn’t closed."],
+    ["plot x^2 + + )", "“x^2 + + )” can’t be drawn, because it has a closing bracket too many."],
+    ["draw the graph of x^2 +", "“x^2 +” can’t be drawn, because it stops part way."],
+    ["graph x^^2", "“x^^2” can’t be drawn as it is written. Something is missing, or there is a sign too many."],
+  ])("says what is wrong with %s, and draws nothing", async (asked, message) => {
+    const s = await after(asked);
+    expect(problem(s)).toBe(message);
+    expect(s.blocks()).toEqual([]);
+    // What was written is kept, to be put right.
+    expect(s.state().notice!.text).toBe(asked);
+  });
+  it("isn’t troubled by remarks in brackets", async () => {
+    const s = await after("plot sin(x) (from 0 to 5)");
+    expect(s.drawn()).toEqual(["\\sin x"]);
   });
 });
 

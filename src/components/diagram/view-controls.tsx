@@ -1,18 +1,32 @@
 "use client";
 
-import { Expand, Maximize, Minus, Plus, Scan, SquareArrowOutUpRight } from "lucide-react";
+import { ChartSpline, Expand, Maximize, Minus, Plus, Scan } from "lucide-react";
 import { UNITS, type Diagram, type Unit } from "@/lib/diagram/model";
 import type { Editor } from "@/lib/diagram/editor";
+import { insertAfter } from "@/lib/block-actions";
 import { fillWindow, leaveFullScreen, modeOf, useStage } from "@/lib/graph/stage";
+import { showToast } from "@/lib/store/ui";
 import { showFullScreen } from "@/components/graph/graph-tools";
-import { useOpenInWorkspace } from "@/components/grapher/open-in-workspace";
 import { Button, IconButton } from "@/components/ui/button";
 import { Options, Select, Toggle } from "@/components/visualisation/controls";
 
+/** Puts the shapes on a graph under the drawing, where they can have equations and sliders. The drawing stays as it is. */
+async function graphBelow(blockId: string, diagram: Diagram): Promise<void> {
+  try {
+    // The engine this needs is only fetched once it is asked for.
+    const { graphFromDiagram } = await import("@/lib/grapher/project/diagrams");
+    const { graph, left } = graphFromDiagram(diagram);
+    insertAfter(blockId, { type: "graph", content: graph });
+    if (left > 0) showToast(`${left === 1 ? "One thing" : `${left} things`} in the drawing ${left === 1 ? "has" : "have"} no place in a graph and ${left === 1 ? "was" : "were"} left out.`);
+  } catch (error) {
+    console.error("A drawing could not be made into a graph", error);
+    showToast("That graph couldn’t be made. Try again.");
+  }
+}
+
 /** What is shown behind and beside the drawing, and how measurements are written. */
-export function ViewOptions({ editor, diagram }: { editor: Editor; diagram: Diagram }) {
+export function ViewOptions({ blockId, editor, diagram }: { blockId: string; editor: Editor; diagram: Diagram }) {
   const { settings, objects } = diagram;
-  const { openDiagram } = useOpenInWorkspace();
   const hidden = objects.filter((object) => object.isHidden && object.kind !== "partition").length;
   const toggles = [
     ["hasGrid", "Grid"], ["hasAxes", "Axes"], ["isSnapping", "Snap to the grid and to shapes"], ["isCorrecting", "Correct shapes drawn by hand"], ["hasNames", "Names of points"],
@@ -30,7 +44,7 @@ export function ViewOptions({ editor, diagram }: { editor: Editor; diagram: Diag
         Decimal places
         <Select label="Decimal places" value={String(settings.decimals)} options={[0, 1, 2, 3, 4, 5, 6].map((n) => ({ value: String(n), label: String(n) }))} onChange={(decimals) => editor.setSettings({ decimals: Number(decimals) })} />
       </label>
-      <Button onClick={() => void openDiagram(diagram)}><SquareArrowOutUpRight size={14} aria-hidden /> Open a copy in the graphing workspace</Button>
+      <Button onClick={() => void graphBelow(blockId, diagram)}><ChartSpline size={14} aria-hidden /> Make a graph of the shapes</Button>
       {hidden > 0 && <Button onClick={() => editor.showHidden()}>Show {hidden === 1 ? "what is hidden" : `the ${hidden} hidden things`}</Button>}
     </Options>
   );

@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { GraphSettings, SpaceView, View } from "@/lib/grapher/project/model";
+import { UNTITLED_GRAPH, type GraphSettings, type SpaceView, type View } from "@/lib/grapher/project/model";
 import { shortcutsHere } from "./keys";
 import { typedNumber } from "@/lib/grapher/engine/write";
 import { isSoundView } from "@/lib/grapher/runtime/view";
@@ -17,8 +17,10 @@ export function SettingsPanel() {
   useSessionVersion();
   const set = (change: Partial<GraphSettings>, tag?: string) => store.setSettings(change, tag && `settings/${tag}`);
   const is3d = settings.dimension === 3;
+  const title = useGraph((s) => s.graph.title);
   return (
     <div className="space-y-5">
+      <Part title="Name"><TextField label="Name of the graph" value={title} placeholder={UNTITLED_GRAPH} className="w-full" onChange={(next) => store.rename(next)} /></Part>
       <Part title="Angles">
         <Segments label="Angles" value={settings.isDegrees ? "degrees" : "radians"} options={[{ value: "radians", label: "Radians" }, { value: "degrees", label: "Degrees" }]} onChange={(v) => set({ isDegrees: v === "degrees" })} />
       </Part>
@@ -119,12 +121,13 @@ function ViewEnds() {
     if (!isSoundView(next)) return;
     // Ends typed by hand are kept exactly, which equal scales would not allow.
     if (isLocked) store.setSettings({ isLocked: false });
-    session.setView(next);
+    // Kept at once, so that the other end can be typed straight after.
+    session.setView(next, true);
   };
   return (
     <>
-      <Ends name="x" value={view.x} onChange={(x) => show({ ...view, x })} />
-      <Ends name="y" value={view.y} onChange={(y) => show({ ...view, y })} />
+      <Ends name="x" value={view.x} onChange={(x) => show({ ...session.view, x })} />
+      <Ends name="y" value={view.y} onChange={(y) => show({ ...session.view, y })} />
       <Switch label="Same scale on both axes" isOn={isLocked} onChange={(locked) => store.setSettings({ isLocked: locked })} />
       <button type="button" className="chip" onClick={() => store.setHome(session.view)}>Start from this view</button>
     </>

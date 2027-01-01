@@ -1,17 +1,12 @@
 import type { Plot } from "@/lib/math/plot";
-import type { GraphSettings, Viewport } from "@/lib/notebook/model";
+import type { Viewport } from "@/lib/notebook/model";
+import type { Theme } from "@/lib/theme/theme";
 
-/** What the notebook asks of a graphing engine. Nothing outside `lib/graph` knows which one is in use. */
+/** A curve that a figure has worked out for itself, to be drawn as those of a graph are. */
 export interface Curve {
   id: string;
   color: string;
   plot: Plot;
-  /** Drawn thicker, because it is chosen, or dashed, because nothing has been decided about it. */
-  look?: "chosen" | "proposed";
-  /** Written beside a point. */
-  label?: string;
-  /** How far from the point its label starts, in pixels across and up. */
-  labelOffset?: [number, number];
 }
 
 /** Filled areas drawn beneath the curves, in graph coordinates. */
@@ -34,12 +29,20 @@ export interface TracePoint {
   top: number;
 }
 
-export type GraphDisplay = Omit<GraphSettings, "height">;
+export interface GraphDisplay {
+  showGrid: boolean;
+  showAxes: boolean;
+  showLabels: boolean;
+  /** Keeps circles round by using the same scale on both axes. */
+  equalScale: boolean;
+}
 
 export interface GraphView {
   setCurves(curves: Curve[]): void;
   setRegions(regions: Region[]): void;
   setDisplay(display: GraphDisplay): void;
+  /** Once the page has it already, as the colours are read from there. */
+  setTheme(theme: Theme): void;
   setViewport(viewport: Viewport): void;
   getViewport(): Viewport;
   /** Factors below 1 zoom in. `at` is in pixels and stays put; it defaults to the centre. */
@@ -52,9 +55,9 @@ export interface GraphView {
 }
 
 export interface GraphViewOptions {
-  label: string;
   viewport: Viewport;
   display: GraphDisplay;
+  theme: Theme;
   /** Called when the person pans or zooms, not when the app sets the viewport. */
   onNavigate(viewport: Viewport): void;
 }

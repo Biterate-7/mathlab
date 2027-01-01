@@ -2,11 +2,9 @@
 
 import { Maximize, Shrink } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
-import { graphColors } from "@/lib/graph/colors";
 import { leaveFullScreen, leaveWindow, modeOf, useStage } from "@/lib/graph/stage";
 import { figureExpressions, figureLabel } from "@/lib/notebook/figure-definitions";
 import { useWorkspace } from "@/lib/store";
-import { onScreen } from "@/lib/theme/ink";
 import { ShortEquation } from "@/components/editing/equation";
 import { showFullScreen } from "./graph-tools";
 
@@ -14,7 +12,7 @@ import { showFullScreen } from "./graph-tools";
  * Holds a graph and gives it as much room as it is meant to have. Only the box
  * around the graph changes, so nothing in it is ever drawn from scratch.
  */
-export function GraphStage({ id, children }: { id: string; children: ReactNode }) {
+export function GraphStage({ id, hasBar = true, children }: { id: string; /** Without one, what is in it has to offer the way back to the page. */ hasBar?: boolean; children: ReactNode }) {
   const mode = useStage((s) => modeOf(s, id));
   const isEnlarged = mode !== "page";
   const slot = useRef<HTMLDivElement>(null);
@@ -47,7 +45,7 @@ export function GraphStage({ id, children }: { id: string; children: ReactNode }
   return (
     <div ref={slot} className="h-full">
       <div ref={stage} data-stage={isEnlarged ? mode : undefined} className={`group/stage flex flex-col ${isEnlarged ? "fixed inset-0 bottom-(--below-stage,0px) z-40 bg-canvas" : "h-full"}`}>
-        {mode === "window" && <StageBar id={id} />}
+        {mode === "window" && hasBar && <StageBar id={id} />}
         <div className="min-h-0 flex-1">{children}</div>
       </div>
     </div>
@@ -88,22 +86,15 @@ function StageBar({ id }: { id: string }) {
 function Legend({ id }: { id: string }) {
   const block = useWorkspace((s) => s.blocks[id]);
   let name = "";
-  let lines: { key: string; latex: string; color?: string }[] = [];
-  if (block?.type === "graph") {
-    lines = block.content.expressions.filter((e) => e.visible && e.latex.trim() !== "").map((e) => ({ key: e.id, latex: e.latex, color: graphColors[e.color].hex }));
-  } else if (block?.type === "visualisation") {
+  let lines: { key: string; latex: string }[] = [];
+  if (block?.type === "visualisation") {
     name = block.content.title || figureLabel(block.content.figure.kind);
     lines = figureExpressions(block.content.figure).map((latex, i) => ({ key: String(i), latex }));
   }
   return (
     <div data-testid="stage-legend" className="flex min-w-0 items-center gap-4 overflow-hidden whitespace-nowrap">
       {name && <span className="truncate font-medium">{name}</span>}
-      {lines.map(({ key, latex, color }) => (
-        <span key={key} className="flex shrink-0 items-center gap-1.5">
-          {color && <span aria-hidden className="size-2 rounded-full" style={{ background: onScreen(color) }} />}
-          <ShortEquation latex={latex} />
-        </span>
-      ))}
+      {lines.map(({ key, latex }) => <span key={key} className="shrink-0"><ShortEquation latex={latex} /></span>)}
     </div>
   );
 }

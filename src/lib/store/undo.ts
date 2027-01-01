@@ -11,6 +11,8 @@ export interface Step {
   /** False if the graph has since been changed some other way, so that taking this back would undo that as well. */
   undo(): boolean;
   redo(): boolean;
+  /** Whether the block is now as it was before this, or as it was after. A block that was added is neither. */
+  isAt(which: "before" | "after"): boolean;
 }
 interface UndoState {
   done: Step[];
@@ -22,7 +24,7 @@ const MOST = 100;
 type Parts = Record<string, unknown>;
 const LOOKING = new Set(["camera", "viewport"]);
 function partsOf(block: Block | undefined): Parts {
-  if (block?.type === "graph") return { expressions: block.content.expressions };
+  if (block?.type === "graph") return { items: block.content.items, settings: block.content.settings };
   if (block?.type === "diagram") return { objects: block.content.objects, constraints: block.content.constraints, settings: block.content.settings };
   if (block?.type === "visualisation") return Object.fromEntries(Object.entries(block.content.figure).filter(([key]) => !LOOKING.has(key)));
   return {};
@@ -56,6 +58,7 @@ export class UndoStack {
       blockId, label,
       undo: () => this.swap(blockId, only(after), only(before)),
       redo: () => this.swap(blockId, only(before), only(after)),
+      isAt: (which) => this.isAt(blockId, only(which === "before" ? before : after)),
     };
     this.push(step);
     return step;
@@ -76,6 +79,7 @@ export class UndoStack {
         if (isBack) show(true);
         return isBack;
       },
+      isAt: () => false,
     });
   }
 
@@ -100,6 +104,14 @@ export class UndoStack {
     return isRedone;
   }
 
+  /** A graph has an undoing of its own. What it takes back, or does again, is then no longer waiting to be here. */
+  follow(blockId: string): void {
+    const { done, undone } = this.store.getState();
+    const [last, next] = [lastOf(done, blockId), lastOf(undone, blockId)];
+    if (last?.isAt("before")) this.store.setState({ done: done.filter((step) => step !== last), undone: [...undone, last] });
+    else if (next?.isAt("after")) this.store.setState({ done: [...done, next], undone: undone.filter((step) => step !== next) });
+  }
+
   /** Takes back one step in particular, unless something else has been done to its block since. */
   takeBack(step: Step): boolean {
     const { done, undone } = this.store.getState();
@@ -114,10 +126,14 @@ export class UndoStack {
     this.store.setState(({ done }) => ({ done: [...done, step].slice(-MOST), undone: [] }));
   }
 
+  private isAt(blockId: string, parts: Parts): boolean {
+    const now = partsOf(this.workspace.state.blocks[blockId]);
+    return Object.keys(parts).every((key) => same(now[key], parts[key]));
+  }
+
   private swap(blockId: string, from: Parts, to: Parts): boolean {
     const block = this.workspace.state.blocks[blockId];
-    const now = partsOf(block);
-    if (!block || !Object.keys(from).every((key) => same(now[key], from[key]))) return false;
+    if (!block || !this.isAt(blockId, from)) return false;
     if (block.type === "graph") this.workspace.updateBlock(blockId, "graph", to);
     else if (block.type === "diagram") this.workspace.updateBlock(blockId, "diagram", to);
     else if (block.type === "visualisation") this.workspace.updateBlock(blockId, "visualisation", { figure: { ...block.content.figure, ...to } as Figure });

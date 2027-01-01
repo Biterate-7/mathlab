@@ -6,8 +6,9 @@ import { curvesOn, type Scene } from "./context";
 import { dataOn, writeData } from "./data";
 import type { Reading } from "./grammar";
 import type { Action, Part } from "./interpret";
+import { sameCurve, uncalled as plain } from "./on-graph";
 import { numberOf } from "./phrases";
-import { answeredFor, attempt, byEngine, combinations, compact, fail, fromOf, MADE, operate, subjectsOf, write, type Option, type Plan, type PlanContext } from "./planning";
+import { answeredFor, attempt, byEngine, combinations, fail, fromOf, MADE, operate, subjectsOf, write, type Option, type Plan, type PlanContext } from "./planning";
 
 /** Polynomials, statistics, chance, vectors, complex numbers, and graphs that are moved: each worked out by the engine. */
 
@@ -258,9 +259,6 @@ export function graphWith(latex: string[], { blocks, selected }: PlanContext): B
   const holds = (graph: BlockOf<"graph">) => { const drawn = curvesOn(graph).map((e) => plain(e.latex)); return latex.every((l) => drawn.includes(plain(l))); };
   return graphs.find((g) => g.id === selected?.id && holds(g)) ?? graphs.findLast(holds);
 }
-/** The same curve whether or not it is called y. */
-const plain = (latex: string) => compact(latex).replace(/^(?:y|[a-zA-Z]\([a-zA-Z]\))=/, "");
-
 export async function planMove({ move, target }: Asked<"move-curve">, context: PlanContext): Promise<Plan> {
   const { math, scene, variable } = context;
   return {
@@ -283,4 +281,4 @@ export async function planExtreme({ wants, from, to, target }: Asked<"extreme">,
   };
 }
 
-export const sameCurve = (a: string, b: string): boolean => plain(a) === plain(b);
+export { sameCurve };

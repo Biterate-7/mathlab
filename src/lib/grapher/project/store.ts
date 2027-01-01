@@ -1,7 +1,6 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { createId } from "@/lib/id";
 import type { Fields } from "../engine/engine";
-import { arranged, withContents, type Graph, type GraphSettings, type Item, type SpaceView, type View } from "./model";
+import { arranged, copiesOf, withContents, type Graph, type GraphSettings, type Item, type SpaceView, type View } from "./model";
 
 /** What undo goes back to. Where the graph is looked at from isn't part of it, as moving about isn't an edit. */
 type Moment = Pick<Graph, "items" | "settings" | "seed">;
@@ -20,10 +19,11 @@ interface Edit {
   isQuiet?: boolean;
 }
 
+const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 const MOST_MOMENTS = 200;
 const PAUSE_MS = 900;
 
-/** One open graph, with everything that can be done to it. */
+/** One graph that is on the page, with everything that can be done to it. */
 export class GraphStore {
   readonly api: StoreApi<GraphState>;
   private tag: { name: string; at: number } | null = null;
@@ -51,33 +51,49 @@ export class GraphStore {
     this.tag = tag === undefined ? null : { name: tag, at: now };
     const { items, settings, seed } = graph;
     this.api.setState({
-      graph: { ...graph, ...next, updatedAt: now },
+      graph: { ...graph, ...next },
       ...(isQuiet || isSame ? {} : { past: [...past.slice(-MOST_MOMENTS + 1), { items, settings, seed }] }),
       ...(isQuiet ? {} : { future: [] }),
     });
   }
-  undo(): void {
-    this.step("past", "future");
+  /** Whether there was anything to take back. */
+  undo(): boolean {
+    return this.step("past", "future");
   }
-  redo(): void {
-    this.step("future", "past");
+  redo(): boolean {
+    return this.step("future", "past");
   }
-  private step(from: "past" | "future", to: "past" | "future"): void {
+  private step(from: "past" | "future", to: "past" | "future"): boolean {
     const state = this.api.getState();
     const moment = state[from].at(-1);
-    if (!moment) return;
+    if (!moment) return false;
     const { items, settings, seed } = state.graph;
     this.tag = null;
     this.api.setState({
-      graph: { ...state.graph, ...moment, updatedAt: Date.now() },
+      graph: { ...state.graph, ...moment },
       [from]: state[from].slice(0, -1), [to]: [...state[to], { items, settings, seed }],
       selected: moment.items.some((i) => i.id === state.selected) ? state.selected : null,
     });
+    return true;
   }
-  /** Takes in a graph from elsewhere, such as another tab. */
-  replace(graph: Graph): void {
+  /**
+   * Takes in what was done to the graph from outside: in words, by undoing on
+   * the page, or in another tab. It can be undone here like any other change,
+   * unless it was an undoing itself, which is then followed.
+   */
+  take(graph: Graph): void {
+    const { graph: now, past, future, selected } = this.api.getState();
+    const isAt = (moment: Moment | undefined) => moment !== undefined && same(moment.items, graph.items) && same(moment.settings, graph.settings) && moment.seed === graph.seed;
     this.tag = null;
-    this.api.setState({ graph, past: [], future: [], selected: graph.items.some((i) => i.id === this.api.getState().selected) ? this.api.getState().selected : null });
+    if (isAt(now)) return this.api.setState({ graph: { ...graph, items: now.items, settings: now.settings, view: same(now.view, graph.view) ? now.view : graph.view, space: same(now.space, graph.space) ? now.space : graph.space } });
+    const { items, settings, seed } = now;
+    const here = { items, settings, seed };
+    const [back, on] = [isAt(past.at(-1)), isAt(future.at(-1))];
+    this.api.setState({
+      graph, selected: graph.items.some((i) => i.id === selected) ? selected : null,
+      past: back ? past.slice(0, -1) : [...past.slice(-MOST_MOMENTS + 1), here],
+      future: back ? [...future, here] : on ? future.slice(0, -1) : [],
+    });
   }
 
   // ------------------------------------------------------------- choices
@@ -86,16 +102,25 @@ export class GraphStore {
     if (this.api.getState().selected !== id) this.api.setState({ selected: id });
   }
   rename(title: string): void {
-    this.api.setState({ graph: { ...this.graph, title: title.slice(0, 200), updatedAt: Date.now() } });
+    this.set({ title: title.slice(0, 200) });
   }
   setView(view: View): void {
-    this.api.setState({ graph: { ...this.graph, view, updatedAt: Date.now() } });
+    this.set({ view });
   }
   setHome(view: View): void {
-    this.api.setState({ graph: { ...this.graph, home: view, updatedAt: Date.now() } });
+    this.set({ home: view });
   }
   setSpace(space: Partial<SpaceView>): void {
-    this.api.setState({ graph: { ...this.graph, space: { ...this.graph.space, ...space }, updatedAt: Date.now() } });
+    this.set({ space: { ...this.graph.space, ...space } });
+  }
+  setHeight(height: number): void {
+    this.set({ height });
+  }
+  showList(hasList: boolean): void {
+    this.set({ hasList });
+  }
+  private set(change: Partial<Graph>): void {
+    this.api.setState({ graph: { ...this.graph, ...change } });
   }
   setSettings(settings: Partial<GraphSettings>, tag?: string): void {
     this.change({ settings: { ...this.graph.settings, ...settings } }, { tag });
@@ -106,6 +131,10 @@ export class GraphStore {
 
   // --------------------------------------------------------------- items
 
+  /** Any change to the lines that is one step to the person making it. */
+  rewrite(make: (items: readonly Item[]) => readonly Item[], edit: Edit = {}): void {
+    this.change({ items: arranged(make(this.items)) }, edit);
+  }
   update<T extends Item>(id: string, change: Partial<T> | ((item: T) => Partial<T>), edit: Edit = {}): void {
     let isChanged = false;
     const items = this.items.map((item) => {
@@ -155,17 +184,7 @@ export class GraphStore {
   duplicate(id: string, rename: (item: Item) => Item = (item) => item): string | null {
     const copied = withContents(this.items, id);
     if (copied.length === 0) return null;
-    const ids = new Map<string, string>();
-    for (const item of copied) {
-      ids.set(item.id, createId("gi"));
-      if (item.type === "table") for (const c of item.columns) ids.set(c.id, createId("gi"));
-    }
-    const fresh = copied.map((item): Item => {
-      const own = { ...item, id: ids.get(item.id)!, folder: (item.folder && ids.get(item.folder)) ?? item.folder };
-      if (own.type === "table") own.columns = own.columns.map((c) => ({ ...c, id: ids.get(c.id)! }));
-      if (own.type === "study") return rename({ ...own, of: ids.get(own.of) ?? own.of, with: ids.get(own.with) ?? own.with });
-      return rename(own);
-    });
+    const fresh = copiesOf(copied).map(rename);
     const { items } = this;
     const index = items.indexOf(copied.at(-1)!);
     this.change({ items: arranged([...items.slice(0, index + 1), ...fresh, ...items.slice(index + 1)]) });

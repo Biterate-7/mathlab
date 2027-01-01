@@ -6,12 +6,13 @@ import { ArrowDown, ArrowUp, ChartSpline, Copy, Shapes, GripVertical, Plus, Tras
 import { memo, type KeyboardEvent } from "react";
 import { duplicate, insertAfter, moveBy, openInsertMenuBelow, removeBlock } from "@/lib/block-actions";
 import { looksComplex, looksGraphable } from "@/lib/math/plot";
-import { blockDefinitions, blockLabel, createGraphExpression } from "@/lib/notebook/block-definitions";
+import { newExpression, newGraph } from "@/lib/grapher/project/model";
+import { blockLabel } from "@/lib/notebook/block-definitions";
 import { createVisualisation } from "@/lib/notebook/figure-definitions";
 import { figuresFor } from "@/lib/visualisation/from-block";
 import { originOf } from "@/lib/notebook/origin";
 import type { NewBlock } from "@/lib/notebook/factory";
-import { useWorkspace, workspace } from "@/lib/store";
+import { useWorkspace } from "@/lib/store";
 import { keys } from "@/lib/shortcuts";
 import { useUi } from "@/lib/store/ui";
 import { ErrorBoundary } from "@/components/ui/error-boundary";
@@ -20,14 +21,7 @@ import { Popover } from "@/components/ui/popover";
 import { BlockContentView } from "./registry";
 
 function graphOf(blockId: string, latex: string): NewBlock {
-  return {
-    type: "graph",
-    content: {
-      ...blockDefinitions.graph.createContent(workspace.state.settings),
-      expressions: [createGraphExpression(latex)],
-    },
-    links: [{ relation: "graphs", blockId }],
-  };
+  return { type: "graph", content: newGraph({ items: [newExpression({ latex })] }), links: [{ relation: "graphs", blockId }] };
 }
 
 export const BlockFrame = memo(function BlockFrame({

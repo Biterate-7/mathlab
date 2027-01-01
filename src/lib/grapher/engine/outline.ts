@@ -92,6 +92,7 @@ export function outlineOf(whole: Node, heading: Heading, context: Context, { isC
     throw error;
   }
   if (node.t === "regress") return fitOf(node, context);
+  node = bounded(node);
   if (node.t === "seq") {
     const { items } = node;
     if (items.every((item) => item.t === "tuple")) node = { t: "list", items };
@@ -103,6 +104,14 @@ export function outlineOf(whole: Node, heading: Heading, context: Context, { isC
   if (node.t === "rel" && node.signs.length === 1 && node.signs[0] === "=") return equation(node, heading, context, isColumn, isLast);
   if (node.t === "rel" || node.t === "logic") return comparison(node, context);
   return bare(node, null, context, isColumn);
+}
+
+/** A path with the range of its letter after it, as in (cos t, sin t), 0 ≤ t ≤ 2π, says the same as one with a restriction. */
+function bounded(node: Node): Node {
+  if ((node.t !== "seq" && node.t !== "tuple") || node.items.length !== 2) return node;
+  const [path, range] = node.items as [Node, Node];
+  const isRange = range.t === "rel" && range.args.length === 3 && range.signs.every((sign) => sign.startsWith("<"));
+  return path.t === "tuple" && isRange ? mul(path, { t: "cases", rules: [{ when: range, then: null }], otherwise: null }) : node;
 }
 
 // ------------------------------------------------------------- fitting
@@ -176,6 +185,15 @@ function explicit(axis: "x" | "y", letter: string, whole: Node, when: Node[]): O
   };
 }
 
+/**
+ * What is said of z alone, as in |z − 1| = 2, is about every z in the plane.
+ * That holds even where a point has been called z, as in z = 3 + 4i on a line
+ * of its own. Null if this isn't about z, or z has no value here anyway.
+ */
+function aboutEveryZ(node: Node, context: Context): Context | null {
+  return context.dimension === 2 && context.isDefined("z") && uses(node, "z") ? { ...context, isDefined: (n) => n !== "z" && context.isDefined(n) } : null;
+}
+
 function equationInPlane(left: Node, right: Node, context: Context): Outline {
   const { body, when } = parted(right);
   for (const [axis, letter] of [["y", "x"], ["x", "y"]] as const) {
@@ -196,6 +214,8 @@ function equationInPlane(left: Node, right: Node, context: Context): Outline {
     return { is: "draw", bodies: [body], letters: [], source: null, draw: (env) => ({ plots: [], program: compile(call("line", { t: "tuple", items: [num(0), num(0)] }, through), env) }) };
   }
   if (uses(left, "x", "y") || uses(body, "x", "y") || (isFree("z") && (uses(left, "z") || uses(body, "z"))) || (isFree("r") && uses(sub(left, body), "r")) || (isFree("theta") && uses(sub(left, body), "theta"))) return implicit(left, body, when, context);
+  const every = aboutEveryZ(sub(left, body), context);
+  if (every) return implicit(left, body, when, every);
   return { is: "value", name: null, body: { t: "rel", signs: ["="], args: [left, right] }, draw: null, source: null };
 }
 
@@ -366,7 +386,12 @@ function edgesOf(node: Node, env: Env, where: Rule[]): Edge[] {
 
 function comparison(node: NodeOf<"rel"> | NodeOf<"logic">, context: Context): Outline {
   const free = ["x", "y", "z", "r", "theta"].filter((n) => !context.isDefined(n));
-  if (!uses(node, ...free)) return { is: "value", name: null, body: node, draw: null, source: null };
+  if (!uses(node, ...free)) {
+    // A plain z > 3 compares its value. The size, angle or a part of z is what a region in the plane is given by.
+    const isOfParts = someNode(node, (n) => n.t === "call" && ["abs", "arg", "real", "imag"].includes(n.f) && uses(n, "z"));
+    const every = isOfParts ? aboutEveryZ(node, context) : null;
+    return every ? comparison(node, every) : { is: "value", name: null, body: node, draw: null, source: null };
+  }
   // A restriction after the last part, as in y > x {x > 0}, limits the region without drawing an edge.
   let main: Node = node;
   let when: Node[] = [];

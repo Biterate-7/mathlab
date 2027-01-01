@@ -3,15 +3,14 @@ import { createId } from "@/lib/id";
 import { CURVE_COLORS, LOOKS, type CurveColor, type Theme } from "./colors";
 
 /**
- * A saved graph. Everything in it is what the person wrote or chose. What it
- * comes to is worked out again each time, so there is nothing here that could
- * fall out of step.
+ * A graph, as it is kept in its block of a page. Everything in it is what the
+ * person wrote or chose. What it comes to is worked out again each time, so
+ * there is nothing here that could fall out of step.
  */
-export const GRAPH_VERSION = 1;
 
 const id = z.string().min(1).max(80);
 const text = (max: number) => z.string().max(max);
-const latex = text(8000).catch("");
+const latex = text(100_000).catch("");
 const color = z.enum(CURVE_COLORS).catch("blue");
 const folder = id.nullable().catch(null);
 const fields = z.record(z.string().max(20), text(400)).catch({});
@@ -129,52 +128,84 @@ export const DEFAULT_SETTINGS: GraphSettings = {
   dimension: 2, isDegrees: false, isComplex: false, theme: "app", grid: "all", hasAxes: true, hasNumbers: true, hasOrigin: true, hasArrows: false, hasCrosshair: false, xLabel: "", yLabel: "", zLabel: "", xStep: "", yStep: "", divisions: 0, isPi: false, precision: 6, textSize: 1, isLocked: true,
 };
 
-export const graphSchema = z.object({
-  id, version: z.literal(GRAPH_VERSION), title: text(200).catch(""), createdAt: z.number(), updatedAt: z.number(),
-  items: z.array(z.unknown()).max(2000),
+/** How tall the graph is on its page, in pixels. */
+export const GRAPH_HEIGHT = { min: 240, max: 900, default: 400 };
+const MOST_ITEMS = 2000;
+const parts = {
+  title: text(200).catch(""),
   view: viewSchema.catch(DEFAULT_VIEW), home: viewSchema.catch(DEFAULT_VIEW), space: spaceSchema.catch(DEFAULT_SPACE), settings: settingsSchema.catch(DEFAULT_SETTINGS),
   seed: z.number().int().catch(1),
-});
-export interface Graph extends Omit<z.infer<typeof graphSchema>, "items"> {
-  items: Item[];
-}
-export type GraphSummary = Pick<Graph, "id" | "title" | "createdAt" | "updatedAt">;
+  height: z.number().min(GRAPH_HEIGHT.min).max(GRAPH_HEIGHT.max).catch(GRAPH_HEIGHT.default),
+  /** Whether its expressions are shown beside it. */
+  hasList: z.boolean().catch(true),
+};
+/**
+ * One line that can't be read makes the whole graph unreadable here. A page
+ * then keeps what was stored as it is, where leaving the line out would lose
+ * it the next time the graph is saved.
+ */
+export const graphSchema = z.object({ items: z.array(itemSchema).transform((items) => arranged(distinct(items))), ...parts });
+export type Graph = z.infer<typeof graphSchema>;
 export const UNTITLED_GRAPH = "Untitled graph";
 
-/** Reads a stored graph. Damaged lines are left out and counted, rather than losing all the others. */
-export function readGraph(raw: unknown): { graph: Graph; skipped: number } | null {
-  const found = graphSchema.safeParse(raw);
-  if (!found.success) return null;
-  const items: Item[] = [];
-  let skipped = 0;
+/** No two items with the same id, whatever is in the file. */
+function distinct(items: readonly Item[]): Item[] {
   const seen = new Set<string>();
-  for (const one of found.data.items) {
-    const item = itemSchema.safeParse(one).data;
-    if (!item || seen.has(item.id)) skipped += 1;
-    else {
-      seen.add(item.id);
-      items.push(item);
-    }
-  }
-  return { graph: { ...found.data, items: arranged(items) }, skipped };
+  return items.map((item) => {
+    let own = item.id;
+    for (let k = 2; seen.has(own); k += 1) own = `${item.id}~${k}`;
+    seen.add(own);
+    return own === item.id ? item : { ...item, id: own };
+  });
+}
+
+/**
+ * How graphs are written in links and files. 1 is from when graphs were kept
+ * apart from notebooks. Dark was then how they all began, so it doesn't count
+ * as having been chosen.
+ */
+export const GRAPH_VERSION = 2;
+const carriedSchema = z.object({ version: z.union([z.literal(1), z.literal(GRAPH_VERSION)]), items: z.array(z.unknown()).max(MOST_ITEMS), ...parts });
+/** Reads a graph from a link or a file. Damaged lines are left out and counted, rather than losing all the others. */
+export function readGraph(raw: unknown): { graph: Graph; skipped: number } | null {
+  const found = carriedSchema.safeParse(raw);
+  if (!found.success) return null;
+  const { version, items: all, settings, ...rest } = found.data;
+  const items = all.flatMap((one) => itemSchema.safeParse(one).data ?? []);
+  const theme = version === 1 && settings.theme === "dark" ? DEFAULT_SETTINGS.theme : settings.theme;
+  return { graph: { ...rest, settings: { ...settings, theme }, items: arranged(distinct(items)) }, skipped: all.length - items.length };
 }
 
 // ------------------------------------------------------------ new things
 
-/** The next colour in turn. An empty line that is about to be replaced doesn’t count. */
+/** The first of the colours that have been used least. An empty line that is about to be replaced doesn’t count. */
 export const nextColor = (items: readonly Item[], replaced: string | null = null): CurveColor => {
   const used = items.filter((item) => item.id !== replaced || item.type !== "expression" || item.latex.trim() !== "").flatMap((item) => (item.type === "expression" || item.type === "study" ? [item.color] : item.type === "table" ? item.columns.slice(1).map((c) => c.color) : []));
+  const times = (color: CurveColor) => used.filter((c) => c === color).length;
   const choices = CURVE_COLORS.filter((c) => c !== "graphite");
-  return choices[used.length % choices.length]!;
+  return choices.reduce((best, color) => (times(color) < times(best) ? color : best));
 };
 export const newExpression = (given: Partial<Expression> = {}): Expression => ({
   type: "expression", id: createId("gi"), folder: null, latex: "", color: "blue", style: DEFAULT_STYLE, isHidden: false, label: "", hasLabel: false, fields: {}, motion: DEFAULT_MOTION, onClick: "", hasArrows: false, ...given,
 });
 export const newColumn = (given: Partial<Column> = {}): Column => ({ id: createId("gi"), header: "", cells: [], color: "blue", isHidden: false, hasPoints: true, hasLine: false, style: DEFAULT_STYLE, ...given });
 
-export function newGraph(given: Partial<Graph> = {}): Graph {
-  const now = Date.now();
-  return { id: createId("gr"), version: GRAPH_VERSION, title: "", createdAt: now, updatedAt: now, items: [newExpression()], view: DEFAULT_VIEW, home: DEFAULT_VIEW, space: DEFAULT_SPACE, settings: DEFAULT_SETTINGS, seed: 1, ...given };
+export const newGraph = (given: Partial<Graph> = {}): Graph => ({
+  title: "", items: [newExpression()], view: DEFAULT_VIEW, home: DEFAULT_VIEW, space: DEFAULT_SPACE, settings: DEFAULT_SETTINGS, seed: 1, height: GRAPH_HEIGHT.default, hasList: true, ...given,
+});
+/** Copies of items under ids of their own. What refers to another of them refers to its copy. */
+export function copiesOf(items: readonly Item[]): Item[] {
+  const ids = new Map<string, string>();
+  for (const item of items) {
+    ids.set(item.id, createId("gi"));
+    if (item.type === "table") for (const column of item.columns) ids.set(column.id, createId("gi"));
+  }
+  const now = (id: string) => ids.get(id) ?? id;
+  return items.map((item): Item => {
+    const own = { ...item, id: now(item.id), folder: item.folder && now(item.folder) };
+    if (own.type === "table") return { ...own, columns: own.columns.map((column) => ({ ...column, id: now(column.id) })) };
+    return own.type === "study" ? { ...own, of: now(own.of), with: now(own.with) } : own;
+  });
 }
 
 // ------------------------------------------------------------ arrangement

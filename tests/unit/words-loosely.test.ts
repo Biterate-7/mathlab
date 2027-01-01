@@ -116,6 +116,6 @@ describe("two things asked for together", () => {
     await s.write("x squared");
     await s.write("Differentiate this and then plot it");
     expect(s.page()).toEqual(["x^2", "\\frac{d}{dx}\\left(x^2\\right)=2x", "[graph]"]);
-    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "2x" }]);
+    expect(s.only("graph")[0]!.content.items).toMatchObject([{ latex: "2x" }]);
   });
 });

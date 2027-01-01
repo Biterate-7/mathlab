@@ -1,22 +1,25 @@
 "use client";
 
-import { Box, Home, Minus, Orbit, Plus, Square, X } from "lucide-react";
+import { Box, Orbit, Plus, Square, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { GROUNDS } from "@/lib/grapher/project/colors";
 import { DEFAULT_SPACE, type SpaceView as View } from "@/lib/grapher/project/model";
 import { shortName } from "@/lib/grapher/project/studies";
-import { fontOf, writeOver } from "@/lib/grapher/render/plane";
-import { project, sightOf, turned, zoomedTo, type P3 } from "@/lib/grapher/render/space-camera";
-import { in3, isInBox, boxOf, place3 } from "@/lib/grapher/render/space-scene";
+import { sightOf, turned, zoomedTo, type P3 } from "@/lib/grapher/render/space-camera";
+import { paintLabels } from "@/lib/grapher/render/space-labels";
+import { place3 } from "@/lib/grapher/render/space-scene";
 import type { SpacePainter } from "@/lib/grapher/render/space-painter";
 import type { Pen } from "@/lib/grapher/render/pen";
 import { layersOf } from "@/lib/grapher/runtime/layers";
 import type { Session } from "@/lib/grapher/runtime/session";
 import { onceAFrame } from "@/lib/grapher/runtime/soon";
+import { modeOf, useStage } from "@/lib/graph/stage";
+import { GraphTools } from "@/components/graph/graph-tools";
 import { Button, IconButton } from "@/components/ui/button";
 import { useBoardApi } from "./board";
 import { pointText3 } from "./commands";
-import { useSession } from "./context";
+import { useBlockId, useSession } from "./context";
+import { isEngaged } from "./plane-view";
+import { undoKeyHere } from "./undo";
 
 const SAVED_MS = 400;
 const PRESETS = [
@@ -52,42 +55,12 @@ class Eye {
   }
 }
 
-/** The numbers along the axes and the names of things, drawn flat over the 3D picture. */
-export function paintLabels(pen: Pen, painter: Pick<SpacePainter, "labels" | "size">, session: Session, view: View): void {
-  const settings = session.shownSettings;
-  const ground = GROUNDS[settings.theme];
-  const sight = sightOf(view);
-  const box = boxOf(view);
-  const toCube = (p: P3): P3 => [box.x, box.y, box.z].map(([a, b], i) => (2 * p[i]! - a - b) / (b - a)) as unknown as P3;
-  pen.textAlign = "center";
-  pen.textBaseline = "middle";
-  for (const { at, text, isName } of painter.labels) {
-    const p = project(toCube(at), sight, view.isFlat, painter.size);
-    if (!p) continue;
-    if (isName) writeOver(pen, text, p.x, p.y, ground, 15 * settings.textSize, "600");
-    else {
-      pen.font = fontOf(11 * settings.textSize);
-      pen.strokeStyle = ground.halo;
-      pen.lineWidth = 3;
-      pen.fillStyle = ground.text;
-      pen.strokeText(text, p.x + 9, p.y + 9);
-      pen.fillText(text, p.x + 9, p.y + 9);
-    }
-  }
-  pen.textAlign = "left";
-  for (const layer of layersOf(session)) {
-    if (!layer.label) continue;
-    const shape = layer.shapes[0];
-    const at = layer.marks[0]?.at ?? (shape && ("c" in shape ? shape.c : "pts" in shape ? shape.pts[0] : shape.b));
-    if (!at || !isInBox(in3(at), box)) continue;
-    const p = project(toCube(in3(at)), sight, view.isFlat, painter.size);
-    if (p) writeOver(pen, layer.label, p.x + 11, p.y - 12, ground, 13 * settings.textSize);
-  }
-}
-
 export function SpaceView({ describedBy, painterRef }: { describedBy: string; painterRef: React.RefObject<{ painter: SpacePainter; view(): View } | null> }) {
   const session = useSession();
   const board = useBoardApi();
+  const blockId = useBlockId();
+  const isEnlarged = useStage((s) => modeOf(s, blockId) !== "page");
+  const [isFocused, setIsFocused] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLCanvasElement>(null);
   const eye = useMemo(() => new Eye(session), [session]);
@@ -128,6 +101,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
     };
     const observer = new ResizeObserver(measure);
     const stop = session.onPaint(paint);
+    const stopSaving = session.onFlush(() => eye.save());
     // The 3D engine is large, so it is fetched only when a graph needs it.
     import("@/lib/grapher/render/space-painter").then(({ SpacePainter: Painter }) => {
       if (isGone) return;
@@ -146,6 +120,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
       isGone = true;
       observer.disconnect();
       stop();
+      stopSaving();
       paint.cancel();
       eye.save();
       painter?.dispose();
@@ -166,7 +141,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
   useEffect(() => {
     const element = box.current!;
     const onWheel = (event: WheelEvent) => {
-      if ((event.target as Element).closest("[data-panel]")) return;
+      if ((event.target as Element).closest("[data-panel]") || !(event.ctrlKey || isEngaged(element))) return;
       event.preventDefault();
       eye.move({ zoom: zoomedTo(eye.view.zoom, Math.exp(-Math.max(-240, Math.min(240, event.deltaY * (event.deltaMode === 1 ? 16 : 1))) * (event.ctrlKey ? 0.01 : 0.0014))) });
     };
@@ -225,6 +200,8 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
     if (session.changesOf(`${hit.id}:click`)) session.perform(`${hit.id}:click`);
   };
   const onKeyDown = (event: KeyboardEvent) => {
+    if (undoKeyHere(event, session, blockId)) return event.preventDefault();
+    if (event.target !== event.currentTarget) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (way) {
@@ -243,7 +220,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
   };
 
   return (
-    <div ref={box} data-graph role="application" aria-roledescription="3D graph" aria-label="Graph" aria-describedby={describedBy} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={(event) => event.preventDefault()} className="absolute inset-0 cursor-grab touch-none overflow-hidden select-none focus-visible:-outline-offset-2 active:cursor-grabbing">
+    <div ref={box} data-graph role="application" aria-roledescription="3D graph" aria-label="Graph" aria-describedby={describedBy} tabIndex={0} onKeyDown={onKeyDown} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} onContextMenu={(event) => event.preventDefault()} onFocus={() => setIsFocused(true)} onBlur={() => setIsFocused(false)} data-testid="graph-plot" className={`absolute inset-0 cursor-grab overflow-hidden select-none focus-visible:-outline-offset-2 active:cursor-grabbing ${isFocused || isEnlarged ? "touch-none" : "touch-pan-y"}`}>
       <canvas ref={over} aria-hidden className="pointer-events-none absolute inset-0 z-1 size-full" />
       {state === "opening" && <p role="status" className="absolute inset-0 grid place-items-center text-muted">Opening the 3D view</p>}
       {state === "failed" && (
@@ -255,17 +232,17 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
           }}>Try again</Button>
         </div>
       )}
-      <div data-panel className="absolute top-3 right-3 z-2 flex cursor-default flex-col elevated rounded-md border border-line bg-canvas p-0.5 shadow-pop">
-        <IconButton label="Zoom in" onClick={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1.3) })}><Plus size={16} /></IconButton>
-        <IconButton label="Zoom out" onClick={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1 / 1.3) })}><Minus size={16} /></IconButton>
-        <IconButton label="Go to the starting view" onClick={goHome}><Home size={15} /></IconButton>
+      <div data-panel className="contents cursor-default [&>div]:z-2">
+        <GraphTools id={blockId} canEdit={false} onZoomIn={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1.3) })} onZoomOut={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1 / 1.3) })} onReset={goHome} />
+      </div>
+      <div data-panel className="elevated absolute top-2 right-11 z-2 flex cursor-default rounded border border-line bg-canvas/95">
         <IconButton label={isSpinning ? "Stop turning" : "Turn slowly"} aria-pressed={isSpinning} onClick={() => setIsSpinning(!isSpinning)} className={isSpinning ? "bg-panel-strong text-ink" : ""}><Orbit size={15} /></IconButton>
         <IconButton label={isFlat ? "Use perspective" : "Remove perspective"} aria-pressed={isFlat} onClick={() => {
           eye.move({ isFlat: !isFlat });
           setIsFlat(!isFlat);
         }}>{isFlat ? <Square size={14} /> : <Box size={15} />}</IconButton>
       </div>
-      <div data-panel role="group" aria-label="Look from" className="absolute right-3 bottom-3 z-2 flex cursor-default gap-1">
+      <div data-panel role="group" aria-label="Look from" className="absolute right-12 bottom-3 z-2 flex cursor-default gap-1">
         {PRESETS.map(({ name, turn, tilt }) => <button key={name} type="button" className="chip bg-canvas" onClick={() => eye.move({ turn, tilt, pan: [0, 0] })}>{name}</button>)}
       </div>
       {found && (

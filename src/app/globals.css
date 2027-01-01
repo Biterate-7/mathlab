@@ -354,7 +354,6 @@ math-field::part(container) {
 .graph-surface {
   position: absolute;
   inset: 0;
-  /* The graphing library makes this position: relative, which would leave the height to its contents. */
   width: 100%;
   height: 100%;
   overflow: hidden;
@@ -364,9 +363,6 @@ math-field::part(container) {
 }
 .graph-surface:active {
   cursor: grabbing;
-}
-.graph-surface text {
-  font-family: var(--font-sans);
 }
 
 /* ------------------------------------------------------------- block frame */
@@ -405,11 +401,6 @@ math-field::part(container) {
 }
 
 /* Axis numbers stay legible where a curve or grid line runs through them. */
-/* The grid stays out of the way of a point's coordinates. */
-.graph-point-label {
-  text-shadow: 0 0 3px var(--color-canvas), 0 0 3px var(--color-canvas), 0 0 5px var(--color-canvas);
-  font-variant-numeric: tabular-nums;
-}
 .graph-label {
   paint-order: stroke;
   stroke: var(--color-canvas);
@@ -466,9 +457,9 @@ math-field::part(container) {
   outline-color: #8fbdf2;
 }
 
-/* ------------------------------------------------- the graphing workspace */
+/* ---------------------------------------------------------- graph blocks */
 
-/* A graph can keep colours of its own, whatever the app's are. Those are set with the themes, above. */
+/* A graph can keep colours of its own, whatever the page's are. Those are set with the themes, above. */
 [data-theme="contrast"] :focus-visible {
   outline: 3px solid #ffe14a;
 }

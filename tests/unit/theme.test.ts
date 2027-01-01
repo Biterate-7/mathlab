@@ -78,6 +78,8 @@ describe("colours", () => {
     expect({ paper, minor, major, axis, text, strong }).toEqual({
       paper: dark["--color-canvas"], minor: dark["--draw-grid-minor"], major: dark["--draw-grid-major"], axis: dark["--draw-axis"], text: dark["--color-muted"], strong: dark["--color-ink"],
     });
+    // A picture of a graph is described in the light ones, and has to come out the same.
+    for (const part of ["paper", "minor", "major", "axis", "text", "strong"] as const) expect(dark[/var\((--[\w-]+)/.exec(onScreen(GROUNDS.light[part]))![1]!], part).toBe(GROUNDS.dark[part]);
     expect(GROUNDS.light.paper).toBe(light["--color-canvas"]);
     expect(GROUNDS.contrast.paper).toBe(contrasting["--color-canvas"]);
     for (const color of CURVE_COLORS) expect(contrast(shadeOf(color, "dark"), paper), color).toBeGreaterThanOrEqual(4.5);

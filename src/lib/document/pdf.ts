@@ -1,8 +1,8 @@
 import fontkit from "@pdf-lib/fontkit";
 import {
-  LineCapStyle, LineJoinStyle, PDFDocument, PDFHexString, PDFName, PDFNumber, appendBezierCurve, beginText, clip, closePath, concatTransformationMatrix, drawObject, endPath, endText, fill, lineTo, moveTo,
+  LineCapStyle, LineJoinStyle, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFOperator, PDFOperatorNames, appendBezierCurve, beginText, clip, closePath, concatTransformationMatrix, drawObject, endPath, endText, fill, lineTo, moveTo,
   popGraphicsState, pushGraphicsState, setDashPattern, setFillingRgbColor, setFontAndSize, setGraphicsState, setLineCap, setLineJoin, setLineWidth, setStrokingRgbColor, setTextMatrix, showText, stroke,
-  type PDFFont, type PDFOperator, type PDFPage, type PDFRef,
+  type PDFFont, type PDFPage, type PDFRef,
 } from "pdf-lib";
 import type { Fonts } from "./fonts";
 import type { LaidOutDocument, Op } from "./ops";
@@ -64,7 +64,7 @@ class Shared {
   }
   opacity(value: number): PDFRef {
     let ref = this.opacities.get(value);
-    if (!ref) this.opacities.set(value, (ref = this.doc.context.register(this.doc.context.obj({ Type: "ExtGState", ca: value }))));
+    if (!ref) this.opacities.set(value, (ref = this.doc.context.register(this.doc.context.obj({ Type: "ExtGState", ca: value, CA: value }))));
     return ref;
   }
 }
@@ -187,7 +187,13 @@ class PageWriter {
         }
         case "image": {
           const name = this.xObject(await this.shared.image(op.href));
-          out.push(pushGraphicsState(), concatTransformationMatrix(op.width, 0, 0, -op.height, op.x, op.y + op.height), drawObject(name), popGraphicsState());
+          out.push(pushGraphicsState());
+          if (op.opacity !== undefined && op.opacity < 1) out.push(this.faded(op.opacity));
+          if (op.angle) {
+            const [c, s, x, y] = [Math.cos(op.angle), Math.sin(op.angle), op.x + op.width / 2, op.y + op.height / 2];
+            out.push(concatTransformationMatrix(c, s, -s, c, x - c * x + s * y, y - s * x - c * y));
+          }
+          out.push(concatTransformationMatrix(op.width, 0, 0, -op.height, op.x, op.y + op.height), drawObject(name), popGraphicsState());
           break;
         }
         case "group":
@@ -198,21 +204,28 @@ class PageWriter {
     }
   }
 
-  private paint(trace: PDFOperator[], style: { fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }): void {
+  private faded(opacity: number): PDFOperator {
+    return setGraphicsState(this.name(this.shared.opacity(opacity), (ref) => this.page.node.newExtGState("G", ref)));
+  }
+
+  private paint(trace: PDFOperator[], style: { fill?: string; fillOpacity?: number; isEvenOdd?: boolean; stroke?: string; strokeOpacity?: number; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }): void {
     if (trace.length === 0) return;
     const { out } = this;
     if (style.fill && style.fill !== "none") {
       const clear = style.fillOpacity !== undefined && style.fillOpacity < 1;
-      if (clear) out.push(pushGraphicsState(), setGraphicsState(this.name(this.shared.opacity(style.fillOpacity!), (ref) => this.page.node.newExtGState("G", ref))));
+      if (clear) out.push(pushGraphicsState(), this.faded(style.fillOpacity!));
       out.push(ink(style.fill));
       for (const step of trace) out.push(step);
-      out.push(fill());
+      out.push(style.isEvenOdd ? PDFOperator.of(PDFOperatorNames.FillEvenOdd) : fill());
       if (clear) out.push(popGraphicsState());
     }
     if (style.stroke && style.stroke !== "none") {
+      const clear = style.strokeOpacity !== undefined && style.strokeOpacity < 1;
+      if (clear) out.push(pushGraphicsState(), this.faded(style.strokeOpacity!));
       out.push(setStrokingRgbColor(...channels(style.stroke)), setLineWidth(style.strokeWidth ?? 1), setDashPattern(style.dash ?? [], 0), setLineCap(style.hasRoundEnds ? LineCapStyle.Round : LineCapStyle.Butt));
       for (const step of trace) out.push(step);
       out.push(stroke());
+      if (clear) out.push(popGraphicsState());
     }
   }
 }

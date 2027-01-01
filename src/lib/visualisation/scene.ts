@@ -13,11 +13,11 @@ export interface Lit {
 }
 
 export type SceneItem =
-  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; lit?: Lit; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
+  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; lit?: Lit; fillOpacity?: number; /** What lies inside two of its lines is outside. */ isEvenOdd?: boolean; stroke?: string; strokeOpacity?: number; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
   | { kind: "rect"; x: number; y: number; width: number; height: number; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }
-  | { kind: "circle"; x: number; y: number; radius: number; fill?: string; stroke?: string; strokeWidth?: number }
+  | { kind: "circle"; x: number; y: number; radius: number; fill?: string; fillOpacity?: number; stroke?: string; strokeOpacity?: number; strokeWidth?: number }
   | { kind: "text"; x: number; y: number; text: string; size: number; color: string; anchor?: "start" | "middle" | "end"; italic?: boolean; halo?: boolean }
-  | { kind: "image"; x: number; y: number; width: number; height: number; href: string };
+  | { kind: "image"; x: number; y: number; width: number; height: number; href: string; /** Turned about its middle, clockwise, in radians. */ angle?: number; opacity?: number };
 
 export interface Scene {
   width: number;

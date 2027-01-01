@@ -1,6 +1,7 @@
 import { countOf } from "@/lib/diagram/describe";
 import type { Diagram } from "@/lib/diagram/model";
-import { graphColors } from "@/lib/graph/colors";
+import { COLOR_NAMES } from "@/lib/grapher/project/colors";
+import type { Item } from "@/lib/grapher/project/model";
 import { blockLabel } from "@/lib/notebook/block-definitions";
 import { figureLabel } from "@/lib/notebook/figure-definitions";
 import type { Figure } from "@/lib/notebook/figures";
@@ -170,23 +171,33 @@ function contentDetails(before: Block, after: Block): string[] {
   return [after.type === "text" || after.type === "note" ? "The text was changed." : "The contents were changed."];
 }
 
+const KINDS: Record<Exclude<Item["type"], "expression">, string> = { table: "A table", note: "A note", folder: "A folder", image: "An image", study: "A construction", test: "A test" };
+/** What a line of a graph goes by, at the start of a sentence. */
+const lineOf = (item: Item): string => (item.type === "expression" ? (item.latex.trim() ? `Line ${math(item.latex)}` : "An empty line") : KINDS[item.type]);
+
 function graphDetails(before: BlockContent<"graph">, after: BlockContent<"graph">): string[] {
   const details: string[] = [];
-  const old = new Map(before.expressions.map((e) => [e.id, e]));
-  const kept = new Set(after.expressions.map((e) => e.id));
-  for (const e of after.expressions) {
-    const was = old.get(e.id);
-    if (!was) details.push(`Curve ${math(e.latex)} was added.`);
-    else {
-      if (was.latex !== e.latex) details.push(from("Curve", math(was.latex), math(e.latex)));
-      if (was.color !== e.color) details.push(from(`Colour of ${math(e.latex)}`, graphColors[was.color].name.toLowerCase(), graphColors[e.color].name.toLowerCase()));
-      if (was.visible !== e.visible) details.push(`Curve ${math(e.latex)} was ${e.visible ? "shown" : "hidden"}.`);
+  const old = new Map(before.items.map((item) => [item.id, item]));
+  const kept = new Set(after.items.map((item) => item.id));
+  for (const item of after.items) {
+    const was = old.get(item.id);
+    if (!was || was.type !== item.type) {
+      details.push(`${lineOf(item)} was added.`);
+      continue;
     }
+    if (same(was, item)) continue;
+    const found = details.length;
+    if (was.type === "expression" && item.type === "expression" && was.latex !== item.latex) details.push(from("Line", math(was.latex), math(item.latex)));
+    if ("color" in was && "color" in item && was.color !== item.color) details.push(from(item.type === "expression" ? `Colour of ${math(item.latex)}` : "Colour of a construction", COLOR_NAMES[was.color].toLowerCase(), COLOR_NAMES[item.color].toLowerCase()));
+    if ("isHidden" in was && "isHidden" in item && was.isHidden !== item.isHidden) details.push(`${lineOf(item)} was ${item.isHidden ? "hidden" : "shown"}.`);
+    if (details.length === found) details.push(`${lineOf(item)} was changed.`);
   }
-  for (const e of before.expressions) if (!kept.has(e.id)) details.push(`Curve ${math(e.latex)} was removed.`);
-  if (!same(before.viewport, after.viewport)) details.push("The part of the plane shown was changed.");
-  if (!same(before.settings, after.settings)) details.push("Display settings were changed.");
-  return details.length > 0 ? details : ["The curves were put in another order."];
+  for (const item of before.items) if (!kept.has(item.id)) details.push(`${lineOf(item)} was removed.`);
+  if (before.title !== after.title) details.push(from("Name", quoted(before.title, "nothing"), quoted(after.title, "nothing")));
+  if (!same(before.view, after.view) || !same(before.space, after.space)) details.push("The part of the graph shown was changed.");
+  if (!same(before.settings, after.settings) || before.hasList !== after.hasList) details.push("Display settings were changed.");
+  if (before.height !== after.height) details.push("Its size was changed.");
+  return details.length > 0 ? details : ["The lines were put in another order."];
 }
 
 const SETTINGS: Record<string, string> = {

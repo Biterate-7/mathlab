@@ -6,7 +6,8 @@ import type { Origin } from "@/lib/notebook/origin";
 import type { Calculate } from "@/lib/visualisation/worked";
 import { curvesOn, resolveTarget, sourceOf, type Scene } from "./context";
 import { dataOn } from "./data";
-import { curveOf } from "./drawings";
+import { asCurve } from "./drawings";
+import { isMark } from "./on-graph";
 import { applyEdit, flatten, type Edit } from "./edits";
 import { isRelation, variablesIn, type Reading } from "./grammar";
 import type { Action, Part, SideOperation, Target } from "./interpret";
@@ -15,7 +16,7 @@ import { planFigure, planFigureChange, planMeasure } from "./plan-figures";
 import { graphWith, narrowed, sameCurve, planComplex, planCount, planData, planExtreme, planMoment, planMove as planCurveMove, planPolynomial, planProbability, planStatistics, planVector } from "./plan-maths";
 import { planBetween, planComparison, planGraph, planMatrix, planSteps, planTable, planTangent } from "./plan-results";
 import {
-  already, answered, answeredFor, attempt, byEngine, calledIn, compact, fail, fromOf, givenOf, hasRelation, located, operate, PlanIssue, rawOf, requireReadable, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
+  already, answered, answeredFor, attempt, byEngine, calledIn, compact, fail, fromOf, givenOf, hasRelation, located, operate, rawOf, requireReadable, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
 } from "./planning";
 
 /**
@@ -508,17 +509,12 @@ const missing = (edit: Edit, latex: string): string => {
 };
 
 /** Graphs of a formula follow it when it is changed, if the new one can be drawn. */
-async function following(before: string, latex: string, { blocks, math }: PlanContext): Promise<Step[]> {
-  const graphs = blocks.flatMap((b) => (b.type === "graph" ? curvesOn(b).filter((e) => sameCurve(e.latex, before)).map((e) => ({ id: b.id, from: e.latex, hasMarks: b.content.expressions.some((x) => x.isMarked) })) : []));
-  if (graphs.length === 0) return [];
-  try {
-    await curveOf(latex, math);
-  } catch (error) {
-    if (error instanceof PlanIssue) return [];
-    throw error;
-  }
+async function following(before: string, latex: string, { blocks }: PlanContext): Promise<Step[]> {
+  const graphs = blocks.flatMap((b) => (b.type === "graph" ? curvesOn(b).filter((e) => sameCurve(e.latex, before)).map((e) => ({ id: b.id, from: e.latex, hasMarks: b.content.items.some(isMark) })) : []));
+  const to = graphs.length > 0 ? await asCurve(latex) : null;
+  if (to === null) return [];
   // Points marked on the old curve wouldn't be on the new one.
-  return graphs.map(({ id, from, hasMarks }) => ({ kind: "regraph", id, label: "Graph changed", change: { swap: { from, to: latex }, ...(hasMarks ? { isUnmarked: true } : {}) } }));
+  return graphs.map(({ id, from, hasMarks }) => ({ kind: "regraph", id, label: "Graph changed", change: { swap: { from, to }, ...(hasMarks ? { isUnmarked: true } : {}) } }));
 }
 
 /** Changes only what was named, in what is being worked on. */

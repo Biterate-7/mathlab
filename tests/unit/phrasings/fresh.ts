@@ -1,4 +1,4 @@
-import { graphIn, isOnGraph, isTold, type Row } from "./run";
+import { graphIn, isOnGraph, isTold, marksIn, widthIn, type Row } from "./run";
 
 /**
  * A second set that MathLab hadn't been fitted to, written after the first had
@@ -104,13 +104,13 @@ export const FRESH: Row[] = [
   { id: "determinant", given: ["matrix 2, 1; 1, 2"], means: { do: "matrix", operation: "determinant" }, gives: "=3", say: `work out det of this
       calculate the determinant please
       what does the determinant come to` },
-  { id: "zoom out", given: GRAPH, means: { do: "change-graph" }, gives: (page) => { const v = graphIn(page)?.viewport; return !!v && v.xMax - v.xMin > 11; }, say: `pull back a bit
+  { id: "zoom out", given: GRAPH, means: { do: "change-graph" }, gives: (page) => widthIn(page) > 11, say: `pull back a bit
       show me more of the graph
       zoom out so i can see everything` },
-  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.showGrid === false, say: `remove the lines in the background
+  { id: "hide the grid", given: GRAPH, means: { do: "change-graph" }, gives: (page) => graphIn(page)?.settings.grid === "none", say: `remove the lines in the background
       no grid lines please
       turn the gridlines off` },
-  { id: "mark the turning point", given: GRAPH, means: { do: "mark" }, gives: (page) => graphIn(page)?.expressions.some((e) => e.isMarked) === true, say: `put a dot on the lowest point
+  { id: "mark the turning point", given: GRAPH, means: { do: "mark" }, gives: (page) => marksIn(page).length > 0, say: `put a dot on the lowest point
       highlight the turning point
       label the minimum on the graph` },
   { id: "decimal places", given: ["solve 3x equals 2"], means: { do: "present" }, gives: "0.67", say: `round it to two decimal places

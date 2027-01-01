@@ -5,12 +5,12 @@ import type { Graph, SpaceView } from "@/lib/grapher/project/model";
 import { UNTITLED_GRAPH } from "@/lib/grapher/project/model";
 import { paintPlane, type Scene } from "@/lib/grapher/render/plane";
 import { SvgPen, type Pen } from "@/lib/grapher/render/pen";
+import { widthOf } from "@/lib/grapher/render/scene-pen";
+import { paintLabels } from "@/lib/grapher/render/space-labels";
 import type { SpacePainter } from "@/lib/grapher/render/space-painter";
-import { layersOf, picturesOf } from "@/lib/grapher/runtime/layers";
+import { layersOf, picturesOf, stepsOf } from "@/lib/grapher/runtime/layers";
 import type { Session } from "@/lib/grapher/runtime/session";
 import { imageOf } from "./pictures";
-import { stepOf } from "./plane-view";
-import { paintLabels } from "./space-view";
 
 export type PainterRef = { painter: SpacePainter; view(): SpaceView } | null;
 
@@ -20,18 +20,13 @@ function sceneOf(session: Session, theme: Theme): Scene {
   const settings = { ...graph.settings, theme };
   const colors = new Map(graph.items.flatMap((item): [string, string][] => ("color" in item ? [[item.id, shadeOf(item.color, theme)]] : item.type === "table" ? item.columns.map((c): [string, string] => [c.id, shadeOf(c.color, theme)]) : [])));
   return {
-    view: session.view, size: session.size, settings, steps: { x: stepOf(session, settings.xStep), y: stepOf(session, settings.yStep) },
+    view: session.view, size: session.size, settings, steps: stepsOf(session),
     layers: layersOf(session).map((layer) => ({ ...layer, color: colors.get(layer.id) ?? layer.color, isSelected: false })), pictures: picturesOf(session), imageOf: (source) => imageOf(source, () => {}),
   };
 }
 export const svgOf = (session: Session, theme: Theme): string => {
   const { size, store } = session;
-  const ruler = document.createElement("canvas").getContext("2d")!;
-  const measure = (text: string, font: string) => {
-    ruler.font = font;
-    return ruler.measureText(text).width;
-  };
-  const pen = new SvgPen(size.width, size.height, measure, (image) => (image instanceof HTMLImageElement ? image.src : ""));
+  const pen = new SvgPen(size.width, size.height, widthOf, (image) => (image instanceof HTMLImageElement ? image.src : ""));
   paintPlane(pen, sceneOf(session, theme));
   return pen.toString(store.graph.title || UNTITLED_GRAPH);
 };

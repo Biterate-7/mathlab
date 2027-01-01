@@ -295,7 +295,7 @@ describe("other instructions", () => {
     await s.write("plot this");
     expect(s.page()).toEqual(["x^2", "[graph]"]);
     expect(s.blocks()[1]!.links).toEqual([{ relation: "graphs", blockId: s.blocks()[0]!.id }]);
-    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "x^2", visible: true }]);
+    expect(s.only("graph")[0]!.content.items).toMatchObject([{ latex: "x^2", isHidden: false }]);
     s.session.undo();
     expect(s.page()).toEqual(["x^2"]);
   });
@@ -304,7 +304,7 @@ describe("other instructions", () => {
     await s.write("x squared");
     await s.write("differentiate this");
     await s.write("plot this");
-    expect(s.only("graph")[0]!.content.expressions).toMatchObject([{ latex: "2x" }]);
+    expect(s.only("graph")[0]!.content.items).toMatchObject([{ latex: "2x" }]);
     expect(s.blocks()[2]!.links).toEqual([{ relation: "graphs", blockId: s.blocks()[1]!.id }]);
   });
   it("shows an area once, linked to its equation", async () => {

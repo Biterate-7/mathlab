@@ -10,6 +10,7 @@ import {
 import { createId } from "@/lib/id";
 import { diffContents, isUnchanged } from "@/lib/versions/diff";
 import { VersionError, checksumOf, commitSchema, damaged, readContents, verified, type Commit, type Snapshot } from "@/lib/versions/model";
+import { GRAPHS_NOTEBOOK_ID, adopted, graphsNotebook, isMoved, markMoved } from "./graphs";
 import {
   NewerVersionError,
   isRecord,
@@ -83,7 +84,8 @@ class MathLabDatabase extends Dexie {
     // Adds history. The other tables carry over as they are. Snapshots are kept
     // apart so that listing commits doesn't read whole notebooks.
     this.version(2).stores({ commits: "id, notebookId", snapshots: "id, notebookId" });
-    // Adds graphs of their own, which don't belong to a notebook.
+    // Graphs that didn't belong to a notebook. They are moved into one when the
+    // app opens, so this holds only those that could not be read in full.
     this.version(3).stores({ graphs: "id, updatedAt" });
   }
 }
@@ -111,10 +113,11 @@ export class IndexedDbRepository implements NotebookRepository {
   }
 
   async loadWorkspace(): Promise<WorkspaceRecords> {
-    const [notebookRows, pageRows, settingsRow] = await Promise.all([
+    const [notebookRows, pageRows, settingsRow, graphRows] = await Promise.all([
       this.db.notebooks.toArray(),
       this.db.pages.toArray(),
       this.db.settings.get(SETTINGS_KEY),
+      this.db.graphs.toArray(),
     ]);
     const notebooks = readAll(notebookRows, readNotebook);
     const pages = readAll(pageRows, readPage);
@@ -122,7 +125,7 @@ export class IndexedDbRepository implements NotebookRepository {
       notebooks: notebooks.items,
       pages: pages.items,
       settings: settingsSchema.safeParse(settingsRow?.value).data ?? DEFAULT_SETTINGS,
-      skipped: notebooks.skipped + pages.skipped,
+      skipped: notebooks.skipped + pages.skipped + graphRows.filter((row) => !isMoved(row) && adopted(row) === null).length,
     };
   }
 
@@ -174,25 +177,40 @@ export class IndexedDbRepository implements NotebookRepository {
     });
   }
 
-  // -------------------------------------------------------------- graphs
+  // ------------------------------------------------ graphs of their own
 
-  /** Every stored graph as it was saved. Reading them is up to the graphing workspace. */
-  async allGraphs(): Promise<StoredRecord[]> {
-    return this.db.graphs.toArray();
-  }
-  async loadGraph(id: string): Promise<StoredRecord | null> {
-    return (await this.db.graphs.get(id)) ?? null;
-  }
-  /** Saves a graph unless what is stored is newer. Says whether it did. */
-  async saveGraph(record: StoredRecord): Promise<boolean> {
-    return this.db.transaction("rw", this.db.graphs, async () => {
-      if (updatedAt(await this.db.graphs.get(String(record.id))) > updatedAt(record)) return false;
-      await this.db.graphs.put(record);
-      return true;
+  /**
+   * Moves graphs that were kept outside notebooks into one, with a page for
+   * each. Either all of it happens or none, and a graph is only taken from
+   * where it was once it is in its page. `unsaved` are graphs a tab had no time
+   * to save before it was closed. Says how many were moved.
+   */
+  async adoptGraphs(unsaved: StoredRecord[] = []): Promise<number> {
+    const { db } = this;
+    if (unsaved.length === 0 && (await db.graphs.count()) === 0) return 0;
+    return db.transaction("rw", [db.graphs, db.notebooks, db.pages, db.blocks], async () => {
+      for (const graph of unsaved) if (updatedAt(await db.graphs.get(String(graph.id))) <= updatedAt(graph)) await db.graphs.put(graph);
+      // In the order they were listed in: the newest first.
+      const rows = (await db.graphs.toArray()).filter((row) => !isMoved(row)).sort((x, y) => Number(y.createdAt) - Number(x.createdAt));
+      const pageIds: string[] = [];
+      for (const row of rows) {
+        const first = adopted(row);
+        if (!first) continue;
+        // One that was moved before may have been worked on since, so this is put beside it.
+        const isTaken = (await db.pages.get(first.page.id)) !== undefined || (await db.blocks.get(first.block.id)) !== undefined;
+        const { page, block, isWhole } = isTaken ? adopted(row, true)! : first;
+        await db.pages.put(toStoredPage(page));
+        await db.blocks.put(toStoredBlock(block));
+        pageIds.push(page.id);
+        if (isWhole) await db.graphs.delete(String(row.id));
+        else await db.graphs.put(markMoved(row, block.id));
+      }
+      if (pageIds.length === 0) return 0;
+      const stored = await db.notebooks.get(GRAPHS_NOTEBOOK_ID);
+      const notebook = (stored && readNotebook(stored)) || graphsNotebook();
+      await db.notebooks.put(toStoredNotebook({ ...notebook, pageIds: [...notebook.pageIds, ...pageIds], updatedAt: Date.now() }));
+      return pageIds.length;
     });
-  }
-  async deleteGraph(id: string): Promise<void> {
-    await this.db.graphs.delete(id);
   }
 
   // ------------------------------------------------------------- history

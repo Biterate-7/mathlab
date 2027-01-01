@@ -5,6 +5,7 @@ import { createId } from "@/lib/id";
 import { mathClient } from "@/lib/math/client";
 import { createWorkspaceApi } from "@/lib/notebook/workspace-api";
 import { workspace } from "@/lib/store";
+import { selectedLine } from "@/lib/store/open-graphs";
 import { useUi } from "@/lib/store/ui";
 import { pauseFigure, playFigure } from "@/lib/visualisation/play";
 import { WordsSession, type WordsState } from "./session";
@@ -24,7 +25,7 @@ export const words = new WordsSession({
   // Each request has its own owner, since a newer request replaces an owner's older one.
   math: (operation, input) => mathClient.request(createId("job"), operation, input),
   settings: () => ({ angleUnit: workspace.state.settings.defaultAngleUnit }),
-  selection: { get: () => useUi.getState().activeBlockId, set: pick },
+  selection: { get: () => useUi.getState().activeBlockId, set: pick, line: selectedLine },
   player: { play: playFigure, pause: pauseFigure },
   desk: () => import("@/lib/diagram/desk").then((m) => m.desk),
 });

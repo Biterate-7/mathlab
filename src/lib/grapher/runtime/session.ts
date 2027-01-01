@@ -34,7 +34,7 @@ export interface Slider {
 export type Handle = { kind: "point"; id: string } | { kind: "cell"; id: string; column: string; row: number };
 
 const IDLE_MS = 140;
-const VIEW_SAVED_MS = 500;
+const VIEW_SAVED_MS = 300;
 const DEFAULT_MIN = -10;
 const DEFAULT_MAX = 10;
 
@@ -52,6 +52,8 @@ export class Session {
   findings: { id: string; found: Findings } | null = null;
 
   private readonly sampler: Sampler;
+  /** Lines that are only suggested, such as what a drawing was read as. They are drawn like the others and kept nowhere. */
+  private proposed: readonly Expression[] = [];
   private readonly live = new Map<string, string>();
   private readonly liveLines = new Map<string, { item: Item; latex: string; lines: LineInput[] }>();
   private readonly drawings = new Map<string, Drawn>();
@@ -61,11 +63,14 @@ export class Session {
   private readonly leftOut = new Map<string, string>();
   private readonly learned = new Map<string, string | null>();
   private readonly asked = new Set<string>();
+  /** Integrals that the algebra system is still working on. */
+  private awaiting = 0;
   private readonly repeats = new Map<string, ReturnType<typeof setInterval>>();
   private lines: LineInput[] = [];
   private window: Window | null = null;
   private readonly listeners = new Set<() => void>();
   private readonly painters = new Set<() => void>();
+  private readonly savers = new Set<() => void>();
   private appTheme: AppTheme = "light";
   private version = 0;
   private drawnVersion = 0;
@@ -109,7 +114,6 @@ export class Session {
         this.notify();
         this.paint();
       },
-      onIdle: () => {},
     });
     this.clock = new Clock(
       (id) => {
@@ -132,11 +136,28 @@ export class Session {
     this.clock.stop();
     for (const timer of this.repeats.values()) clearInterval(timer);
     clearTimeout(this.idle);
-    if (this.viewTimer !== undefined) this.saveView();
+    this.flush();
     this.refreshSoon.cancel();
     this.sampler.close();
     this.listeners.clear();
     this.painters.clear();
+  }
+
+  /** Waits until everything there is to draw has been drawn, for a picture that is made once. */
+  async whenStill(): Promise<void> {
+    while (this.awaiting > 0 || !this.sampler.isIdle) await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  /** Has something of its own written before the graph goes, such as where a 3D view is looked at from. */
+  onFlush(save: () => void): () => void {
+    this.savers.add(save);
+    return () => void this.savers.delete(save);
+  }
+  /** Writes what has only just been moved into the document, when there may be no later. */
+  flush(): void {
+    for (const save of this.savers) save();
+    this.settle();
+    if (this.viewTimer !== undefined) this.saveView();
   }
 
   // --------------------------------------------------------- listening
@@ -214,6 +235,21 @@ export class Session {
   isLive(id: string): boolean {
     return this.live.has(id);
   }
+  /** Shows a line as it would be with other LaTeX, until it is written into the document or, with null, let go. */
+  preview(id: string, latex: string | null): void {
+    if (latex === null ? !this.live.delete(id) : this.live.get(id) === latex) return;
+    if (latex !== null) this.live.set(id, latex);
+    this.refreshSoon();
+  }
+  propose(lines: readonly Expression[]): void {
+    if (lines.length === 0 && this.proposed.length === 0) return;
+    this.proposed = lines;
+    this.refreshSoon();
+  }
+  /** Everything there is to draw. */
+  get drawnItems(): readonly Item[] {
+    return this.proposed.length > 0 ? [...this.store.items, ...this.proposed] : this.store.items;
+  }
 
   // ---------------------------------------------------------- updating
 
@@ -222,8 +258,10 @@ export class Session {
     const before = this.lastGraph;
     this.lastGraph = graph;
     if (graph.view !== before.view && graph.view !== this.view) {
-      this.view = graph.view;
+      this.view = graph.settings.isLocked && this.size.width > 0 ? covering(graph.view, this.size) : graph.view;
       this.window = null;
+      clearTimeout(this.viewTimer);
+      this.viewTimer = undefined;
     }
     const isChanged = graph.items !== before.items || graph.settings !== before.settings || graph.seed !== before.seed;
     if (isChanged) {
@@ -265,7 +303,7 @@ export class Session {
   /** Works out everything that depends on what has changed, and asks for it to be drawn. */
   refresh(): void {
     const { graph } = this.store;
-    this.lines = graph.items.flatMap((item) => this.linesFor(item));
+    this.lines = this.drawnItems.flatMap((item) => this.linesFor(item));
     this.engine.update(this.lines, optionsOf(graph));
     const kept = new Set(this.lines.map((line) => line.id));
     for (const map of [this.drawings, this.spaces, this.failures, this.liveLines] as Map<string, unknown>[]) for (const id of map.keys()) if (!kept.has(id)) map.delete(id);
@@ -313,7 +351,7 @@ export class Session {
   }
   private want(isFinding: boolean): void {
     const { graph } = this.store;
-    const visible = graph.items.filter((item) => !isConcealed(graph.items, item) && (item.type === "expression" || item.type === "study")).map((item) => item.id);
+    const visible = this.drawnItems.filter((item) => !isConcealed(graph.items, item) && (item.type === "expression" || item.type === "study")).map((item) => item.id);
     const { selected, subject } = this;
     const ids = selected && visible.includes(selected) ? [selected, ...visible.filter((id) => id !== selected)] : visible;
     const { dimension } = graph.settings;
@@ -333,11 +371,14 @@ export class Session {
       const key = JSON.stringify(asks);
       if (this.asked.has(key)) continue;
       this.asked.add(key);
+      this.awaiting += 1;
       void mathClient.request(`graph/${line.id}`, "operate", { op: "integrate", expression: toLatex(asks.body), variable: nameLatex(asks.n), from: null, to: null }).then((answer) => {
         const found = answer.status === "done" ? (answer.value.operand?.replaceAll("\\operatorname{Erf}", "\\operatorname{erf}") ?? null) : null;
         this.engine.learn(key, found);
         this.learned.set(key, found);
         this.refresh();
+      }).catch((error: unknown) => console.error("An integral could not be worked out", error)).finally(() => {
+        this.awaiting -= 1;
       });
     }
   }
@@ -354,11 +395,13 @@ export class Session {
     this.request();
     this.paint();
   }
-  setView(view: View): void {
+  /** One that is final is kept at once, rather than when it has been still for a moment. */
+  setView(view: View, isFinal = false): void {
     if (!isSoundView(view)) return;
     this.view = view;
     this.request();
     this.paint();
+    if (isFinal) return this.saveView();
     clearTimeout(this.viewTimer);
     this.viewTimer = setTimeout(() => this.saveView(), VIEW_SAVED_MS);
   }

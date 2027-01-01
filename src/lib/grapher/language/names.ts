@@ -1,4 +1,4 @@
-/** Every function the graphing workspace knows, with what to say about it while someone is typing. */
+/** Every function a graph knows, with what to say about it while someone is typing. */
 export type FunctionGroup =
   | "Trigonometry" | "Hyperbolic" | "Exponentials and logarithms" | "Numbers" | "Lists and statistics" | "Distributions"
   | "Geometry" | "Transformations" | "Matrices" | "Complex numbers" | "Calculus";

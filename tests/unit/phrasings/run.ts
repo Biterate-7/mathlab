@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { Action, Interpretation } from "@/lib/words/interpret";
 import { understand } from "@/lib/words/understanding/understand";
+import { isMark } from "@/lib/words/on-graph";
 import { words } from "../words-kit";
 
 /**
@@ -85,8 +86,12 @@ export function phrasings(name: string, rows: Row[], least = 15): void {
 
 /** The graph that was made or changed. */
 export const graphIn = (page: Page) => page.only("graph").at(-1)?.content;
+/** Its lines, and those of them that mark a point. */
+export const linesIn = (page: Page) => (graphIn(page)?.items ?? []).filter((item) => item.type === "expression");
+export const marksIn = (page: Page) => linesIn(page).filter(isMark);
+export const widthIn = (page: Page) => { const view = graphIn(page)?.view; return view ? view.x[1] - view.x[0] : NaN; };
 export const isOnGraph = (...curves: string[]) => (page: Page) => {
-  const drawn = graphIn(page)?.expressions.map((e) => plain(e.latex)) ?? [];
+  const drawn = linesIn(page).map((e) => plain(e.latex));
   return curves.every((c) => drawn.some((d) => d === plain(c) || d === `y=${plain(c)}`));
 };
 export const figureIn = (page: Page) => page.only("visualisation").at(-1)?.content.figure;

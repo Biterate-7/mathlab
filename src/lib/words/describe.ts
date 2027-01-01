@@ -1,3 +1,4 @@
+import { COLOR_NAMES } from "@/lib/grapher/project/colors";
 import type { Action, GraphChange, Interest } from "./interpret";
 import { ASPECT, INTO, ONLY, SIDES, solving } from "./plan";
 import { COMPLEX, DIVIDED, MEASURED, VECTOR } from "./plan-maths";
@@ -9,8 +10,9 @@ const POINTS: Record<Interest, string> = {
   roots: "roots", intercepts: "intercepts", "y-intercept": "y-intercept", stationary_points: "turning points", maximum: "highest point", minimum: "lowest point", inflections: "points of inflection", meeting: "points where they meet", point: "point",
 };
 
-function graphHeadline({ zoom, around, size, show, across, upwards, isFitted, isEqual, pan, curve, isUnmarked }: GraphChange): string {
-  if (curve) return typeof curve.change === "object" ? `Make the curve ${curve.change.color}` : { remove: "Take the curve off the graph", hide: "Hide the curve", show: "Show the curve" }[curve.change];
+function graphHeadline({ zoom, around, size, show, across, upwards, isFitted, isEqual, pan, curve, isUnmarked, sliders }: GraphChange): string {
+  if (sliders) return sliders.names.length > 1 ? "Add sliders" : "Add a slider";
+  if (curve) return typeof curve.change === "object" ? `Make the curve ${COLOR_NAMES[curve.change.color].toLowerCase()}` : { remove: "Take the curve off the graph", hide: "Hide the curve", show: "Show the curve" }[curve.change];
   if (isUnmarked) return "Take off the marked points";
   if (isFitted) return show ? "Make the graph clearer" : "Fit the graph to its curves";
   if (size !== undefined) return size > 1 ? "Make the graph bigger" : "Make the graph smaller";
@@ -35,7 +37,7 @@ export function headlineOf(action: Action): string | null {
     case "both-sides": return SIDES[action.operation];
     case "move": return "Move to the other side";
     case "analyse": return action.only ? ONLY[action.only] : ASPECT[action.aspect];
-    case "graph": return action.isAdded ? "Add to the graph" : "Draw the graph";
+    case "graph": return action.sliders ? "Draw it with a slider" : action.isAdded ? "Add to the graph" : "Draw the graph";
     case "steps": return "Show the steps";
     case "table": return "Make a table";
     case "compare": return action.wants === "meeting" ? "Find where they meet" : "Compare";

@@ -40,7 +40,7 @@ export function DiagramBlock({ block }: BlockViewProps<"diagram">) {
                     onChange={(event) => workspace.updateBlock(id, "diagram", { title: event.target.value })}
                     className="min-w-0 flex-1 bg-transparent py-0.5 font-medium placeholder:text-ink focus-visible:outline-none"
                   />
-                  <ViewOptions editor={editor} diagram={diagram} />
+                  <ViewOptions blockId={block.id} editor={editor} diagram={diagram} />
                   <RoomButtons blockId={id} />
                 </div>
                 <Toolbar blockId={id} editor={editor} onUse={() => { setGraphing(false); focusCanvas(); }} onGraph={() => setGraphing(true)} />

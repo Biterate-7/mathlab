@@ -1,3 +1,4 @@
+import { GROUNDS } from "@/lib/grapher/project/colors";
 import { PALETTE, PAPER } from "@/lib/visualisation/scene";
 
 /**
@@ -6,7 +7,12 @@ import { PALETTE, PAPER } from "@/lib/visualisation/scene";
  * paper's colour to fall back on: globals.css sets the variables for the dark
  * theme only, so nothing has to be drawn again when the theme changes.
  */
-const variables = new Map<string, string>([[PAPER, "--color-canvas"], ...Object.entries(PALETTE).map(([name, color]): [string, string] => [color, variableFor(name)])]);
+const variables = new Map<string, string>([
+  [PAPER, "--color-canvas"],
+  // What the painter of graphs puts behind a curve, in a picture of it.
+  [GROUNDS.light.minor, "--draw-grid-minor"], [GROUNDS.light.major, "--draw-grid-major"], [GROUNDS.light.axis, "--draw-axis"],
+  ...Object.entries(PALETTE).map(([name, color]): [string, string] => [color, variableFor(name)]),
+]);
 /** A face in the light is brighter than a line of the same colour, and in the dark it would outshine what is written on it. */
 const faces = new Map<string, string>([[PALETTE.blue, "--draw-blue-face"], [PALETTE.ochre, "--draw-ochre-face"]]);
 

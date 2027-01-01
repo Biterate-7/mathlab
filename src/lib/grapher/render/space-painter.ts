@@ -44,9 +44,9 @@ export class SpacePainter {
   readonly canvas: HTMLCanvasElement;
 
   /** Throws if the browser can't draw in 3D. */
-  constructor(onLost: () => void) {
+  constructor(onLost: () => void, sharpness = Math.min(2, window.devicePixelRatio || 1)) {
     this.renderer = new WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+    this.renderer.setPixelRatio(sharpness);
     this.canvas = this.renderer.domElement;
     this.canvas.setAttribute("aria-hidden", "true");
     this.canvas.addEventListener("webglcontextlost", (event) => {

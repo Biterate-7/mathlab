@@ -1,15 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fitGraph } from "@/lib/graph/fit";
 import * as D from "@/lib/grapher/analysis/distributions";
 import { DEFAULT_OPTIONS, Engine } from "@/lib/grapher/engine/engine";
 import { TooSlow, tick, unlessSlow, withLimit } from "@/lib/grapher/engine/guard";
-import { newExpression, newGraph, readGraph, type Graph, type Item } from "@/lib/grapher/project/model";
-import { notebookGraphOf } from "@/lib/grapher/project/notebook";
+import { GRAPH_VERSION, newExpression, newGraph, readGraph, type Graph, type Item } from "@/lib/grapher/project/model";
+import { readLines } from "@/lib/grapher/project/outside";
 import { asNew, fileOf, fromFile, packed, unpacked } from "@/lib/grapher/project/share";
 import { GraphStore } from "@/lib/grapher/project/store";
 import { tableCsv } from "@/lib/grapher/project/tables";
 import { resultOf } from "@/lib/grapher/project/tests";
 import { labelText, layersOf } from "@/lib/grapher/runtime/layers";
 import { Session } from "@/lib/grapher/runtime/session";
+
+/** As it is written in a link or a file. */
+const carried = (graph: Graph) => ({ version: GRAPH_VERSION, ...graph });
 
 /** A link or a file may come from anyone, so nothing in one may freeze the page, reach another site, or act as a formula. */
 
@@ -95,12 +99,18 @@ describe("the time limit", () => {
     expect(took).toBeLessThan(SOON);
     expect(labelText(session, "a is ${2+1}")).toBe("a is 3");
   });
-  it("holds for the values of a test, and for a line taken to a notebook", () => {
+  it("holds for the values of a test", () => {
     const rows = Array.from({ length: 6 }, (_, i) => Array.from({ length: 6 }, (__, j) => `${ENDLESS}+${6 * i + j}`));
-    const session = start([{ type: "test", id: "t", folder: null, test: "independence", title: "", source: "data", tail: "two", fields: {}, rows, isOpen: true }, newExpression({ latex: `y=${ENDLESS}` })]);
+    const session = start([{ type: "test", id: "t", folder: null, test: "independence", title: "", source: "data", tail: "two", fields: {}, rows, isOpen: true }]);
     const test = session.store.items[0] as Extract<Item, { type: "test" }>;
-    const { took, result } = timed(() => [resultOf(session, test), notebookGraphOf(session).content.expressions] as const);
-    expect(result).toEqual([{ problem: TOO_LONG, isUnfinished: false }, []]);
+    const { took, result } = timed(() => resultOf(session, test));
+    expect(result).toEqual({ problem: TOO_LONG, isUnfinished: false });
+    expect(took).toBeLessThan(SOON);
+  });
+  it("holds for choosing a view, for all the curves that are asked for in words", () => {
+    const lines = Array.from({ length: 12 }, (_, i) => newExpression({ id: `c${i}`, latex: `y=x+${ENDLESS}+${i}` }));
+    const { took, result } = timed(() => fitGraph([...readLines(newGraph({ items: lines })).values()].flatMap((line) => line.shown), null));
+    expect(Object.values(result.viewport).every(Number.isFinite)).toBe(true);
     expect(took).toBeLessThan(2 * SOON);
   });
   it("catches work nobody gave a limit, but not many short pieces of it", async () => {
@@ -150,14 +160,14 @@ describe("pictures in a graph from someone else", () => {
   const embedded = "data:image/webp;base64,UklGRg==";
   it.each(["https://example.com/seen.png", "//example.com/seen.png", "/api/anything", "javascript:alert(1)", "data:image/svg+xml;base64,PHN2Zy8+", "data:text/html;base64,PGI+", " https://example.com/a.png", "blob:https://example.com/1"])("refuses %s", (source) => {
     const graph = { ...newGraph(), items: [picture(source), newExpression({ latex: "y=x" })] } as Graph;
-    expect(readGraph(graph)).toMatchObject({ skipped: 1, graph: { items: [{ type: "expression" }] } });
+    expect(readGraph(carried(graph))).toMatchObject({ skipped: 1, graph: { items: [{ type: "expression" }] } });
     expect(fromFile(fileOf(graph))!.graph.items.map((i) => i.type)).toEqual(["expression"]);
   });
   it("keeps one that is held in a file, and none in a link", async () => {
     const graph = newGraph({ items: [picture(embedded), newExpression({ latex: "y=x" })] });
-    expect(asNew(graph)!.graph.items.map((i) => i.type)).toEqual(["image", "expression"]);
+    expect(asNew(carried(graph))!.graph.items.map((i) => i.type)).toEqual(["image", "expression"]);
     // Made by hand, as a link from here leaves them out.
-    const plain = new Blob([JSON.stringify(graph)]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    const plain = new Blob([JSON.stringify(carried(graph))]).stream().pipeThrough(new CompressionStream("deflate-raw"));
     const link = `g1.${Buffer.from(await new Response(plain).arrayBuffer()).toString("base64url")}`;
     expect(await unpacked(link)).toMatchObject({ skipped: 1, graph: { items: [{ type: "expression" }] } });
     expect((await packed(graph)).dropped).toBe(1);
@@ -167,7 +177,7 @@ describe("pictures in a graph from someone else", () => {
 describe("a table saved for a spreadsheet", () => {
   const column = (id: string, header: string, cells: string[]) => ({ id, header, cells, color: "blue", isHidden: false, hasPoints: true, hasLine: false });
   const csvOf = (...columns: ReturnType<typeof column>[]): string => {
-    const session = start(readGraph({ ...newGraph(), items: [{ type: "table", id: "t", folder: null, columns }] })!.graph.items);
+    const session = start(readGraph({ ...carried(newGraph()), items: [{ type: "table", id: "t", folder: null, columns }] })!.graph.items);
     return tableCsv(session, session.store.items[0] as Extract<Item, { type: "table" }>);
   };
   /** As a spreadsheet reads it. Quotes only count at the start of a cell, and many countries split at semicolons. */
