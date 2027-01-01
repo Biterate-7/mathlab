@@ -17,7 +17,7 @@ export function Toast() {
   return (
     <div role="status" data-over-stage className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center">
       {toast && (
-        <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-ink py-2 pr-2 pl-4 text-white shadow-pop">
+        <div className="pointer-events-auto flex items-center gap-3 rounded-md bg-toast py-2 pr-2 pl-4 text-white shadow-pop">
           {toast.message}
           {toast.action && (
             <button

@@ -1,11 +1,13 @@
 import JXG from "jsxgraph";
 import type { Viewport } from "@/lib/notebook/model";
+import { onScreen } from "@/lib/theme/ink";
+import { PALETTE, PAPER } from "@/lib/visualisation/scene";
 import type { Curve, GraphDisplay, GraphView, GraphViewOptions, Region, TracePoint } from "./types";
 import { nearestOnPath } from "./path";
 import { equalizeScale, panViewport, sameViewport, zoomViewport } from "./viewport";
 
 /** GraphView on top of JSXGraph (MIT licensed option). */
-const COLORS = { axis: "#5b6470", grid: "#e6e9ec", label: "#59626d" };
+const COLORS = { axis: onScreen(PALETTE.axis), grid: onScreen(PALETTE.grid), label: onScreen(PALETTE.muted) };
 const TRACE_DISTANCE = 14;
 const POINT_DISTANCE = 6;
 
@@ -95,7 +97,7 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
         reusable.delete(curve.id);
         const { element, now, curve: before } = existing;
         const isRestyled = before.color !== curve.color || before.look !== curve.look;
-        if (isRestyled) element.setAttribute(curve.plot.kind === "point" ? { fillColor: curve.color } : styleOf(curve));
+        if (isRestyled) element.setAttribute(curve.plot.kind === "point" ? { fillColor: onScreen(curve.color) } : styleOf(curve));
         if (now.plot !== curve.plot) {
           now.plot = curve.plot;
           // Only this one. The others are as they were.
@@ -115,7 +117,8 @@ export function createGraphView(host: HTMLElement, options: GraphViewOptions): G
         filled.delete(id);
       }
       for (const region of regions) {
-        const style = { fillColor: region.color, fillOpacity: region.opacity, strokeColor: region.color, strokeWidth: region.outline ? 1 : 0 };
+        const color = onScreen(region.color);
+        const style = { fillColor: color, fillOpacity: region.opacity, strokeColor: color, strokeWidth: region.outline ? 1 : 0 };
         const existing = filled.get(region.id);
         if (!existing) {
           filled.set(region.id, drawRegion(board, region, style));
@@ -236,7 +239,7 @@ function drawRegion(board: JXG.Board, region: Region, style: object): FilledCurv
   return shape;
 }
 
-const styleOf = ({ color, look }: Curve) => ({ strokeColor: color, strokeWidth: look === "chosen" ? 3.5 : 2.5, dash: look === "proposed" ? 2 : 0 });
+const styleOf = ({ color, look }: Curve) => ({ strokeColor: onScreen(color), strokeWidth: look === "chosen" ? 3.5 : 2.5, dash: look === "proposed" ? 2 : 0 });
 
 type PlotOf<K extends Curve["plot"]["kind"]> = Extract<Curve["plot"], { kind: K }>;
 
@@ -264,12 +267,12 @@ function drawCurve(board: JXG.Board, curve: Curve): Drawn {
       case "point":
         return board.create("point", [() => of<"point">().x, () => of<"point">().y], {
           size: 4,
-          strokeColor: "#ffffff",
+          strokeColor: onScreen(PAPER),
           strokeWidth: 1.5,
-          fillColor: curve.color,
+          fillColor: onScreen(curve.color),
           ...(curve.label === undefined
             ? { withLabel: false }
-            : { withLabel: true, name: curve.label, label: { offset: curve.labelOffset ?? [8, 12], fontSize: 13, color: curve.color, strokeColor: curve.color, highlight: false, parse: false, useMathJax: false, cssClass: "graph-point-label", highlightCssClass: "graph-point-label" } }),
+            : { withLabel: true, name: curve.label, label: { offset: curve.labelOffset ?? [8, 12], fontSize: 13, color: onScreen(curve.color), strokeColor: onScreen(curve.color), highlight: false, parse: false, useMathJax: false, cssClass: "graph-point-label", highlightCssClass: "graph-point-label" } }),
           highlight: false,
           fixed: true,
           showInfobox: false,

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import type { Curve, GraphDisplay, GraphView, Region, TracePoint } from "@/lib/graph/types";
 import { formatCoordinate, sameViewport } from "@/lib/graph/viewport";
 import { DEFAULT_VIEWPORT, type Viewport } from "@/lib/notebook/model";
+import { onScreen } from "@/lib/theme/ink";
 import { useActivity, useEditing } from "@/lib/editing";
 import { PlaneEditor, type PlaneEditing } from "@/components/editing/plane-editing";
 import { Button } from "@/components/ui/button";
@@ -236,10 +237,10 @@ function Plot({ id, label, curves, regions = NO_REGIONS, viewport, display, onVi
         <div className="pointer-events-none absolute" style={{ left: trace.left, top: trace.top }} data-testid="trace">
           <span
             className="absolute size-2.5 -translate-1/2 rounded-full ring-2 ring-canvas"
-            style={{ background: trace.color }}
+            style={{ background: onScreen(trace.color) }}
           />
           <span
-            className={`absolute rounded border border-line bg-canvas px-1.5 py-0.5 text-xs whitespace-nowrap tabular-nums shadow-sm ${
+            className={`elevated absolute rounded border border-line bg-canvas px-1.5 py-0.5 text-xs whitespace-nowrap tabular-nums shadow-sm ${
               trace.nearRight ? "right-2.5" : "left-2.5"
             } ${trace.top < 34 ? "top-2" : "bottom-2"}`}
           >

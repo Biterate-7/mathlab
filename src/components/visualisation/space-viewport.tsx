@@ -10,6 +10,8 @@ import { IN_PLACE } from "@/lib/space/placement";
 import { Placing } from "@/lib/space/placing";
 import { settled, settledLabels, type SpaceScene } from "@/lib/space/space-scene";
 import type { SpaceView } from "@/lib/space/three-view";
+import { inkOn, onScreen } from "@/lib/theme/ink";
+import { useTheme } from "@/lib/theme/store";
 import { GraphStage } from "@/components/graph/graph-stage";
 import { GraphTools } from "@/components/graph/graph-tools";
 import { SpaceEditor, type SpaceEditing } from "@/components/editing/space-editing";
@@ -146,6 +148,10 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
   }, [near, hasSize]);
 
   const ready = engine === "ready";
+  const theme = useTheme((s) => s.theme);
+  useEffect(() => {
+    if (ready && host.current) view.current?.setInk(inkOn(host.current));
+  }, [ready, theme]);
   useEffect(() => {
     if (ready) view.current?.setCamera(camera);
   }, [ready, camera]);
@@ -237,7 +243,7 @@ function Space({ id, scene, camera: saved, label, onCameraChange, editing }: Spa
         aria-label="Viewing angle"
         value=""
         onChange={(e) => reset(e.target.value as ViewName)}
-        className="absolute top-2 left-2 h-7 cursor-pointer rounded border border-line bg-canvas/95 px-1.5 text-[13px] text-muted hover:text-ink"
+        className="elevated absolute top-2 left-2 h-7 cursor-pointer rounded border border-line bg-canvas/95 px-1.5 text-[13px] text-muted hover:text-ink"
       >
         <option value="" disabled hidden>
           View from
@@ -269,7 +275,7 @@ function Drawn({ isFlat, scene, placing, camera, size: { width, height }, label 
       {settledLabels(scene, placement).map((l, i) => {
         const { x, y } = project(l.at);
         return (
-          <text key={i} x={x + 5} y={y - 5} fontSize={12} fill={l.color} className="graph-label tabular-nums">
+          <text key={i} x={x + 5} y={y - 5} fontSize={12} fill={onScreen(l.color)} className="graph-label tabular-nums">
             {l.text}
           </text>
         );

@@ -42,7 +42,7 @@ export function MenuList({ items, label, onClose }: { items: MenuItem[]; label: 
             onClose();
             item.run();
           }}
-          className={`flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left hover:bg-panel focus-visible:bg-panel focus-visible:outline-none disabled:opacity-40 ${item.danger ? "text-danger" : ""}`}
+          className={`flex w-full items-center gap-2.5 rounded px-2 py-1.5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-40 ${item.danger ? "text-danger" : ""}`}
         >
           <span className="flex w-4 justify-center text-muted" aria-hidden>
             {item.icon}

@@ -176,10 +176,10 @@ function solidLook(solid: Solid): Look {
   if (cut) {
     bodies.push({ id: "body", mesh: cut.below, color: PALETTE.blue, opacity: 1 }, { id: "face", mesh: cut.face, color: PALETTE.ochre, opacity: 1 }, { id: "rest", mesh: cut.above, color: PALETTE.blue, opacity: 0.13 });
     lines.push({ points: [...cut.outline, cut.outline[0]!], color: PALETTE.ochre, width: 2 });
-    lines.push(...edgesOf(cut.below, solid.showEdges, "#0f3a6b"), ...edgesOf(cut.above, false, "#8fa9c8"));
+    lines.push(...edgesOf(cut.below, solid.showEdges, PALETTE.edge), ...edgesOf(cut.above, false, PALETTE.edgeFaint));
   } else {
     bodies.push({ id: "body", mesh: whole, color: PALETTE.blue, opacity: solid.shape === "plane" ? 0.75 : 1 });
-    lines.push(...edgesOf(whole, solid.showEdges, "#0f3a6b"));
+    lines.push(...edgesOf(whole, solid.showEdges, PALETTE.edge));
   }
   for (const { from, to, text } of measures(solid, below)) {
     lines.push({ points: [from, to], color: PALETTE.red, width: 1.8, onTop: true });
@@ -218,7 +218,7 @@ const solids = remembering<{ mesh: Mesh; edges: SpaceLine[]; wires: SpaceLine[] 
 const solidOf = ({ json, variable, low, high }: Turning, axis: Revolution["axis"], angle: number) =>
   solids(JSON.stringify([json, variable, low, high, axis, angle]), () => {
     const mesh = revolved(compile(json, [variable]), low, high, axis, angle);
-    return { mesh, edges: edgesOf(mesh, false, "#5f83b0"), wires: mesh.wires.map((points) => ({ points, color: "#5f83b0", width: 0.8 })) };
+    return { mesh, edges: edgesOf(mesh, false, PALETTE.edgeSoft), wires: mesh.wires.map((points) => ({ points, color: PALETTE.edgeSoft, width: 0.8 })) };
   });
 /** The flat region that a solid is turned from, and the lines round it. */
 const regions = remembering<{ mesh: Mesh; lines: SpaceLine[] }>(6);
@@ -283,7 +283,7 @@ export function surfaceScene(figure: Surface, f: (x: number, y: number) => numbe
   const drawn = stretch === 1 ? mesh : mapped(mesh, ([x, y, z]) => [x, y, z * stretch]);
   const ground = surroundings(figure, drawn, { stretch, placement: figure.placement });
   const lines = [...ground.lines];
-  if (figure.showEdges) lines.push(...drawn.wires.map((points) => ({ points, color: "#0f3a6b", width: 0.8 })));
+  if (figure.showEdges) lines.push(...drawn.wires.map((points) => ({ points, color: PALETTE.edge, width: 0.8 })));
   const scene: SpaceScene = {
     bodies: [{ id: "surface", mesh: drawn, color: PALETTE.blue, opacity: figure.slice ? 0.72 : 0.94 }],
     lines,

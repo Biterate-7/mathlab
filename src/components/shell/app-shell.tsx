@@ -42,7 +42,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="flex h-dvh overflow-hidden">
       <a
         href="#canvas"
-        className="fixed top-2 left-2 z-50 -translate-y-16 rounded bg-accent px-3 py-2 text-white focus:translate-y-0"
+        className="fixed top-2 left-2 z-50 -translate-y-16 rounded bg-accent-fill px-3 py-2 text-white focus:translate-y-0"
       >
         Skip to notebook
       </a>

@@ -5,8 +5,15 @@
  */
 export type Spot = [x: number, y: number];
 
+/** A face turned to or from the light: a colour with some black or white in it. `fill` is what that comes to on paper. */
+export interface Lit {
+  color: string;
+  mix: "black" | "white";
+  share: number;
+}
+
 export type SceneItem =
-  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
+  | { kind: "path"; lines: Spot[][]; closed?: boolean; fill?: string; lit?: Lit; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[]; hasRoundEnds?: boolean }
   | { kind: "rect"; x: number; y: number; width: number; height: number; fill?: string; fillOpacity?: number; stroke?: string; strokeWidth?: number; dash?: number[] }
   | { kind: "circle"; x: number; y: number; radius: number; fill?: string; stroke?: string; strokeWidth?: number }
   | { kind: "text"; x: number; y: number; text: string; size: number; color: string; anchor?: "start" | "middle" | "end"; italic?: boolean; halo?: boolean }
@@ -20,9 +27,13 @@ export interface Scene {
   items: SceneItem[];
 }
 
+/** What drawings are drawn on, and what shows through them. */
+export const PAPER = "#ffffff";
+/** How things look on paper. Every drawing takes its colours from here, so that `onScreen` in lib/theme can give what they are in the theme that is shown. */
 export const PALETTE = {
   ink: "#16191d", muted: "#59626d", axis: "#5b6470", grid: "#e6e9ec", line: "#c3c9d0", panel: "#f5f6f7",
   blue: "#1d5fa8", red: "#c23b32", green: "#2a7a4b", violet: "#7048b6", ochre: "#9a5b00", graphite: "#3d444d",
+  gridMinor: "#f1f3f5", gridMajor: "#e0e4e8", edge: "#0f3a6b", edgeSoft: "#5f83b0", edgeFaint: "#8fa9c8",
 } as const;
 
 /** Round numbers that divide a range into roughly `count` parts. */

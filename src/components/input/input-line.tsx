@@ -154,7 +154,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             type="submit"
             disabled={!canSend}
             aria-label="Add to the page"
-            className="flex size-8 items-center justify-center rounded bg-accent text-white disabled:cursor-not-allowed disabled:bg-panel-strong disabled:text-faint"
+            className="flex size-8 items-center justify-center rounded bg-accent-fill text-white disabled:cursor-not-allowed disabled:bg-panel-strong disabled:text-faint"
           >
             <ArrowUp size={16} />
           </button>

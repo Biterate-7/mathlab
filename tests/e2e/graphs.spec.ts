@@ -42,7 +42,7 @@ test("several curves share a graph, can be edited, and survive a reload", async 
 test("a dragged graph ends up where the pointer let go, however quick the drag", async ({ page }) => {
   await start(page);
   const graph = await add(page, "Graph", "(1,1)");
-  const point = graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`);
+  const point = graph.locator(`.graph-surface ellipse[fill$=", ${COLORS.blue})"]`);
   await expect(point).toBeVisible();
   const place = async () => {
     const box = (await point.boundingBox())!;
@@ -237,7 +237,7 @@ test("complex numbers and equations in z are drawn as they are typed", async ({ 
   const errors = watchForErrors(page);
   await start(page);
   const graph = await add(page, "Graph", "z=3+4i");
-  await expect(graph.locator(`.graph-surface ellipse[fill="${COLORS.blue}"]`)).toBeVisible();
+  await expect(graph.locator(`.graph-surface ellipse[fill$=", ${COLORS.blue})"]`)).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(graph.locator("math-field").nth(1)).toBeFocused();
   // Typed as on a keyboard: without Shift, that key is a backslash.

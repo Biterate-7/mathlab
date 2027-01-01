@@ -8,6 +8,7 @@ import type { GraphExpression } from "@/lib/notebook/model";
 import { MathField, type MathFieldHandle } from "@/components/math/math-field";
 import { useMath } from "@/components/math/use-math";
 import { graphColors } from "@/lib/graph/colors";
+import { onScreen } from "@/lib/theme/ink";
 
 /** What an expression was read as, and which text that was. While a new one is being read, the last is still shown. */
 export interface Plotted {
@@ -53,6 +54,7 @@ export const ExpressionRow = memo(function ExpressionRow({
 
   const issue = plotted?.status === "issue" ? plotted.issue : null;
   const { hex, name } = graphColors[color];
+  const ink = onScreen(hex);
   const ToggleIcon = visible ? Eye : EyeOff;
 
   return (
@@ -67,14 +69,14 @@ export const ExpressionRow = memo(function ExpressionRow({
           className="group/toggle flex w-9 shrink-0 items-center justify-center self-stretch"
         >
           <span
-            className="flex size-5 items-center justify-center rounded-full border-2 text-white"
-            style={{ borderColor: hex, background: visible ? hex : "transparent" }}
+            className="flex size-5 items-center justify-center rounded-full border-2"
+            style={{ borderColor: ink, background: visible ? ink : "transparent" }}
           >
             <ToggleIcon
               size={11}
               strokeWidth={2.5}
               className={visible ? "opacity-0 group-hover/toggle:opacity-100" : ""}
-              color={visible ? "white" : hex}
+              color={visible ? "var(--color-canvas)" : ink}
             />
           </span>
         </button>

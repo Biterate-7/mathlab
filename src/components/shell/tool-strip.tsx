@@ -90,7 +90,7 @@ function Tool({
       title={label}
       aria-pressed={pressed}
       onClick={onClick}
-      className={`flex h-8 min-w-8 shrink-0 items-center justify-center rounded px-1.5 ${pressed ? "bg-accent-soft text-accent" : "text-ink hover:bg-panel"}`}
+      className={`flex h-8 min-w-8 shrink-0 items-center justify-center rounded px-1.5 ${pressed ? "bg-accent-soft text-accent" : "text-ink hover:bg-hover"}`}
     >
       {children}
     </button>
@@ -109,7 +109,7 @@ function MathTools({ insert }: { insert(latex: string): void }) {
       <button
         type="button"
         aria-haspopup="dialog"
-        className="ml-1 h-8 shrink-0 rounded px-2 text-muted hover:bg-panel hover:text-ink"
+        className="ml-1 h-8 shrink-0 rounded px-2 text-muted hover:bg-hover hover:text-ink"
         {...more.trigger}
       >
         More

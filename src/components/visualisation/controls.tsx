@@ -135,7 +135,7 @@ export function Choice<T extends string>({ label, value, options, onChange }: { 
           type="button"
           aria-pressed={option.value === value}
           onClick={() => onChange(option.value)}
-          className="h-6.5 border-r border-line-strong px-2.5 text-[13px] text-muted first:rounded-l-[3px] last:rounded-r-[3px] last:border-r-0 hover:bg-panel hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink"
+          className="h-6.5 border-r border-line-strong px-2.5 text-[13px] text-muted first:rounded-l-[3px] last:rounded-r-[3px] last:border-r-0 hover:bg-hover hover:text-ink aria-pressed:bg-panel-strong aria-pressed:text-ink"
         >
           {option.label}
         </button>
@@ -150,7 +150,7 @@ export function Select<T extends string>({ label, value, options, onChange }: { 
       aria-label={label}
       value={value}
       onChange={(e) => onChange(e.target.value as T)}
-      className="h-7 max-w-full cursor-pointer rounded border border-line-strong bg-canvas px-1.5 hover:bg-panel"
+      className="h-7 max-w-full cursor-pointer rounded border border-line-strong bg-canvas px-1.5 hover:bg-hover"
     >
       {options.map((option) => (
         <option key={option.value} value={option.value}>

@@ -39,7 +39,7 @@ export function CalculationBlock({ block }: BlockViewProps<"calculation">) {
             aria-label="Angle unit"
             value={angleUnit}
             onChange={(e) => workspace.updateBlock(block.id, "calculation", { angleUnit: e.target.value as AngleUnit })}
-            className="shrink-0 cursor-pointer rounded bg-transparent px-1 py-0.5 text-muted hover:bg-panel hover:text-ink"
+            className="shrink-0 cursor-pointer rounded bg-transparent px-1 py-0.5 text-muted hover:bg-hover hover:text-ink"
           >
             <option value="radians">Radians</option>
             <option value="degrees">Degrees</option>

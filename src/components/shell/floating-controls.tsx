@@ -21,7 +21,7 @@ function LeaveFullScreen() {
   return (
     <button
       type="button"
-      className="hud flex h-8 items-center gap-2 rounded-full pr-2 pl-3 whitespace-nowrap shadow-pop transition-colors duration-200 hover:bg-[rgb(18_21_25/0.94)]"
+      className="hud hud-button flex h-8 items-center gap-2 rounded-full pr-2 pl-3 whitespace-nowrap shadow-pop transition-colors duration-200"
       onClick={leaveFullScreen}
     >
       <Minimize size={13} aria-hidden className="text-muted" />

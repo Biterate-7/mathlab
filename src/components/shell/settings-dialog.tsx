@@ -5,13 +5,17 @@ import type { AngleUnit } from "@/lib/notebook/model";
 import { useWorkspace, workspace } from "@/lib/store";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { ThemeChoice } from "@/components/theme/theme-choice";
 import { shortcuts } from "@/lib/shortcuts";
 
 export function SettingsDialog({ onClose }: { onClose(): void }) {
   const settings = useWorkspace((s) => s.settings);
   return (
     <Dialog title="Settings" onClose={onClose}>
-      <div className="mt-4 space-y-4">
+      <h3 className="mt-4 mb-2 font-semibold">Appearance</h3>
+      <ThemeChoice />
+      <h3 className="mt-6 font-semibold">Notebooks</h3>
+      <div className="mt-3 space-y-4">
         <Row label="Angles in new calculations">
           <select
             className="h-8 rounded border border-line-strong bg-canvas px-2"
