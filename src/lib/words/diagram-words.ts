@@ -329,7 +329,7 @@ function newShape(text: string): DiagramAsk | null {
 // -------------------------------------------------------------- new models
 
 const NAMES = /\s*(?:,|\band\b|&)\s*/i;
-const plainSum = (said: string): string => said.replace(/\s+plus\s+/gi, "+").replace(/\s+minus\s+/gi, "-").replace(/\s*squared/gi, "²").replace(/\s*cubed/gi, "³").replace(/\s+times\s+/gi, "×").replace(/\s+/g, "");
+const plainSum = (said: string): string => said.replace(/\s+plus\s+/gi, "+").replace(/\s+minus\s+/gi, "-").replace(/\s*squared/gi, "²").replace(/\s*cubed/gi, "³").replace(/\s+(?:times|into|x)\s+/gi, "×").replace(/\s+/g, "");
 /** The two sides of something to multiply: (x + 3)(x + 2), 23 × 14, 2/3 × 3/4. */
 export function factorsIn(said: string): [string[], string[]] | { fractions: number[] } | null {
   const text = plainSum(said);

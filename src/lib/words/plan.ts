@@ -16,7 +16,7 @@ import { planFigure, planFigureChange, planMeasure } from "./plan-figures";
 import { graphWith, narrowed, sameCurve, planComplex, planCount, planData, planExtreme, planMoment, planMove as planCurveMove, planPolynomial, planProbability, planStatistics, planVector } from "./plan-maths";
 import { planBetween, planComparison, planGraph, planMatrix, planSteps, planTable, planTangent } from "./plan-results";
 import {
-  already, answered, answeredFor, attempt, byEngine, calledIn, compact, fail, fromOf, givenOf, hasRelation, located, operate, rawOf, requireReadable, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
+  PlanIssue, already, answered, answeredFor, attempt, byEngine, calledIn, compact, fail, fromOf, givenOf, hasRelation, located, operate, rawOf, requireReadable, subjectsOf, write, type Option, type Plan, type PlanContext, type Step, type Subject,
 } from "./planning";
 
 /**
@@ -32,7 +32,8 @@ import {
  * before may settle it: after x² + 5x + 6 = 0, "x plus two times x plus three"
  * is (x + 2)(x + 3).
  */
-export async function planExpression(readings: Reading[], { math, scene }: PlanContext): Promise<Plan> {
+export async function planExpression(readings: Reading[], context: PlanContext): Promise<Plan> {
+  const { math, scene } = context;
   const weights = readings.map((r) => r.weight);
   const before = scene.current === null ? undefined : scene.entries[scene.current];
   if (readings.length > 1 && before) {
@@ -45,9 +46,27 @@ export async function planExpression(readings: Reading[], { math, scene }: PlanC
   }
   const options = await attempt(readings.map((reading, i) => ({ reading, weight: weights[i]! })), async ({ reading, weight }) => {
     await requireReadable(reading.latex, math);
+    // Numbers multiplied together are written with what they come to: 5 × 4 = 20.
+    if (isProduct(reading.json)) {
+      const option = await evaluate({ latex: reading.latex, entry: null, weight, choices: reading.choices }, context).catch(ignored);
+      if (option && !option.latex?.endsWith(`=${reading.latex}`)) return [option];
+    }
     return [{ latex: reading.latex, label: null, note: null, weight, choices: reading.choices, step: { kind: "equation", latex: reading.latex, origin: null, from: [] } }];
   });
   return { summary: "Add this", options };
+}
+
+/** Whether it is a sum with nothing but numbers in it, and something in it is multiplied. */
+function isProduct(json: MathJson): boolean {
+  const parts = argsOf(json);
+  const isArithmetic = (node: MathJson): boolean => typeof node === "number" || (SUMS.has(headOf(node) ?? "") && argsOf(node).every(isArithmetic));
+  return isArithmetic(json) && (["Multiply", "InvisibleOperator"].includes(headOf(json) ?? "") || parts.some(isProduct));
+}
+const SUMS = new Set(["Add", "Negate", "Multiply", "InvisibleOperator", "Divide", "Power", "Sqrt", "Delimiter"]);
+/** What can't be worked out is still worth writing down. */
+function ignored(error: unknown): null {
+  if (error instanceof PlanIssue) return null;
+  throw error;
 }
 
 // ------------------------------------------------------------- instructions

@@ -39,6 +39,9 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 
 **Supported with limits**
 
+- Multiplication can be written `×`, `*`, `·`, as an x (`5 x 4`, `5x4`) or, in the box for words, "into" and "times". An x is only
+  taken for a sign where the letter would make no sense, or where it stands by itself between two values; `src/lib/math/times-sign.ts` is the
+  one place that decides, for words, calculations, equations and graphs alike. `5 x y` is left as the letter, and `5 x -4` in words asks.
 - Integrals: only where a formula can be found. Definite integrals fall back to a labelled numerical value.
   Figures refuse infinite limits, and functions with a gap between the limits.
 - Series: convergence is decided from the form of the term by standard tests, never from partial sums. Where no test applies, the
@@ -99,8 +102,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 3053 pass |
-| Browser, production build | All 100 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 3188 pass |
+| Browser, production build | All 103 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.

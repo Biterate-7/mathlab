@@ -15,7 +15,9 @@ import { meantBy, repairsIn, tidy, tokenise, type Token } from "./tokens";
 /** What was unclear. Choices are remembered by this, so that one correction helps the next time. */
 export type AmbiguityKind =
   | "root" | "function" | "function-power" | "function-fraction" | "denominator" | "denominator-product" | "numerator"
-  | "exponent" | "exponent-product" | "exponent-fraction" | "group-power" | "product" | "absolute-value" | "sum" | "comparison";
+  | "exponent" | "exponent-product" | "exponent-fraction" | "group-power" | "product" | "absolute-value" | "sum" | "comparison"
+  /** Whether the x of "5 x -4" is the letter. */
+  | "times-sign";
 
 export interface Reading {
   json: MathJson;
@@ -391,7 +393,11 @@ class Parser {
     if (!additive.includes(true) || (cuts.length > 1 && additive.includes(false)) || this.find(reaches) < end) return null;
     const isPaused = cuts.some((c) => this.tokens[c - 1]?.kind === "pause" || this.tokens[c + 1]?.kind === "pause");
     const every = !additive.includes(false);
+    // With signs and not words between them, they go by the usual rules: 5 × 2x + 3 is 10x + 3.
+    const isWritten = (i: number) => i < end && /^[-+]$/.test(this.source[i] ?? "");
+    const isSaid = this.find((t, i) => i > start && i < end && t.kind === "op" && (t.op === "plus" || t.op === "minus") && !this.isSign(i) && !isWritten(i)) < end;
     const isMarked = this.find((t) => t.kind === "op" && t.op === "inbrackets") < end;
+    if (!isSaid && !isPaused && !isMarked) return null;
     if (this.choose("product", isMarked ? [0.98, 0.02] : isPaused ? [0.92, 0.08] : every ? [0.65, 0.35] : [0.45, 0.55]) !== 0) return null;
     const factors = pieces.map(({ from, to }, k) => {
       this.pos = from;
@@ -415,8 +421,11 @@ class Parser {
 
   private product(): MathJson {
     const { before } = this;
-    let factors: MathJson[] = [this.factor()];
+    /** What is between one times sign and the next: 5 × 2x is 5 and 2x, rather than 5, 2 and x. */
+    let groups: MathJson[][] = [[this.factor()]];
     let hasDot = false;
+    const whole = () => multiplied(groups.map((group) => multiplied(group)), hasDot);
+    const become = (json: MathJson) => (groups = [[json]]);
     for (;;) {
       const op = this.opAt();
       if (op === "times" || op === "dot") {
@@ -425,32 +434,33 @@ class Parser {
         // "x multiplied by itself"
         if (this.isWord("itself")) {
           this.pos += 1;
-          factors = [["Power", factors.length === 1 && typeof factors[0] !== "object" ? factors[0]! : bracketed(multiplied(factors)), 2]];
+          const all = whole();
+          become(["Power", typeof all === "object" ? bracketed(all) : all, 2]);
           continue;
         }
         const next = this.factor();
         hasDot ||= op === "dot";
-        factors.push(next);
+        groups.push([next]);
       } else if (op === "cross") {
         this.pos += 1;
-        factors = [["Cross", multiplied(factors, hasDot), this.factor()]];
+        become(["Cross", whole(), this.factor()]);
       } else if (op === "choose") {
         this.pos += 1;
-        factors = [["Binomial", multiplied(factors), this.factor()]];
+        become(["Binomial", whole(), this.factor()]);
       } else if (op === "composed") {
         this.pos += 1;
-        factors = [["Ring", multiplied(factors), this.factor()]];
+        become(["Ring", whole(), this.factor()]);
       } else if (op === "over") {
         // "x plus two over three" may have all of "x plus two" on top.
         const canReachBack = before.length > 0 && !before.some((t) => someNode(t, (n) => headOf(n) === "Divide" || headOf(n) === "Integrate" || headOf(n) === "Limit"));
-        if (canReachBack && this.choose("numerator", [0.5, 0.5]) === 1) return multiplied(factors, hasDot);
+        if (canReachBack && this.choose("numerator", [0.5, 0.5]) === 1) return whole();
         this.pos += 1;
-        factors = [["Divide", plain(multiplied(factors, hasDot)), this.denominator()]];
+        become(["Divide", plain(whole()), this.denominator()]);
       } else if (this.startsFactor()) {
         this.before = [];
-        factors.push(this.factor());
+        groups.at(-1)!.push(this.factor());
       } else {
-        return multiplied(factors, hasDot);
+        return whole();
       }
     }
   }
@@ -1122,9 +1132,17 @@ export const isRelation = (json: MathJson): boolean => (headOf(json) ?? "") in R
 
 const signedProduct = (factors: MathJson[], isNegative: boolean): MathJson => (isNegative ? ["Negate", multiplied(factors)] : multiplied(factors));
 
+const isLetter = (json: MathJson): boolean => typeof json === "string" && !CONSTANT.has(json);
+
 /** Factors side by side, or with a dot where a number would run into what is before it. */
 function multiplied(factors: MathJson[], isDotted = false): MathJson {
   if (factors.length === 1) return factors[0]!;
+  const [first, second] = factors as [MathJson, MathJson];
+  if (factors.length === 2 && !isDotted) {
+    // x × x is x², and x × 5 is 5x.
+    if (isLetter(first) && first === second) return ["Power", first, 2];
+    if (typeof second === "number" && (isLetter(first) || (headOf(first) === "Power" && isLetter(argsOf(first)[0]!)))) return multiplied([second, first]);
+  }
   const parts = factors.map((f) => (headOf(f) === "Add" || headOf(f) === "Measurement" ? bracketed(f) : f));
   const flat = parts.flatMap((f) => (headOf(f) === "InvisibleOperator" && !(argsOf(f).length === 2 && headOf(argsOf(f)[1]!) === "Delimiter" && typeof argsOf(f)[0] === "string") ? argsOf(f) : [f]));
   const needsDot = isDotted || parts.slice(1).some((f, i) => (typeof f === "string" && f === parts[i]) || typeof f === "number" || (Array.isArray(f) && typeof f[1] === "number" && ["InvisibleOperator", "Power"].includes(headOf(f)!)));
@@ -1140,12 +1158,12 @@ const repeated = (body: MathJson, variable: string, order: number): MathJson => 
 /** "two by two matrix …" has its size in front, which no other phrase does. */
 function sizeInFront(tokens: Token[]): { size: [number, number]; at: number } | null {
   const [m, by, n, matrix] = tokens;
-  if (m?.kind !== "num" || n?.kind !== "num" || by?.kind !== "op" || by.op !== "by" || matrix?.kind !== "op" || matrix.op !== "matrix") return null;
+  if (m?.kind !== "num" || n?.kind !== "num" || by?.kind !== "op" || (by.op !== "by" && (by.op !== "times" || tokens[4]?.kind === "id")) || matrix?.kind !== "op" || matrix.op !== "matrix") return null;
   return { size: [m.value, n.value], at: 3 };
 }
 
 /** Only symbols and letters, as in "1/x + 2". Words follow no such rules. */
-const isSymbolic = (text: string): boolean => /[-+*/^=<>()]/.test(text) && !/[a-z]{3,}/i.test(text.replace(/\b(sin|cos|tan|sec|csc|cot|log|ln|exp|pi|theta|alpha|beta|sqrt)\b/gi, " "));
+const isSymbolic = (text: string): boolean => /[-+*/^=<>()]/.test(text) && !/[a-z]{3,}/i.test(text.replace(/\b(times|into|sin|cos|tan|sec|csc|cot|log|ln|exp|pi|theta|alpha|beta|sqrt)\b/gi, " "));
 
 export function parseWords(written: string, preferences: Preferences = new Map()): ParseOutcome {
   const text = tidy(written);
@@ -1159,17 +1177,22 @@ export function parseWords(written: string, preferences: Preferences = new Map()
   const found = new Map<string, Reading>();
   let failure: Failure | null = null;
   let repairs = 0;
-  const queue: number[][] = [[]];
+  const signed = tokenise(text, true).slice(0, tokens.length);
+  const isUnsure = signed.some((t, i) => t.kind !== tokens[i]!.kind);
+  const queue: { decisions: number[]; isTimes: boolean }[] = [{ decisions: [], isTimes: false }, ...(isUnsure ? [{ decisions: [], isTimes: true }] : [])];
   for (let run = 0; run < MOST_RUNS && queue.length > 0; run += 1) {
-    const decisions = queue.shift()!;
-    const sized = sizeInFront(tokens);
-    const parser = new Parser(sized ? tokens.slice(sized.at) : tokens, decisions, preferences, isSymbols);
+    const { decisions, isTimes } = queue.shift()!;
+    const read = isTimes ? signed : tokens;
+    const sized = sizeInFront(read);
+    const parser = new Parser(sized ? read.slice(sized.at) : read, decisions, preferences, isSymbols);
     parser.source = source;
+    const sign = { kind: "times-sign", pick: isTimes ? 1 : 0 } as const;
+    if (isUnsure && preferences.has("times-sign")) parser.weight = preferences.get("times-sign")!.pick === sign.pick ? 3 : 1;
     try {
       const json = sized ? parser.matrix(sized.size) : parser.statement();
       const latex = writeLatex(json);
       const known = found.get(latex);
-      const choices = parser.taken.map(({ kind, pick }) => ({ kind, pick }));
+      const choices = [...(isUnsure ? [sign] : []), ...parser.taken.map(({ kind, pick }) => ({ kind, pick }))];
       if (known) known.weight += parser.weight;
       else found.set(latex, { json, latex, weight: parser.weight, choices });
       repairs = Math.max(repairs, parser.repairs);
@@ -1179,7 +1202,7 @@ export function parseWords(written: string, preferences: Preferences = new Map()
     }
     parser.taken.slice(decisions.length).forEach(({ options }, k) => {
       const prefix = parser.taken.slice(0, decisions.length + k).map((t) => t.pick);
-      for (let other = 1; other < options; other += 1) queue.push([...prefix, other]);
+      for (let other = 1; other < options; other += 1) queue.push({ decisions: [...prefix, other], isTimes });
     });
   }
   if (found.size === 0) {

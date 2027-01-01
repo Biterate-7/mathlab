@@ -5,6 +5,7 @@ import { useEffect, useId, useImperativeHandle, useRef, type Ref } from "react";
 import { releaseTool, setTool, type FocusEdge } from "@/lib/store/ui";
 import { useMathLive } from "./mathlive";
 import { withNestedBrackets } from "./nested-brackets";
+import { pastedTimes, TypedTimes } from "./typed-times";
 
 export interface MathFieldHandle {
   focus(edge: FocusEdge): void;
@@ -15,6 +16,8 @@ export interface MathFieldProps {
   onChange(latex: string): void;
   label: string;
   placeholder?: string;
+  /** For calculations, where letters have no values. */
+  isNumeric?: boolean;
   ref?: Ref<MathFieldHandle>;
   /** Receives the current value, which may be newer than the last render. */
   onEnter?(latex: string): void;
@@ -83,6 +86,14 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
       commit();
       latest.current.onTyped?.(mf);
     };
+    const times = new TypedTimes();
+    const onPaste = (event: ClipboardEvent) => {
+      const signed = mf.mode === "math" ? pastedTimes(event.clipboardData, latest.current.isNumeric ?? false) : null;
+      if (signed === null) return;
+      mf.insert(signed, { focus: true, feedback: false });
+      event.preventDefault();
+      event.stopPropagation();
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.isComposing && latest.current.onKey?.(event, mf)) {
         event.preventDefault();
@@ -90,7 +101,7 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
         return;
       }
       // In LaTeX mode, Enter and Escape belong to the command being typed.
-      if (mf.mode === "latex" || event.isComposing) return;
+      if (mf.mode === "latex" || event.isComposing) return times.forget();
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
       const { onEnter, onRemove, onEscape } = latest.current;
       let handled = false;
@@ -108,12 +119,15 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
         commit();
         onEscape();
         handled = true;
+      } else {
+        times.key(event, mf, latest.current.isNumeric ?? false);
       }
       if (handled) {
         event.preventDefault();
         event.stopPropagation();
       }
     };
+    const onPress = () => times.forget();
     const onMoveOut = (event: Event) => {
       commit();
       const { direction } = (event as CustomEvent<{ direction: string }>).detail;
@@ -129,6 +143,8 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
     mf.addEventListener("input", onInput);
     mf.addEventListener("focusout", commit);
     mf.addEventListener("keydown", onKeyDown, { capture: true });
+    mf.addEventListener("pointerdown", onPress);
+    mf.addEventListener("paste", onPaste, { capture: true });
     mf.addEventListener("move-out", onMoveOut);
     mf.addEventListener("focusin", onFocus);
     const release = latest.current.onReady?.({ focus: (edge) => focusField(mf, edge) });
@@ -140,6 +156,8 @@ export function MathField({ value, label, placeholder, className = "", ref, ...h
       mf.removeEventListener("input", onInput);
       mf.removeEventListener("focusout", commit);
       mf.removeEventListener("keydown", onKeyDown, { capture: true });
+      mf.removeEventListener("pointerdown", onPress);
+      mf.removeEventListener("paste", onPaste, { capture: true });
       mf.removeEventListener("move-out", onMoveOut);
       mf.removeEventListener("focusin", onFocus);
       mf.remove();
