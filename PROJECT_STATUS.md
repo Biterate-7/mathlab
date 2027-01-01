@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 1 January 2027, after adding the dark theme.
+Last updated 1 January 2027, after adding the dark theme and the graphing workspace.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -12,6 +12,7 @@ to a server.
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave, calculations and 2D graphs still work. Old notebooks open unchanged. |
 | Mathematics in words | Every operation below can be asked for in everyday words, in many different ways. Several things can be asked for at once, and what worked is kept if one can't be done. "It" is whatever is selected, or else what was last worked on. Graphs, tables, figures and answers can be changed afterwards ("hide the grid", "use smaller intervals", "as a fraction"). Anything ambiguous is asked about. While you type, the box shows how it would take the words and offers ways to finish them. |
 | Diagrams | Shapes drawn freehand or with tools, which stay exact and can be moved, measured, transformed, divided and shaded. Relations such as "these sides are equal" go on holding. Bar and area models, number lines, Venn diagrams, two-way tables and probability trees. Measurements can be used in calculations, which follow the drawing. All of it can be asked for in the instruction box too. See `src/lib/diagram/README.md`. |
+| Graphing workspace | Graphs of their own, under Graphs in the sidebar. Functions, equations, inequalities, polar and parametric curves, sequences, lists, points that can be dragged. Sliders for any letter without a value, which play together. Tables with nine kinds of fit and models of your own. Tangents, areas, strips, limits, asymptotes and points of interest. Geometry, matrices, complex numbers, nine statistical tests with intervals, click actions, and 3D. Links, files, PNG, SVG, CSV and print. A graph or drawing on a page can be opened there, and one from there put on a page. See `src/lib/grapher/README.md`. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
 | Integrals | Shaded region, movable limits, left, right, midpoint and trapezium strips up to 1000, error against the exact value. |
 | Solids of revolution | About the x-axis (discs) or y-axis (shells). The flat region and the solid are linked. |
@@ -64,6 +65,17 @@ by parts give the answer, without the working.
 
 ## Known issues
 
+- Graphing workspace: points of interest and asymptotes are found numerically, and only in the part of the graph that can be seen. A feature narrower
+  than about a pixel can be missed.
+- Graphing workspace: an antiderivative is only given where the algebra system finds one. Definite integrals, limits and infinite sums are numerical, to about
+  9 figures, and say "undefined" where they don't settle.
+- Graphing workspace: binomial, Poisson and chi-squared shares are "undefined" for more than about three million trials, where too few figures are left.
+- Graphing workspace: a graph draws up to about 120 000 points, 5 000 circles or one polygon of 9 000 corners. Lines beyond that are left out and say so.
+- Graphing workspace: dense equations such as sin(xy) = cos(x), and surfaces given by an equation, took about a tenth of a second to work
+  out on this computer, against under 2 ms for y = f(x). They follow a slider less smoothly.
+- Graphing workspace: SVG is for 2D graphs. 3D graphs are saved as PNG. A link leaves images out, and a graph too large for one has to be sent as a file.
+- Graphing workspace: a copy on a page doesn't follow the graph it came from, and what a page can't show (tables, tests, inequalities, 3D) is left out,
+  with a count of how many. The instruction box doesn't work in the workspace.
 - A diagram never reads the page or a question, by design. It changes only through its tools or a written instruction about it.
 - In a diagram, only curves of the form y = f(x) or x = f(y) can have points put on them. Other equations belong in a graph.
 - Diagrams were measured with up to 192 shapes, about 1000 objects with their points. That stayed at 60 frames a second. Larger ones weren't tried.
@@ -86,8 +98,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 2554 pass |
-| Browser, production build | All 79 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 3019 pass |
+| Browser, production build | All 94 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.
@@ -102,6 +114,21 @@ ends up on the page.
 
 MathLab was changed until the first row was at 100%, so that row shows what is supported and not how new wording does. For wording it has never
 met, expect about nine in ten to be understood. What isn't is refused with a suggestion, or shown to be checked first.
+
+**How fast the graphing workspace is.** Measured on this computer, away from the page, for a graph 1400 by 980 pixels:
+
+| Work | Median |
+| --- | --- |
+| A step of a slider, in a graph of 201 lines where 5 use it | 0.3 ms |
+| Sampling y = x², sin(x²) or sin(1/x) | under 0.5 ms |
+| Sampling y = tan x | 1.1 ms |
+| Shading y > x² | 5 ms |
+| Sampling x² + y² = 25 | 7 ms |
+| Sampling sin(xy) = cos(x) | 107 ms |
+| The surface z = x² + y² | 8 ms |
+| The surface x² + y² + z² = 25, from its equation | 102 ms |
+
+The sampling is done in a worker, so the page stays free meanwhile.
 
 The test that turns a drawn profile into a solid can fail when several pages start the maths engine at once: its first answer then takes
 longer than the engine's own limit, and the figure says "This takes too long to work out". It failed 3 times in 10 when this was measured.

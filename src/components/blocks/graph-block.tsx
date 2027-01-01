@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, SlidersHorizontal } from "lucide-react";
+import { Plus, SlidersHorizontal, SquareArrowOutUpRight } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { focusNeighbour } from "@/lib/block-actions";
 import type { GraphView } from "@/lib/graph/types";
@@ -12,6 +12,7 @@ import { ExpressionRow, type Plotted } from "@/components/graph/expression-row";
 import { GraphPlot } from "@/components/graph/graph-plot";
 import { GraphSettingsPanel } from "@/components/graph/graph-settings";
 import { expressionsOf, saveExpressions, useCurveEditing } from "@/components/graph/use-curve-editing";
+import { useOpenInWorkspace } from "@/components/grapher/open-in-workspace";
 import type { MathFieldHandle } from "@/components/math/math-field";
 import { HeightHandle } from "@/components/ui/height-handle";
 import { useDisclosure } from "@/components/ui/menu";
@@ -19,6 +20,7 @@ import { Popover } from "@/components/ui/popover";
 import type { BlockViewProps } from "./types";
 
 export function GraphBlock({ block }: BlockViewProps<"graph">) {
+  const { openGraph } = useOpenInWorkspace();
   const { id } = block;
   const { expressions, viewport, settings } = block.content;
   const [plots, setPlots] = useState<Record<string, Plotted>>({});
@@ -122,6 +124,15 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
               >
                 <Plus size={14} aria-hidden />
                 Add expression
+              </button>
+              <button
+                type="button"
+                aria-label="Open a copy in the graphing workspace"
+                title="Open a copy in the graphing workspace"
+                onClick={() => void openGraph(block.content)}
+                className="ml-auto flex size-7 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+              >
+                <SquareArrowOutUpRight size={14} />
               </button>
               <button
                 type="button"

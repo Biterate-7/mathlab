@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { graphColors } from "@/lib/graph/colors";
+import { CURVE_COLORS, GROUNDS, shadeOf } from "@/lib/grapher/project/colors";
 import { litOnScreen, onScreen, variableFor } from "@/lib/theme/ink";
 import { THEME_KEY, THEME_SCRIPT, choiceIn, themeFor } from "@/lib/theme/theme";
 import { PALETTE, PAPER } from "@/lib/visualisation/scene";
@@ -11,8 +12,10 @@ const block = (opening: string) => {
   return Object.fromEntries([...css.slice(from, css.indexOf("}", from)).matchAll(/(--[\w-]+): (#[0-9a-f]{6});/g)].map(([, name, value]) => [name, value]));
 };
 const light = block("@theme {");
-const dark = block(':root[theme="dark"] {');
-const elevated = { ...dark, ...block(':root[theme="dark"] .elevated {') };
+const kept = block('[data-theme="light"] {');
+const dark = block(':root[theme="dark"],');
+const contrasting = { ...dark, ...block('  [data-theme="contrast"] {\n    --') };
+const elevated = { ...dark, ...block(':root[theme="dark"] .elevated') };
 
 function contrast(a: string, b: string): number {
   const [x, y] = [a, b].map((hex) => {
@@ -65,6 +68,20 @@ describe("colours", () => {
     expect(light["--color-canvas"]).toBe(PAPER);
     for (const name of Object.keys(light)) expect(name.startsWith("--draw-")).toBe(false);
   });
+  it("has the same light where a graph keeps to it on a dark page", () => {
+    for (const [name, value] of Object.entries(light)) expect(kept[name], name).toBe(value);
+    const own = css.slice(css.indexOf('[data-theme="light"] {'), css.indexOf('[data-theme="contrast"] {\n    --color'));
+    for (const name of Object.keys(dark).filter((n) => n.startsWith("--draw-"))) expect(own).toContain(`${name}: initial;`);
+  });
+  it("draws a dark graph on the dark of the page", () => {
+    const { paper, minor, major, axis, text, strong } = GROUNDS.dark;
+    expect({ paper, minor, major, axis, text, strong }).toEqual({
+      paper: dark["--color-canvas"], minor: dark["--draw-grid-minor"], major: dark["--draw-grid-major"], axis: dark["--draw-axis"], text: dark["--color-muted"], strong: dark["--color-ink"],
+    });
+    expect(GROUNDS.light.paper).toBe(light["--color-canvas"]);
+    expect(GROUNDS.contrast.paper).toBe(contrasting["--color-canvas"]);
+    for (const color of CURVE_COLORS) expect(contrast(shadeOf(color, "dark"), paper), color).toBeGreaterThanOrEqual(4.5);
+  });
   it("passes on what isn't from the palette", () => {
     for (const color of ["none", "#123456", undefined]) expect(onScreen(color)).toBe(color);
   });
@@ -73,7 +90,7 @@ describe("colours", () => {
     expect(litOnScreen({ color: PALETTE.green, mix: "white", share: 0.1 })).toBe("color-mix(in srgb, white 10.0%, var(--draw-green, #2a7a4b))");
     for (const name of ["blue", "ochre"]) expect(dark).toHaveProperty(`--draw-${name}-face`);
   });
-  it.each([["page", dark], ["what lies over it", elevated]])("can be read in the dark: %s", (_, colors) => {
+  it.each([["page", dark], ["what lies over it", elevated], ["high contrast", contrasting]])("can be read in the dark: %s", (_, colors) => {
     const of = (name: string) => colors[`--${name}`]!;
     for (const surface of ["canvas", "panel", "hover"]) {
       for (const text of ["ink", "muted", "faint", "accent", "danger", "success"]) {

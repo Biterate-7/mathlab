@@ -1,6 +1,6 @@
 # MathLab
 
-An interactive mathematics notebook: text, equations, calculations, graphs, diagrams that understand their own geometry, and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can anything else MathLab does, in everyday words ("how steep is it at x equals 2", "find its roots and mark its turning point", "zoom in around the intersection", "reflect this shape in the y-axis"). Notebooks have a version history and export to PDF. Notebooks are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
+An interactive mathematics notebook: text, equations, calculations, graphs, diagrams that understand their own geometry, and interactive figures (sums, areas, solids, surfaces) on one page. Mathematics can be written in plain words ("x squared plus three x equals zero", "factorise this", "change the three to five"), and so can anything else MathLab does, in everyday words ("how steep is it at x equals 2", "find its roots and mark its turning point", "zoom in around the intersection", "reflect this shape in the y-axis"). A graphing workspace stands beside the notebooks, for curves, sliders, data, geometry, calculus and 3D. Notebooks have a version history and export to PDF. Notebooks and graphs are stored in the browser only, and the words and the mathematics are worked out there. The server only delivers the app.
 
 ## Run it
 
@@ -19,7 +19,7 @@ MathLab only listens to this computer. To open it from other devices, start it w
 | --- | --- |
 | `npm run typecheck` | Type-checks everything |
 | `npm run lint` | Lints, allowing no warnings |
-| `npm test` | Unit tests for storage, mathematics, words, figures, diagrams, versions and PDF export |
+| `npm test` | Unit tests for storage, mathematics, words, figures, diagrams, the graphing workspace, versions and PDF export |
 | `npm run build`, then `npm run test:e2e` | Browser tests against the production build |
 
 The browser tests need Chromium once: `npx playwright install chromium`.
@@ -38,7 +38,8 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/versions` | Commits, comparing two versions, and restoring |
 | `src/lib/document` | PDF export: composing, typesetting, page breaks and writing the file. Loaded only when needed |
 | `src/lib/diagram` | Diagrams: the shapes and how they depend on each other, the tools, measurements, and carrying out changes. See its `README.md` |
-| `src/lib/graph` | The graph view, behind an interface that hides JSXGraph |
+| `src/lib/graph` | The graphs on a page, behind an interface that hides JSXGraph |
+| `src/lib/grapher` | The graphing workspace: its own parser, engine, sampling, drawing and documents. See its `README.md` |
 | `src/lib/words` | From words to mathematics: understanding, references, planning, what is waiting to be accepted, and the changes to the page |
 | `src/components` | The interface |
 
@@ -53,6 +54,8 @@ To change a stored format, raise `RECORD_VERSION` and add a step to `MIGRATIONS`
 ## Colours
 
 Every colour in the interface is a variable in `src/app/globals.css`, which also holds the dark theme. Use `bg-canvas`, `text-muted` and so on, never a colour itself. What floats over the page is given the class `elevated`, which makes it and everything in it lighter in the dark.
+
+A graph in the graphing workspace has the app's colours unless it is given its own, which the window then takes on through `data-theme`.
 
 Drawings take their colours from `PALETTE` in `src/lib/visualisation/scene.ts`, which are the ones for white paper, and pass through `onScreen` on their way to the screen. To add one, give it a `--draw-…` value in the dark theme too. A PDF is always set on white, and its preview shows it that way.
 
