@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { createId } from "@/lib/id";
-import { CURVE_COLORS, type CurveColor } from "./colors";
+import { CURVE_COLORS, LOOKS, type CurveColor, type Theme } from "./colors";
 
 /**
  * A saved graph. Everything in it is what the person wrote or chose. What it
@@ -102,7 +102,8 @@ export const settingsSchema = z.object({
   dimension: z.union([z.literal(2), z.literal(3)]).catch(2),
   isDegrees: z.boolean().catch(false),
   isComplex: z.boolean().catch(false),
-  theme: z.enum(["dark", "light", "contrast"]).catch("dark"),
+  /** Its colours. */
+  theme: z.enum(LOOKS).catch("app"),
   grid: z.enum(["none", "major", "all", "polar"]).catch("all"),
   hasAxes: z.boolean().catch(true),
   hasNumbers: z.boolean().catch(true),
@@ -122,8 +123,10 @@ export const settingsSchema = z.object({
   isLocked: z.boolean().catch(true),
 });
 export type GraphSettings = z.infer<typeof settingsSchema>;
+/** As they are when something is drawn, by which time it is known which colours the app has. */
+export type ShownSettings = GraphSettings & { theme: Theme };
 export const DEFAULT_SETTINGS: GraphSettings = {
-  dimension: 2, isDegrees: false, isComplex: false, theme: "dark", grid: "all", hasAxes: true, hasNumbers: true, hasOrigin: true, hasArrows: false, hasCrosshair: false, xLabel: "", yLabel: "", zLabel: "", xStep: "", yStep: "", divisions: 0, isPi: false, precision: 6, textSize: 1, isLocked: true,
+  dimension: 2, isDegrees: false, isComplex: false, theme: "app", grid: "all", hasAxes: true, hasNumbers: true, hasOrigin: true, hasArrows: false, hasCrosshair: false, xLabel: "", yLabel: "", zLabel: "", xStep: "", yStep: "", divisions: 0, isPi: false, precision: 6, textSize: 1, isLocked: true,
 };
 
 export const graphSchema = z.object({

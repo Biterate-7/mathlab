@@ -6,6 +6,7 @@ import { unpacked } from "@/lib/grapher/project/share";
 import { Session } from "@/lib/grapher/runtime/session";
 import { graphs, useGraphs, useShellTheme } from "@/lib/store/graphs";
 import { showToast } from "@/lib/store/ui";
+import { useTheme } from "@/lib/theme/store";
 import { Message } from "@/components/shell/home-route";
 import { Button } from "@/components/ui/button";
 import { createBoard, type Board } from "./board";
@@ -54,8 +55,11 @@ function OneGraph({ id }: { id: string }) {
   useEffect(() => {
     if (!session) return;
     const wear = () => useShellTheme.setState({ theme: session.store.graph.settings.theme });
+    const follow = () => session.wear(useTheme.getState().theme);
     wear();
-    return session.store.api.subscribe(wear);
+    follow();
+    const stops = [session.store.api.subscribe(wear), useTheme.subscribe(follow)];
+    return () => stops.forEach((stop) => stop());
   }, [session]);
 
   if (status === "error" || open.status === "failed") {

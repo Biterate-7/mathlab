@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { shadeOf, type CurveColor } from "@/lib/grapher/project/colors";
+import { shadeOf, type CurveColor, type Theme } from "@/lib/grapher/project/colors";
 import { add, start, watchForErrors } from "./helpers";
 
 const board = (page: Page) => page.getByRole("application", { name: "Graph", exact: true });
@@ -44,7 +44,7 @@ async function placeOf(page: Page, x: number, y: number): Promise<{ x: number; y
   return { x: box.x + ((x - left!) / (right! - left!)) * box.width, y: box.y + ((high! - y) / (high! - low!)) * box.height };
 }
 /** Whether something of this colour is drawn at a place on the graph. */
-async function isDrawnAt(page: Page, color: CurveColor, x: number, y: number, within = 3): Promise<boolean> {
+async function isDrawnAt(page: Page, color: CurveColor, x: number, y: number, theme: Theme = "light", within = 3): Promise<boolean> {
   const at = await placeOf(page, x, y);
   return board(page).evaluate((canvas: HTMLCanvasElement, { at, shade, within }) => {
     const box = canvas.getBoundingClientRect();
@@ -54,9 +54,9 @@ async function isDrawnAt(page: Page, color: CurveColor, x: number, y: number, wi
     const wanted = [1, 3, 5].map((i) => parseInt(shade.slice(i, i + 2), 16));
     for (let i = 0; i < data.length; i += 4) if (wanted.every((v, k) => Math.abs(data[i + k]! - v) < 26)) return true;
     return false;
-  }, { at, shade: shadeOf(color, "dark"), within });
+  }, { at, shade: shadeOf(color, theme), within });
 }
-const expectDrawn = (page: Page, color: CurveColor, x: number, y: number) => expect.poll(() => isDrawnAt(page, color, x, y), { message: `${color} at (${x}, ${y})` }).toBe(true);
+const expectDrawn = (page: Page, color: CurveColor, x: number, y: number, theme?: Theme) => expect.poll(() => isDrawnAt(page, color, x, y, theme), { message: `${color} at (${x}, ${y})` }).toBe(true);
 const expectNotDrawn = (page: Page, color: CurveColor, x: number, y: number) => expect.poll(() => isDrawnAt(page, color, x, y), { message: `no ${color} at (${x}, ${y})` }).toBe(false);
 const mathsIn = (scope: Locator) => scope.locator("math-field").evaluateAll((els) => els.map((el) => (el as unknown as { value: string }).value));
 
@@ -240,7 +240,7 @@ test("a graph on a page opens in the workspace", async ({ page }) => {
   const errors = watchForErrors(page);
   await start(page);
   const block = await add(page, "Graph", "y=x^3");
-  await expect(block.locator('.graph-surface path[stroke="#1d5fa8"]').first()).toBeVisible();
+  await expect(block.locator('.graph-surface path[stroke$=", #1d5fa8)"]').first()).toBeVisible();
   await block.getByRole("button", { name: "Open a copy in the graphing workspace" }).click();
   await page.waitForURL(/\/g\/gr_/);
   await expect(lines(page)).toHaveCount(1);
@@ -358,5 +358,38 @@ test("fits a phone, and says when a graph isn’t here", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.getByRole("button", { name: "Graph settings" }).click();
   await expect(page.getByRole("complementary", { name: "Graph settings" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("a graph has the app's colours, until it is given its own", async ({ page }) => {
+  const errors = watchForErrors(page);
+  const around = () => page.locator("div.h-dvh").evaluate((el) => getComputedStyle(el).backgroundColor);
+  const choose = async (name: string) => {
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Settings" });
+    await dialog.getByText(name, { exact: true }).click();
+    await dialog.getByRole("button", { name: "Done" }).click();
+  };
+  await newGraph(page);
+  await write(page, "y=x");
+  await expectDrawn(page, "blue", 3, 3);
+  await choose("Dark");
+  await expectDrawn(page, "blue", 3, 3, "dark");
+  expect(await around()).toBe("rgb(17, 17, 17)");
+
+  await page.getByRole("button", { name: "Graph settings" }).click();
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await expectDrawn(page, "blue", 3, 3, "light");
+  expect(await around()).toBe("rgb(255, 255, 255)");
+  await graphSaved(page);
+  await page.reload();
+  await expectDrawn(page, "blue", 3, 3, "light");
+  expect(await around()).toBe("rgb(255, 255, 255)");
+
+  await page.getByRole("button", { name: "Graph settings" }).click();
+  await page.getByRole("radio", { name: "The same as the rest of MathLab" }).click();
+  await expectDrawn(page, "blue", 3, 3, "dark");
+  await choose("Light");
+  await expectDrawn(page, "blue", 3, 3, "light");
   expect(errors).toEqual([]);
 });

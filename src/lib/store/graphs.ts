@@ -1,7 +1,7 @@
 "use client";
 
 import { create, useStore } from "zustand";
-import type { Theme } from "@/lib/grapher/project/colors";
+import type { Look } from "@/lib/grapher/project/colors";
 import { GraphLibrary, type LibraryState } from "@/lib/grapher/project/library";
 import { getLocalStorage } from "@/lib/persistence/journal";
 import { repository } from "./index";
@@ -16,8 +16,8 @@ export function useGraphs<T>(selector: (state: LibraryState) => T): T {
   return useStore(graphs.state, selector);
 }
 
-/** The colours of the open graph, which the whole window takes on while it is open. */
-export const useShellTheme = create<{ theme: Theme }>(() => ({ theme: "dark" }));
+/** The colours chosen for the open graph, which the whole window takes on while it is open. */
+export const useShellTheme = create<{ theme: Look }>(() => ({ theme: "app" }));
 
 export function startGraphs(): () => void {
   void graphs.load();

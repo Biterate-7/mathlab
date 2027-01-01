@@ -134,7 +134,7 @@ describe("the library", () => {
     const read = readGraph({ ...graph, items: [...graph.items, { type: "nonsense" }, null], settings: { theme: "purple", precision: "lots" } })!;
     expect(read.graph.items).toHaveLength(1);
     expect(read.skipped).toBe(2);
-    expect(read.graph.settings.theme).toBe("dark");
+    expect(read.graph.settings.theme).toBe("app");
     expect(readGraph("nothing")).toBeNull();
   });
 });

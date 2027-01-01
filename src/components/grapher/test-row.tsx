@@ -12,7 +12,7 @@ import type { Session } from "@/lib/grapher/runtime/session";
 import { createId } from "@/lib/id";
 import { MathStatic } from "@/components/math/math-static";
 import { IconButton } from "@/components/ui/button";
-import { useGraph, useSession, useSessionVersion } from "./context";
+import { useGraph, useGraphTheme, useSession, useSessionVersion } from "./context";
 import { Choice, Segments, SmallField, Switch } from "./controls";
 import { Row } from "./row";
 
@@ -151,7 +151,7 @@ function Counts({ item, onChange }: { item: TestItem; onChange(rows: string[][])
 const [WIDE, HIGH, FOOT] = [300, 120, 20];
 /** The distribution if H₀ is true: the significant ends outlined, and the chance of a result this far out filled in. */
 function Curve({ outcome, tail }: { outcome: Outcome; tail: Tail }) {
-  const theme = useGraph((s) => s.graph.settings.theme);
+  const theme = useGraphTheme();
   const { statistic, distribution, critical, p } = outcome;
   const ground = GROUNDS[theme];
   const [low, high] = useMemo(() => {

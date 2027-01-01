@@ -54,7 +54,7 @@ class Eye {
 
 /** The numbers along the axes and the names of things, drawn flat over the 3D picture. */
 export function paintLabels(pen: Pen, painter: Pick<SpacePainter, "labels" | "size">, session: Session, view: View): void {
-  const { settings } = session.store.graph;
+  const settings = session.shownSettings;
   const ground = GROUNDS[settings.theme];
   const sight = sightOf(view);
   const box = boxOf(view);
@@ -107,7 +107,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
     const paint = onceAFrame(() => {
       if (!painter) return;
       eye.sync();
-      painter.setScene(layersOf(session), eye.view, session.store.graph.settings);
+      painter.setScene(layersOf(session), eye.view, session.shownSettings);
       painter.render(eye.view);
       const canvas = over.current;
       const pen = canvas?.getContext("2d");
@@ -255,7 +255,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
           }}>Try again</Button>
         </div>
       )}
-      <div data-panel className="absolute top-3 right-3 z-2 flex cursor-default flex-col rounded-md border border-line bg-canvas p-0.5 shadow-pop">
+      <div data-panel className="absolute top-3 right-3 z-2 flex cursor-default flex-col elevated rounded-md border border-line bg-canvas p-0.5 shadow-pop">
         <IconButton label="Zoom in" onClick={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1.3) })}><Plus size={16} /></IconButton>
         <IconButton label="Zoom out" onClick={() => eye.move({ zoom: zoomedTo(eye.view.zoom, 1 / 1.3) })}><Minus size={16} /></IconButton>
         <IconButton label="Go to the starting view" onClick={goHome}><Home size={15} /></IconButton>
@@ -269,7 +269,7 @@ export function SpaceView({ describedBy, painterRef }: { describedBy: string; pa
         {PRESETS.map(({ name, turn, tilt }) => <button key={name} type="button" className="chip bg-canvas" onClick={() => eye.move({ turn, tilt, pan: [0, 0] })}>{name}</button>)}
       </div>
       {found && (
-        <div data-panel className="absolute bottom-3 left-3 z-2 flex cursor-default items-center gap-3 rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
+        <div data-panel className="absolute bottom-3 left-3 z-2 flex cursor-default items-center gap-3 elevated rounded-md border border-line bg-canvas py-1 pr-1 pl-3 shadow-pop">
           <span className="text-muted">{shortName(session, found.id)}</span>
           <span className="font-medium tabular-nums">{place3(found.at, 4)}</span>
           <button type="button" className="chip" onClick={() => {

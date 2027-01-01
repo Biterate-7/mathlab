@@ -55,7 +55,7 @@ describe("grid lines and numbers", () => {
 
 describe("the picture", () => {
   const svg = (session: Session) => {
-    const { settings } = session.store.graph;
+    const settings = session.shownSettings;
     const pen = new SvgPen(1000, 1000, (text) => text.length * 7);
     paintPlane(pen, { view: session.view, size: session.size, settings, steps: { x: null, y: null }, layers: layersOf(session), pictures: [], imageOf: () => null });
     return pen.toString("A & B <graph>");

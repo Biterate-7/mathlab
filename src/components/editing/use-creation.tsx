@@ -11,6 +11,7 @@ import type { Candidate } from "@/lib/sketch/reconstruct";
 import type { Dot } from "@/lib/sketch/stroke";
 import { FlatSheet, inTheAir } from "@/lib/space/sheet";
 import { showToast } from "@/lib/store/ui";
+import { onScreen } from "@/lib/theme/ink";
 import { PALETTE } from "@/lib/visualisation/scene";
 import { addFigure } from "./add-figure";
 import { SketchPanel, type Make } from "./sketch-panel";
@@ -89,7 +90,7 @@ export function Proposed({ paper, toSpot }: { paper: SpacePaper; toSpot(dot: Dot
         return (
           <g key={i}>
             <polyline points={points} className="stroke-canvas" strokeWidth={6} />
-            <polyline points={points} stroke={PALETTE.ochre} strokeWidth={3} />
+            <polyline points={points} stroke={onScreen(PALETTE.ochre)} strokeWidth={3} />
           </g>
         );
       })}

@@ -1,11 +1,12 @@
 import type { GraphColor } from "@/lib/notebook/model";
+import { PALETTE } from "@/lib/visualisation/scene";
 
-/** Curve colours, each at least 4.5:1 against the white plot. */
+/** Curve colours, each at least 4.5:1 against white paper. `onScreen` gives the ones for the dark plot. */
 export const graphColors: Record<GraphColor, { hex: string; name: string }> = {
-  blue: { hex: "#1d5fa8", name: "Blue" },
-  red: { hex: "#c23b32", name: "Red" },
-  green: { hex: "#2a7a4b", name: "Green" },
-  violet: { hex: "#7048b6", name: "Violet" },
-  ochre: { hex: "#9a5b00", name: "Ochre" },
-  graphite: { hex: "#3d444d", name: "Graphite" },
+  blue: { hex: PALETTE.blue, name: "Blue" },
+  red: { hex: PALETTE.red, name: "Red" },
+  green: { hex: PALETTE.green, name: "Green" },
+  violet: { hex: PALETTE.violet, name: "Violet" },
+  ochre: { hex: PALETTE.ochre, name: "Ochre" },
+  graphite: { hex: PALETTE.graphite, name: "Graphite" },
 };

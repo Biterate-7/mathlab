@@ -76,7 +76,8 @@ const PATIENCE = 400;
 export const layersOf = (session: Session): Layer[] => withLimit(PATIENCE, () => allLayers(session));
 function allLayers(session: Session): Layer[] {
   const { graph } = session.store;
-  const { theme, precision } = graph.settings;
+  const { theme } = session;
+  const { precision } = graph.settings;
   const layers: Layer[] = [];
   for (const item of graph.items) {
     if (isConcealed(graph.items, item)) continue;
@@ -109,7 +110,7 @@ export function columnValues(session: Session, id: string): readonly number[] | 
   return statement.type.list ? (statement.value as readonly number[]) : null;
 }
 function tableLayers(session: Session, table: TableItem, isSelected: boolean): Layer[] {
-  const { theme } = session.store.graph.settings;
+  const { theme } = session;
   const [first, ...others] = table.columns;
   const xs = first ? columnValues(session, first.id) : null;
   if (!xs || !first) return [];

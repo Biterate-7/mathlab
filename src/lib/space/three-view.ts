@@ -6,6 +6,7 @@ import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { LineSegments2 } from "three/examples/jsm/lines/LineSegments2.js";
 import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeometry.js";
 import type { Camera, Placement } from "@/lib/notebook/figures";
+import { PAPER } from "@/lib/visualisation/scene";
 import { FIELD_OF_VIEW, basis, eyeOf, lightFrom } from "./camera";
 import type { Mesh } from "./geometry";
 import { cornersOf, type Corners } from "./normals";
@@ -19,6 +20,8 @@ export interface SpaceView {
   /** Moves the object without touching what it is made of. Lasts until the next scene, which says where it lies. */
   place(placement: Placement): void;
   setCamera(camera: Camera): void;
+  /** What the colours of a scene, and of the paper behind it, look like. Until this is set they are as on paper. */
+  setInk(ink: (color: string, isFace?: boolean) => string): void;
   resize(width: number, height: number): void;
   /** The picture as a PNG data URL, at the size last set. */
   snapshot(): string;
@@ -28,6 +31,7 @@ export interface SpaceView {
 }
 
 interface Drawn {
+  color: string;
   mesh: Mesh;
   corners: Corners;
   object: ThreeMesh<BufferGeometry, MeshStandardMaterial>;
@@ -44,7 +48,8 @@ const SHARP = 32;
 export function createSpaceView(host: HTMLElement, options: { pixelRatio?: number; onLost?(): void } = {}): SpaceView {
   const renderer = new WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: options.pixelRatio !== undefined });
   renderer.setPixelRatio(options.pixelRatio ?? Math.min(2, devicePixelRatio));
-  renderer.setClearColor(0xffffff);
+  let ink: Parameters<SpaceView["setInk"]>[0] = (color) => color;
+  renderer.setClearColor(PAPER);
   const canvas = renderer.domElement;
   Object.assign(canvas.style, { display: "block", position: "absolute", inset: "0" });
   canvas.setAttribute("aria-hidden", "true");
@@ -99,13 +104,13 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
     const existing = bodies.get(body.id);
     const clear = body.opacity < 1;
     if (!existing) {
-      const material = new MeshStandardMaterial({ color: new Color(body.color), roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+      const material = new MeshStandardMaterial({ roughness: 0.78, metalness: 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
       const corners = cornersOf(body.mesh, SHARP);
       const object = new ThreeMesh(geometryOf(corners), material);
       // Its size changes while it is held, and it is never far from the middle of the picture.
       object.frustumCulled = false;
       held.add(object);
-      bodies.set(body.id, { mesh: body.mesh, corners, object });
+      bodies.set(body.id, { color: body.color, mesh: body.mesh, corners, object });
       dress(material, body, clear);
       return;
     }
@@ -120,10 +125,11 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
       }
       existing.mesh = body.mesh;
     }
+    existing.color = body.color;
     dress(existing.object.material, body, clear);
   };
   const dress = (material: MeshStandardMaterial, body: Body, clear: boolean) => {
-    material.color.set(body.color);
+    material.color.set(ink(body.color, true));
     material.opacity = body.opacity;
     if (material.transparent !== clear) material.needsUpdate = true;
     material.transparent = clear;
@@ -160,7 +166,7 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
       const { color, width, onTop = false, isGround } = group[0]!;
       const geometry = new LineSegmentsGeometry();
       stretchOver(geometry, group);
-      const material = new LineMaterial({ color: new Color(color).getHex(), linewidth: width, depthTest: !onTop });
+      const material = new LineMaterial({ color: new Color(ink(color)).getHex(), linewidth: width, depthTest: !onTop });
       material.resolution.set(size.width, size.height);
       const object = new LineSegments2(geometry, material);
       object.renderOrder = onTop ? 2 : 1;
@@ -196,6 +202,13 @@ export function createSpaceView(host: HTMLElement, options: { pixelRatio?: numbe
     },
     setCamera(next) {
       camera = next;
+      invalidate();
+    },
+    setInk(next) {
+      ink = next;
+      renderer.setClearColor(ink(PAPER));
+      for (const { color, object } of bodies.values()) object.material.color.set(ink(color, true));
+      for (const { source, object } of bundles.values()) object.material.color.set(ink(source[0]!.color));
       invalidate();
     },
     resize(width, height) {

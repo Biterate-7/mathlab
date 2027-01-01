@@ -20,7 +20,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   // A graph has a bar of its own along the top, and colours of its own.
   const isGraph = useSelectedLayoutSegment() === "g";
   const graphTheme = useShellTheme((s) => s.theme);
-  const theme = isGraph ? graphTheme : undefined;
+  const theme = isGraph && graphTheme !== "app" ? graphTheme : undefined;
 
   useEffect(() => startWorkspace(), []);
   useEffect(() => startGraphs(), []);
@@ -49,7 +49,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div data-theme={theme} className="flex h-dvh overflow-hidden bg-canvas text-ink">
       <a
         href="#canvas"
-        className="fixed top-2 left-2 z-50 -translate-y-16 rounded bg-accent px-3 py-2 text-white focus:translate-y-0"
+        className="fixed top-2 left-2 z-50 -translate-y-16 rounded bg-accent-fill px-3 py-2 text-white focus:translate-y-0"
       >
         {isGraph ? "Skip to the graph" : "Skip to notebook"}
       </a>

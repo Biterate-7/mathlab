@@ -1,7 +1,7 @@
 import type { Curve, GraphDisplay, Region } from "@/lib/graph/types";
 import type { Plot } from "@/lib/math/plot";
 import type { Viewport } from "@/lib/notebook/viewport";
-import { PALETTE, label, ticks, type Scene, type SceneItem, type Spot } from "./scene";
+import { PALETTE, PAPER, label, ticks, type Scene, type SceneItem, type Spot } from "./scene";
 
 /** A graph drawn once, for paper and for earlier versions. The live graph uses the same curves and regions. */
 export interface PlotDrawing {
@@ -54,7 +54,7 @@ export function drawPlot(plot: Plot, color: string, v: Viewport, width: number, 
   const style = { kind: "path" as const, stroke: color, strokeWidth: 1.8 };
   switch (plot.kind) {
     case "point":
-      return plot.x < v.xMin || plot.x > v.xMax || plot.y < v.yMin || plot.y > v.yMax ? [] : [{ kind: "circle", x: px(plot.x), y: py(plot.y), radius: 3.6, fill: color, stroke: "#ffffff", strokeWidth: 1 }];
+      return plot.x < v.xMin || plot.x > v.xMax || plot.y < v.yMin || plot.y > v.yMax ? [] : [{ kind: "circle", x: px(plot.x), y: py(plot.y), radius: 3.6, fill: color, stroke: PAPER, strokeWidth: 1 }];
     case "y-of-x":
       return [{ ...style, lines: trail((t) => [t, plot.f(t)], v.xMin, v.xMax, px, py, height) }];
     case "x-of-y":

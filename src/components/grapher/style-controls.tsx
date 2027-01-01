@@ -2,11 +2,11 @@
 
 import { COLOR_NAMES, CURVE_COLORS, shadeOf, type CurveColor } from "@/lib/grapher/project/colors";
 import type { Style } from "@/lib/grapher/project/model";
-import { useGraph } from "./context";
+import { useGraphTheme } from "./context";
 import { Range, Segments } from "./controls";
 
 export function ColorPicker({ value, onChange }: { value: CurveColor; onChange(color: CurveColor): void }) {
-  const theme = useGraph((s) => s.graph.settings.theme);
+  const theme = useGraphTheme();
   return (
     <div role="radiogroup" aria-label="Colour" className="flex justify-between">
       {CURVE_COLORS.map((color) => (

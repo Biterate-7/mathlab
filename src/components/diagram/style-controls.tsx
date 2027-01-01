@@ -3,6 +3,8 @@
 import { STROKE_WIDTHS, type Pattern, type Style } from "@/lib/diagram/model";
 import { graphColors } from "@/lib/graph/colors";
 import type { GraphColor } from "@/lib/notebook/colors";
+import { onScreen } from "@/lib/theme/ink";
+import { useTheme } from "@/lib/theme/store";
 import { PALETTE } from "@/lib/visualisation/scene";
 
 const COLORS = Object.keys(graphColors) as GraphColor[];
@@ -10,6 +12,9 @@ type Ink = GraphColor | "ink";
 
 /** Colours to choose from. `hasInk` adds black, and `hasNone` a way to have no colour at all. */
 export function Swatches<T extends Ink | null>({ label, value, hasInk = false, hasNone = false, onChange }: { label: string; value: T; hasInk?: boolean; hasNone?: boolean; onChange(color: T): void }) {
+  // Ink is the colour of writing, which is white on a dark page and black once it is on paper.
+  const inkName = useTheme((s) => (s.theme === "dark" ? "White (black on paper)" : "Black"));
+  const nameOf = (color: Ink | null) => (color === null ? "No fill" : color === "ink" ? inkName : graphColors[color].name);
   const all: (Ink | null)[] = [...(hasNone ? [null] : []), ...(hasInk ? ["ink" as const] : []), ...COLORS];
   return (
     <span role="group" aria-label={label} className="flex items-center gap-0.5">
@@ -17,13 +22,13 @@ export function Swatches<T extends Ink | null>({ label, value, hasInk = false, h
         <button
           key={color ?? "none"}
           type="button"
-          aria-label={color === null ? "No fill" : color === "ink" ? "Black" : graphColors[color].name}
-          title={color === null ? "No fill" : color === "ink" ? "Black" : graphColors[color].name}
+          aria-label={nameOf(color)}
+          title={nameOf(color)}
           aria-pressed={value === color}
           onClick={() => onChange(color as T)}
           className="flex size-6 items-center justify-center rounded-full hover:bg-panel-strong aria-pressed:ring-2 aria-pressed:ring-accent/70 aria-pressed:ring-inset"
         >
-          <span className="relative size-3.5 overflow-hidden rounded-full border border-line-strong" style={color ? { background: PALETTE[color], borderColor: PALETTE[color] } : undefined}>
+          <span className="relative size-3.5 overflow-hidden rounded-full border border-line-strong" style={color ? { background: onScreen(PALETTE[color]), borderColor: onScreen(PALETTE[color]) } : undefined}>
             {color === null && <span className="absolute top-1/2 left-1/2 h-px w-5 -translate-1/2 -rotate-45 bg-danger" />}
           </span>
         </button>

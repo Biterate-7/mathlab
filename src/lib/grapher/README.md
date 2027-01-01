@@ -42,7 +42,7 @@ The interface is in `components/grapher`.
 - **Trust nothing in a graph.** A link or a file may come from anyone. `tests/unit/grapher/hostile.test.ts` holds what one must not be able to do: freeze the
   page, fetch something from another site, or leave a formula in a spreadsheet. Pictures are only ever kept as data.
 - **No `eval`.** Expressions become closures, so nothing in a shared graph can run as code.
-- **Colours come from `colors.ts`.** The order of the curves' colours was checked for colour blindness on both backgrounds.
+- **Colours come from `colors.ts`.** A graph has the app's unless it was given its own: ask `session.theme`, or `useGraphTheme()`, for which those are now. The order of the curves' colours was checked for colour blindness on both backgrounds.
 
 ## To add a function
 

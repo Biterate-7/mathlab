@@ -103,7 +103,7 @@ function ImageDialog({ session, painter, onClose }: { session: Session; painter:
   const { settings } = session.store.graph;
   const is3d = settings.dimension === 3;
   const [kind, setKind] = useState<"png" | "svg">("png");
-  const [theme, setTheme] = useState<Theme>(settings.theme);
+  const [theme, setTheme] = useState<Theme>(session.theme);
   const [scale, setScale] = useState("2");
   const save = async () => {
     try {

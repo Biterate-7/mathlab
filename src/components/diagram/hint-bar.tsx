@@ -74,7 +74,7 @@ function Correction({ editor, chip }: { editor: Editor; chip: NonNullable<Editor
   return (
     <div role="group" aria-label="What was drawn" className="flex min-w-0 flex-1 basis-52 flex-wrap items-center gap-1">
       {options.map(({ name, choice }) => (
-        <button key={name} type="button" aria-pressed={chip.chosen === choice} onClick={() => editor.correct(choice)} className="h-6.5 rounded border border-line-strong px-2 whitespace-nowrap text-muted hover:bg-panel hover:text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent">
+        <button key={name} type="button" aria-pressed={chip.chosen === choice} onClick={() => editor.correct(choice)} className="h-6.5 rounded border border-line-strong px-2 whitespace-nowrap text-muted hover:bg-hover hover:text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent">
           {name}
         </button>
       ))}

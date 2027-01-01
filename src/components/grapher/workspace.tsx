@@ -92,7 +92,7 @@ function Layout() {
         <div className="relative min-h-0 min-w-0 flex-1">
           {dimension === 3 ? <SpaceView describedBy={describedBy} painterRef={painter} /> : <PlaneView describedBy={describedBy} />}
           {!hasList && (
-            <div className="absolute top-3 left-3 z-2 rounded-md border border-line bg-canvas p-0.5 shadow-pop">
+            <div className="absolute top-3 left-3 z-2 elevated rounded-md border border-line bg-canvas p-0.5 shadow-pop">
               <IconButton label="Show the expressions" onClick={() => board.setState({ hasList: true })}><PanelLeftOpen size={16} /></IconButton>
             </div>
           )}

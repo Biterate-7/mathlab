@@ -41,7 +41,7 @@ export function Sidebar() {
 
   return (
     <>
-      {drawerOpen && <div className="fixed inset-0 z-20 bg-ink/25 md:hidden" onClick={closeDrawer} />}
+      {drawerOpen && <div className="fixed inset-0 z-20 bg-scrim md:hidden" onClick={closeDrawer} />}
       <aside
         aria-label="Notebooks"
         className={`w-60 shrink-0 flex-col border-r border-line bg-panel ${

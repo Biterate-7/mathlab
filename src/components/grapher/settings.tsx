@@ -51,7 +51,7 @@ export function SettingsPanel() {
         </div>
       </Part>
       <Part title="Look">
-        <Segments label="Colours" value={settings.theme} options={[{ value: "dark", label: "Dark" }, { value: "light", label: "Light" }, { value: "contrast", label: "High contrast" }]} onChange={(theme) => set({ theme })} />
+        <Segments label="Colours" value={settings.theme} options={[{ value: "app", label: "App", name: "The same as the rest of MathLab" }, { value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "contrast", label: "Contrast", name: "High contrast" }]} onChange={(theme) => set({ theme })} />
         <Line label="Text size"><Choice label="Text size" value={String(settings.textSize)} options={[["0.85", "Small"], ["1", "Normal"], ["1.25", "Large"], ["1.5", "Larger"], ["2", "Largest"]].map(([value, label]) => ({ value: value!, label: label! }))} onChange={(v) => set({ textSize: Number(v) })} /></Line>
         <Line label="Figures shown"><Choice label="Figures shown" value={String(settings.precision)} options={[3, 4, 5, 6, 8, 10, 12, 14].map((n) => ({ value: String(n), label: String(n) }))} onChange={(v) => set({ precision: Number(v) })} /></Line>
       </Part>

@@ -11,7 +11,7 @@ import { shadeOf } from "@/lib/grapher/project/colors";
 import { MathStatic } from "@/components/math/math-static";
 import { MenuButton, useDisclosure, type MenuItem } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
-import { useGraph, useSession, useSessionVersion } from "./context";
+import { useGraph, useGraphTheme, useSession, useSessionVersion } from "./context";
 import { SIZED, SmallField, Switch } from "./controls";
 import { addExpression, columnNames, pasteMany, readCells } from "./commands";
 import { download } from "./download";
@@ -211,7 +211,7 @@ function FitButton({ item }: { item: TableItem }) {
   const menu = useDisclosure();
   const [degree, setDegree] = useState("5");
   const [column, setColumn] = useState(1);
-  const theme = useGraph((s) => s.graph.settings.theme);
+  const theme = useGraphTheme();
   const fit = (model: ModelId) => {
     menu.close();
     addFit(session, item, model, Math.min(column, item.columns.length - 1), Math.min(9, Math.max(1, Math.round(Number(degree)) || 5)));

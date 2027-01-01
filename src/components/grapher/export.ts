@@ -64,7 +64,7 @@ export const fileName = (graph: Pick<Graph, "title">, ending: string): string =>
 /** A page with the graph and its lines on it, handed to the browser to print. */
 export async function print(session: Session, space: PainterRef, lines: string): Promise<void> {
   const { graph } = session.store;
-  const url = URL.createObjectURL(await pngOf(session, graph.settings.dimension === 3 ? graph.settings.theme : "light", 3, space));
+  const url = URL.createObjectURL(await pngOf(session, graph.settings.dimension === 3 ? session.theme : "light", 3, space));
   const sheet = document.createElement("section");
   sheet.className = "print-sheet";
   const title = document.createElement("h1");

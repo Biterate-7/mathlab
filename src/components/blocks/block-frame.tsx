@@ -111,7 +111,7 @@ export const BlockFrame = memo(function BlockFrame({
         onClick={(e) => useUi.setState({ insertMenu: { pageId, index, anchor: e.currentTarget } })}
       >
         <span className="h-0.5 w-full rounded bg-accent/50" />
-        <span className="absolute left-1/2 flex size-4.5 -translate-x-1/2 items-center justify-center rounded-full bg-accent text-white">
+        <span className="absolute left-1/2 flex size-4.5 -translate-x-1/2 items-center justify-center rounded-full bg-accent-fill text-white">
           <Plus size={12} />
         </span>
       </button>

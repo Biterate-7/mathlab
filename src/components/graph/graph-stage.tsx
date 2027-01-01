@@ -6,6 +6,7 @@ import { graphColors } from "@/lib/graph/colors";
 import { leaveFullScreen, leaveWindow, modeOf, useStage } from "@/lib/graph/stage";
 import { figureExpressions, figureLabel } from "@/lib/notebook/figure-definitions";
 import { useWorkspace } from "@/lib/store";
+import { onScreen } from "@/lib/theme/ink";
 import { ShortEquation } from "@/components/editing/equation";
 import { showFullScreen } from "./graph-tools";
 
@@ -99,7 +100,7 @@ function Legend({ id }: { id: string }) {
       {name && <span className="truncate font-medium">{name}</span>}
       {lines.map(({ key, latex, color }) => (
         <span key={key} className="flex shrink-0 items-center gap-1.5">
-          {color && <span aria-hidden className="size-2 rounded-full" style={{ background: color }} />}
+          {color && <span aria-hidden className="size-2 rounded-full" style={{ background: onScreen(color) }} />}
           <ShortEquation latex={latex} />
         </span>
       ))}

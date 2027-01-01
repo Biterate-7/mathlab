@@ -67,8 +67,8 @@ export const axisNumbers = (block: Locator) =>
     els.filter((el) => el.getAttribute("display") !== "none" && getComputedStyle(el).visibility !== "hidden").map((el) => el.textContent),
   );
 
-/** Path data of the drawn curves with the given stroke colour. */
+/** Path data of the drawn curves with the given stroke colour. On screen it is a variable, with this to fall back on. */
 export const curvePath = (block: Locator, color: string) =>
-  block.locator(`.graph-surface path[stroke="${color}"]`).evaluateAll((els) => els.map((el) => el.getAttribute("d") ?? ""));
+  block.locator(`.graph-surface path[stroke$=", ${color})"]`).evaluateAll((els) => els.map((el) => el.getAttribute("d") ?? ""));
 
 export const COLORS = { blue: "#1d5fa8", red: "#c23b32", green: "#2a7a4b" };

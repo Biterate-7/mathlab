@@ -120,7 +120,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
               <button
                 type="button"
                 onClick={() => addAfter()}
-                className="flex items-center gap-1.5 rounded px-2 py-1 text-muted hover:bg-panel hover:text-ink"
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-muted hover:bg-hover hover:text-ink"
               >
                 <Plus size={14} aria-hidden />
                 Add expression
@@ -130,7 +130,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
                 aria-label="Open a copy in the graphing workspace"
                 title="Open a copy in the graphing workspace"
                 onClick={() => void openGraph(block.content)}
-                className="ml-auto flex size-7 items-center justify-center rounded text-muted hover:bg-panel hover:text-ink"
+                className="ml-auto flex size-7 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
               >
                 <SquareArrowOutUpRight size={14} />
               </button>
@@ -139,7 +139,7 @@ export function GraphBlock({ block }: BlockViewProps<"graph">) {
                 aria-label="Graph settings"
                 title="Graph settings"
                 aria-haspopup="dialog"
-                className="flex size-7 items-center justify-center rounded text-muted hover:bg-panel hover:text-ink"
+                className="flex size-7 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
                 {...options.trigger}
               >
                 <SlidersHorizontal size={14} />
