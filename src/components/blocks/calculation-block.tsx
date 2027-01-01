@@ -26,6 +26,7 @@ export function CalculationBlock({ block }: BlockViewProps<"calculation">) {
         <MathField
           label="Calculation"
           placeholder="Type a calculation"
+          isNumeric
           className="flex-1 text-[21px]"
           value={latex}
           onChange={(next) => workspace.updateBlock(block.id, "calculation", { latex: next })}

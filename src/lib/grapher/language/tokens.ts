@@ -1,3 +1,4 @@
+import { withTimesSigns } from "@/lib/math/times-sign";
 import { BARE_WORDS, TYPED_GREEK, functionNamed, isGreek } from "./names";
 
 /** Something about the text itself is wrong, with where in it. */
@@ -54,7 +55,9 @@ function braced(text: string, at: number): { inner: string; end: number } {
 }
 
 /** Splits LaTeX, or the same thing typed plainly, into the pieces a parser works with. */
-export function tokenize(text: string): Token[] {
+export function tokenize(written: string): Token[] {
+  // One sign stands in for one letter, so that nothing changes its place.
+  const text = withTimesSigns(written);
   const out: Token[] = [];
   let i = 0;
   const push = (token: Token) => void out.push(token);

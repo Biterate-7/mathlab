@@ -61,6 +61,7 @@ Graphs from when they had a section of their own are moved into a notebook calle
 - **Draw only what there is room for.** Points and shapes are drawn on the page, so `runtime/effort.ts` gives each graph an allowance for them.
 - **Trust nothing in a graph.** A link or a file may come from anyone. `tests/unit/grapher/hostile.test.ts` holds what one must not be able to do: freeze the
   page, fetch something from another site, or leave a formula in a spreadsheet. Pictures are only ever kept as data.
+- **Ask `lib/math/times-sign.ts` whether an x is a times sign.** `tokens.ts` does, so that `5 x 4` is the same here as in a calculation.
 - **No `eval`.** Expressions become closures, so nothing in a shared graph can run as code.
 - **Colours come from `colors.ts`.** A graph has the app's unless it was given its own: ask `session.theme`, or `useGraphTheme()`, for which those are now. The order of the curves' colours was checked for colour blindness on both backgrounds.
 

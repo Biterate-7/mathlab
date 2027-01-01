@@ -1,3 +1,5 @@
+import { timesSigns, type Piece } from "@/lib/math/times-sign";
+
 /**
  * Turns words and symbols into tokens the grammar understands. People write the
  * same thing in many ways ("x squared", "x²", "X-squared", "3x"), and all of them
@@ -262,7 +264,10 @@ const LEXEME = /\d+(?:\.\d+)?|\.\d+|[a-z]+(?:'[a-z]+)?|[^\sa-z\d]/gi;
 const LETTERS = /^(?:d[a-z]|d[a-z]d[a-z]|ax|[a-z]d[a-z]|x[yz]|yz|xyz|[abc][bcxy]|abc|ac|mx|nx|kx|nk|rt|pq|rs|mn|mc|mg|gh|ut|vt|ir)$/;
 const NOT_LETTERS = new Set(["do", "by", "add", "id", "ad", "dr"]);
 
-export function tokenise(text: string): Token[] {
+/** `isNegative` takes the x of "5 x -4" for a times sign, which it may be. */
+export const tokenise = (text: string, isNegative = false): Token[] => withTimes(tokensIn(text), text, isNegative);
+
+function tokensIn(text: string): Token[] {
   const lexemes = [...text.matchAll(LEXEME)].map((m) => ({ raw: m[0], word: m[0].toLowerCase(), at: m.index, end: m.index + m[0].length }));
   const tokens: Token[] = [];
   let i = 0;
@@ -376,6 +381,79 @@ export function tokenise(text: string): Token[] {
     else tokens.push({ kind: "word", word, at, end });
   }
   return tokens;
+}
+
+// ---------------------------------------------------------- multiplication
+
+const isOp = (token: Token | undefined, ...ops: string[]): boolean => token?.kind === "op" && ops.includes(token.op);
+/** What can come after a value and still be part of it. */
+const RAISED = ["squared", "cubed", "allsquared", "allcubed", "factorial", "percent", "degrees", "prime", "doubleprime", "inverse", "doubled", "tripled", "halved", "inbrackets", "endquantity", "bar"];
+const endsValue = (token: Token | undefined): boolean => token?.kind === "num" || token?.kind === "id" || (token?.kind === "ord" && token.isFraction) || isOp(token, "close", ...RAISED);
+const STARTS = [
+  "open", "minus", "sqrt", "cbrt", "nthroot", "rootof", "logbase", "absof", "bar", "quantity", "twice", "thrice", "squareof", "cubeof", "reciprocal", "difference", "quotient",
+  "integral", "derivative", "secondderivative", "thirdderivative", "limit", "sum", "prod", "det", "matrix", "vector",
+];
+const startsValue = (token: Token | undefined): boolean => token?.kind === "num" || token?.kind === "id" || token?.kind === "fn" || isOp(token, ...STARTS);
+
+/** What is done to something to make something else of it: "divide 12 into 3", "turn x² into x³", "put 2 into x²". */
+const MADE_INTO = /^(?:divid\w*|split\w*|chang\w*|turn\w*|convert\w*|transform\w*|substitut\w*|sub|put\w*|plug\w*|insert\w*|feed|fed|enter\w*|go|goes|going|went|broken?|break\w*|cut\w*|partition\w*|separat\w*|group\w*|shar(?:e|es|ed|ing)|swap\w*|switch\w*|replac\w*|mak(?:e|es|ing)|made|rewrit\w*|rewrote|express\w*|recast|decompos\w*|resolv\w*|factor\w*|rearrang\w*|combin\w*|collect\w*|translat\w*|fit|fits|fold\w*|morph\w*|reduc\w*|slic\w*|chop\w*|zoom\w*|stick|pop|throw|arrang\w*|sort\w*)$/;
+/** Words that may follow a product. Any other names what there are so many of: "12 into 3 groups". */
+const FOLLOWS = new Set(["into", "then", "please", "gives", "give", "giving", "makes", "itself", "inclusive", "with", "using", "positive", "power"]);
+
+/**
+ * "Into" as it is said in sums: "5 into 4" is twenty. It is an ordinary word
+ * too, so it only counts between two values, where nothing in the sentence is
+ * being made into anything.
+ */
+function isTimes(tokens: Token[], i: number): boolean {
+  if (!endsValue(tokens[i - 1])) return false;
+  for (let k = i - 1; k >= 0 && tokens[k]!.kind !== "pause"; k -= 1) {
+    const before = tokens[k]!;
+    if (before.kind === "word" && MADE_INTO.test(before.word)) return false;
+  }
+  let next = i + 1;
+  while (isOp(tokens[next], "the")) next += 1;
+  const [first, after] = [tokens[next], tokens[next + 1]];
+  // It may be about to be finished.
+  if (first === undefined) return next === i + 1;
+  if (first.kind === "word") return first.word === "itself" && next === i + 1;
+  // "Into a 5" and "into a fraction", where "into a" alone is the letter.
+  if (first.kind === "id" && first.name === "a" && after && (after.kind === "word" || after.kind === "num" || after.kind === "ord")) return false;
+  if (first.kind === "num" && after?.kind === "word" && !FOLLOWS.has(after.word)) return false;
+  return startsValue(first);
+}
+
+/** The tokens as `times-sign.ts` looks at them, to tell where x is a letter. */
+function piecesOf(tokens: Token[]): Piece[] {
+  const pieces: Piece[] = [];
+  for (const [i, token] of tokens.entries()) {
+    const [before, after] = [tokens[i - 1], tokens[i + 1]];
+    const gap = before !== undefined && token.at > before.end;
+    // What a number is for a power, or a subscript, belongs to what it is on.
+    if ((token.kind === "num" || token.kind === "id") && isOp(before, "power", "sub")) pieces.push({ k: "raised", gap });
+    else if (token.kind === "num") {
+      // "Differentiate 3 x 2 times"
+      const isCount = isOp(after, "times") && !startsValue(tokens[i + 2]);
+      pieces.push(isCount ? { k: "other", gap } : { k: "number", value: token.value, gap });
+    } else if (token.kind === "id") pieces.push(token.name === "x" ? { k: "x", at: i, gap } : { k: "letter", gap });
+    else if (token.kind === "fn" || isOp(token, "sqrt", "cbrt", "logbase")) pieces.push({ k: "function", gap });
+    else if (token.kind === "ord" && token.isFraction) pieces.push({ k: "group", gap });
+    else pieces.push({ k: isOp(token, "open", "close") ? ((token as { op: "open" | "close" }).op) : isOp(token, ...RAISED, "power", "sub") ? "raised" : isOp(token, "minus") ? "minus" : "other", gap });
+  }
+  return pieces;
+}
+
+/** Makes one thing of every way to write a times sign: "into", and an x that isn't the letter. */
+function withTimes(tokens: Token[], text: string, isNegative: boolean): Token[] {
+  const times = ({ at, end }: Token): Token => ({ kind: "op", op: "times", at, end });
+  const said = tokens.map((token, i) => (token.kind === "word" && token.word === "into" && isTimes(tokens, i) ? times(token) : token));
+  if (!/x/i.test(text)) return said;
+  // The entries of a matrix stand side by side without being multiplied.
+  const entries = said.findIndex((token, i) => isOp(token, "matrix") && said[i + 1]?.kind !== "id");
+  const signs = timesSigns([piecesOf(entries < 0 ? said : said.slice(0, entries))], { isNegative });
+  // "A 2 x 2 matrix"
+  const isSize = (i: number) => i === entries - 2 && said[i]?.kind === "id" && (said[i] as { name: string }).name === "x" && said[i - 1]?.kind === "num" && said[i + 1]?.kind === "num";
+  return said.map((token, i) => (signs.has(i) || isSize(i) ? times(token) : token));
 }
 
 /** Words that belong to the sentence rather than to the mathematics beside them. */

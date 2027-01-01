@@ -7,6 +7,7 @@ import { createPortal } from "react-dom";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { Popover } from "@/components/ui/popover";
+import { withTimesSigns } from "@/lib/math/times-sign";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -54,7 +55,7 @@ export const InlineMath = Node.create({
       new InputRule({
         find: /\$([^$\s](?:[^$]*[^$\s])?)\$$/,
         handler: ({ state, range, match }) => {
-          state.tr.replaceWith(range.from, range.to, this.type.create({ latex: match[1] }));
+          state.tr.replaceWith(range.from, range.to, this.type.create({ latex: withTimesSigns(match[1]!, { sign: "\\times " }) }));
         },
       }),
     ];

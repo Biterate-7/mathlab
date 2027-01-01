@@ -1,5 +1,5 @@
 import type { AngleUnit } from "@/lib/notebook/model";
-import { asJson, box, ce, isClosedForm, isInexact, limited, read } from "./engine";
+import { asJson, box, ce, isClosedForm, isInexact, limited, read, signed } from "./engine";
 import { RELATIONS, argsOf, asEquation, hasHead, headOf, someNode } from "./mathjson";
 import { definedParameter } from "./plot";
 import { issue, type CalculationResult, type MathJson, type ParseResult } from "./types";
@@ -48,7 +48,7 @@ export const evaluateExpression = (input: EvaluateInput): CalculationResult => l
 
 function evaluate(input: EvaluateInput): CalculationResult {
   // "2+2=" is a natural way to ask for a value.
-  const latex = input.latex.replace(/=\s*$/, "");
+  const latex = signed(input.latex.replace(/=\s*$/, ""), true);
   const parsed = read(latex);
   if (parsed.status !== "parsed") return parsed;
   ce.angularUnit = input.angleUnit === "degrees" ? "deg" : "rad";

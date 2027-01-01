@@ -534,7 +534,9 @@ export function interpret(entry: string, options: InterpretOptions = {}): Interp
   if (pointed && pointed.ref !== "math" && pointed.ref !== "current" && tail(asked) !== "") return { intent: "reference", action: { do: "select", target: pointed }, confidence: 0.85 * doubt };
 
   const statement = strip(asked, new RegExp(`${FILLER.source}|${LEAD.source}`, "i"));
-  for (const words of new Set([asked, statement])) {
+  // "Multiply 5 into 4", but not "multiply it by 4", which changes what is there.
+  const product = tail(statement).replace(/^multiply (.+?) (?:into|by|with|and) (.+)$/i, "$1 times $2");
+  for (const words of new Set([asked, statement, product])) {
     const outcome = parseWords(words, options.preferences);
     if (outcome.status !== "read") continue;
     const [best] = outcome.readings;
