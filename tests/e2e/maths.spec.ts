@@ -13,7 +13,7 @@ test("natural typing produces structured, typeset mathematics", async ({ page })
   await type("1/2", "\\frac12");
   await type("x^2", "x^2");
   await type("sqrt2", "\\sqrt2");
-  await type("alpha+beta", "\\alpha+\\beta");
+  await type("alpha+beta ", "\\alpha+\\beta");
   await type("sin(x)", /^\\sin\\left\(x\\right\)$|^\\sin\(x\)$/);
   await type("x_1", "x_1");
   await type("sum_k=1", /^\\sum_\{k=1\}\^\{\\placeholder\{\}\}/);
@@ -39,8 +39,9 @@ test("the notation strip builds integrals, limits, roots and matrices", async ({
   await insert("Fraction", "1", /^\\frac\{?1/);
 
   const matrix = await add(page, "Equation");
-  await strip.getByRole("button", { name: "More" }).click();
-  await page.getByRole("button", { name: "2 by 2 matrix" }).click();
+  await strip.getByRole("button", { name: "Symbols" }).click();
+  await page.getByRole("dialog", { name: "Symbols" }).getByLabel("Search symbols").fill("2 by 2 matrix");
+  await page.getByRole("button", { name: "2 by 2 matrix", exact: true }).click();
   await page.keyboard.type("1");
   await expect.poll(async () => (await latexIn(matrix))[0]).toMatch(/^\\begin\{pmatrix\}\s*1/);
 });

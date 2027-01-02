@@ -62,6 +62,8 @@ export interface Completion {
   say: string;
   /** It ends where something still has to be written, such as a number. */
   isOpen: boolean;
+  /** What to show in place of the whole line, for one that only changes its last word. */
+  label?: string;
 }
 
 /** Written as someone would say them, those most often wanted first. "…" stands for what is still to be written. */

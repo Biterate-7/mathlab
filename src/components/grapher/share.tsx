@@ -10,6 +10,7 @@ import { tableCsv } from "@/lib/grapher/project/tables";
 import type { Session } from "@/lib/grapher/runtime/session";
 import { insertAfter } from "@/lib/block-actions";
 import { showToast } from "@/lib/store/ui";
+import { spelledOut } from "@/lib/notation/macros";
 import { loadMathLive } from "@/components/math/mathlive";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -73,7 +74,7 @@ export function ShareMenu({ painter }: { painter: RefObject<PainterRef> }) {
   const printIt = async () => {
     const mathlive = await loadMathLive();
     // MathLive escapes what it is given, so nothing in a line can become part of the page.
-    const lines = store.items.flatMap((item) => (item.type === "expression" && item.latex.trim() && !item.isHidden ? [`<p>${mathlive.convertLatexToMarkup(session.latexOf(item.id), { defaultMode: "inline-math" })}</p>`] : [])).join("");
+    const lines = store.items.flatMap((item) => (item.type === "expression" && item.latex.trim() && !item.isHidden ? [`<p>${mathlive.convertLatexToMarkup(spelledOut(session.latexOf(item.id)), { defaultMode: "inline-math" })}</p>`] : [])).join("");
     await print(session, painter.current, lines);
   };
   const tell = (action: () => Promise<void>) => () => void action().catch((error: unknown) => showToast(error instanceof Error ? error.message : "That didn’t work."));

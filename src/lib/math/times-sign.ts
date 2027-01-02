@@ -1,3 +1,5 @@
+import { notationForCommand, takesLimits } from "@/lib/notation/registry";
+
 /**
  * Tells the letter x from a times sign that was typed as one.
  *
@@ -204,7 +206,7 @@ function piecesIn(text: string): Piece[][] {
         i += braces?.[0].length ?? 0;
         return push({ k: name === "begin" || name === "end" || name === "placeholder" ? "other" : "function", gap: spaced });
       }
-      if (FUNCTION.test(name) && name !== "sqrt") return push({ k: "function", gap: spaced });
+      if ((FUNCTION.test(name) && name !== "sqrt") || takesLimits(name)) return push({ k: "function", gap: spaced });
       if (GREEK.test(name)) return push({ k: "letter", gap: spaced });
       if (/^(?:degree|circ|prime|doubleprime|%)$/.test(name)) return push({ k: "raised", gap: spaced });
       if (/^(?:lbrace|lbrack|lparen|lvert|lfloor|lceil|langle|\{)$/.test(name)) return push({ k: "open", gap: spaced });
@@ -220,7 +222,7 @@ function piecesIn(text: string): Piece[][] {
         argument();
         return push({ k: "group", gap: spaced });
       }
-      push({ k: "other", gap: spaced });
+      push({ k: notationForCommand(name)?.isValue ? "letter" : "other", gap: spaced });
     }
   }
   while (i < text.length) read(false);

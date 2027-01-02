@@ -1,17 +1,12 @@
 "use client";
 
 import type { MathfieldElement } from "mathlive";
-import { useId, useRef, useState, type ClipboardEvent, type FocusEvent } from "react";
-import { suggest, type Suggestion } from "@/lib/grapher/project/suggest";
-import { FUNCTIONS, LOOSE } from "@/lib/grapher/language/names";
+import { useRef, useState, type ClipboardEvent } from "react";
+import { graphNotation, isGraphed } from "@/lib/grapher/project/suggest";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
-import { Popover } from "@/components/ui/popover";
 import { lineFocus, useBlockId, useSession } from "./context";
 import { undoKeyHere } from "./undo";
-
-/** Names that turn upright as they are typed. The others are words that letters could make by chance, and wait for a bracket. */
-const SHORTCUTS = Object.fromEntries(FUNCTIONS.filter(({ name }) => !LOOSE.has(name) && name.length > 3).map(({ name }) => [name, `\\operatorname{${name}}`]));
 
 /** Colours for the parts of what is typed. They go inside the field, where the page's own styles don't reach. */
 const SYNTAX = `
@@ -20,7 +15,7 @@ const SYNTAX = `
   .ML__smart-fence__close { color: var(--syntax-pending); opacity: 1; }
 `;
 function setUp(field: MathfieldElement): void {
-  field.inlineShortcuts = { ...field.inlineShortcuts, ...SHORTCUTS, integral: "\\int_{#?}^{#?}#?\\,dx", infinity: "\\infty", "->": "\\to" };
+  field.inlineShortcuts = { ...field.inlineShortcuts, "->": "\\to" };
   // Applied once the field has made its insides.
   requestAnimationFrame(() => {
     const root = field.shadowRoot;
@@ -60,9 +55,7 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
   const session = useSession();
   const blockId = useBlockId();
   const [isNear, setIsNear] = useState(false);
-  const [hints, setHints] = useState<{ anchor: DOMRect; typed: number; found: Suggestion[]; at: number } | null>(null);
   const field = useRef<MathfieldElement | null>(null);
-  const listId = useId();
   /** Pressed while it was only typeset, or before the editor had loaded. The field is given the caret as soon as there is one. */
   const isWanted = useRef(takesCaret);
   const giveCaret = useRef<((edge: "start" | "end") => void) | null>(null);
@@ -90,21 +83,6 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
     );
   }
 
-  const look = (mf: MathfieldElement) => {
-    field.current = mf;
-    const before = mf.mode === "math" ? mf.getValue(0, mf.position, "latex") : "";
-    const { typed, found } = suggest(before, session.engine.names);
-    const box = mf.getBoundingClientRect();
-    const caret = mf.getElementInfo(mf.position)?.bounds;
-    // Exactly what is typed needs no suggestion once it is the only one.
-    if (found.length === 0) return setHints(null);
-    setHints({ anchor: new DOMRect(caret?.right ?? box.left, box.top, 1, box.height), typed, found, at: 0 });
-  };
-  const take = (mf: MathfieldElement, { insert }: Suggestion, typed: number) => {
-    setHints(null);
-    for (let i = 0; i < typed; i += 1) mf.executeCommand("deleteBackward");
-    mf.insert(insert, { focus: true, feedback: false, selectionMode: "placeholder" });
-  };
   const onKey = (event: KeyboardEvent, mf: MathfieldElement): boolean => {
     if (undoKeyHere(event, session, blockId)) return true;
     const isCommand = event.ctrlKey || event.metaKey;
@@ -112,23 +90,6 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
     if (event.key === '"' && onQuote && mf.getValue("latex").trim() === "") {
       onQuote();
       return true;
-    }
-    if (hints) {
-      const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-      if (step) {
-        setHints({ ...hints, at: (hints.at + step + hints.found.length) % hints.found.length });
-        return true;
-      }
-      const chosen = hints.found[hints.at];
-      // Enter also ends a line, so it only takes a suggestion that was picked with the arrow keys.
-      if (chosen && (event.key === "Tab" || (event.key === "Enter" && hints.at > 0))) {
-        take(mf, chosen, hints.typed);
-        return true;
-      }
-      if (event.key === "Escape") {
-        setHints(null);
-        return true;
-      }
     }
     return false;
   };
@@ -141,25 +102,19 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
     event.preventDefault();
     event.stopPropagation();
   };
-  const onBlur = (event: FocusEvent) => {
-    if (!event.currentTarget.contains(event.relatedTarget)) setHints(null);
-  };
-
   return (
-    <div className={`syntax min-w-0 ${className}`} onPointerDownCapture={() => { if (!giveCaret.current) isWanted.current = true; }} onPointerLeave={() => !isActive && !isWanted.current && setIsNear(false)} onPasteCapture={onPaste} onBlur={onBlur}>
+    <div className={`syntax min-w-0 ${className}`} onPointerDownCapture={() => { if (!giveCaret.current) isWanted.current = true; }} onPointerLeave={() => !isActive && !isWanted.current && setIsNear(false)} onPasteCapture={onPaste}>
       <MathField
         value={value}
         label={label}
         placeholder={placeholder}
         onChange={onChange}
-        onEnter={() => {
-          setHints(null);
-          onEnter?.();
-        }}
+        onEnter={() => onEnter?.()}
         onRemove={onRemove}
         onLeave={onLeave}
         onKey={onKey}
-        onTyped={look}
+        names={() => graphNotation(session.engine.names)}
+        isOffered={isGraphed}
         setUp={(mf) => {
           field.current = mf;
           setUp(mf);
@@ -178,31 +133,6 @@ export function GraphField({ focusId, value, label, placeholder, isActive, takes
           };
         }}
       />
-      {hints && (
-        <Popover anchor={hints.anchor} mode="manual" onClose={() => setHints(null)} className="w-72 p-1">
-          <ul id={listId} role="listbox" aria-label="Suggestions">
-            {hints.found.map((hint, i) => (
-              <li
-                key={hint.name}
-                role="option"
-                aria-selected={i === hints.at}
-                className={`cursor-pointer rounded px-2 py-1 ${i === hints.at ? "bg-panel-strong" : ""}`}
-                onPointerEnter={() => setHints({ ...hints, at: i })}
-                onPointerDown={(event) => {
-                  event.preventDefault();
-                  if (field.current) take(field.current, hint, hints.typed);
-                }}
-              >
-                <span className="flex items-baseline justify-between gap-3">
-                  <span className="font-medium">{hint.name}{hint.takes && <span className="font-normal text-muted"> ({hint.takes})</span>}</span>
-                  {i === 0 && <kbd className="font-sans text-[11px] text-faint">Tab</kbd>}
-                </span>
-                <span className="block text-xs text-muted">{hint.does}</span>
-              </li>
-            ))}
-          </ul>
-        </Popover>
-      )}
     </div>
   );
 }

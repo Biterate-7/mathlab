@@ -7,6 +7,7 @@ import type { Edit, Slot } from "./edits";
 import { figureActionOf, type FigureAction } from "./figure-words";
 import { isAmbiguous, isRelation, parseWords, type Preferences, type Reading } from "./grammar";
 import { rephrased } from "./loosely";
+import { namedNotation, symbolsIn } from "./notation";
 import { count, FIND, letter, MAKE, modifiers, one, rangeIn, read, strip, tail, targetOf, targetsOf } from "./phrases";
 import { requestOf } from "./requests";
 import { isMaths, repairsIn, tidy, tokenise } from "./tokens";
@@ -498,6 +499,9 @@ function controlOf(text: string): Control | null {
 
 // ------------------------------------------------------------------ the whole
 
+const SEEKING = /^(?:find|evaluate|calculate|compute|work out|what is|what's) +/i;
+const BOUNDED = /^\\(?:i{0,3}int|sum|prod)_(?:\{[^{}]*\}|\w)\^/;
+
 /** Interprets one entry. */
 export function interpret(entry: string, options: InterpretOptions = {}): Interpretation {
   const written = entry.replace(/[’‘]/g, "'").trim();
@@ -521,6 +525,13 @@ export function interpret(entry: string, options: InterpretOptions = {}): Interp
   if (correction === "unclear") return { intent: "unclear", word: null, isInstruction: true, confidence: 0.3 };
   if (correction) return { intent: "correction", ...correction, confidence: 0.92 * doubt };
 
+  const named = namedNotation(asked, options.preferences);
+  if (named) return { intent: "expression", readings: named, confidence: 0.95 * doubt };
+  // Only an integral or a sum between two limits has a value to find.
+  const sought = [asked, strip(written, POLITE)].map((words) => (SEEKING.test(words) ? words.replace(SEEKING, "") : ""));
+  const bounded = (namedNotation(sought[0]!, options.preferences) ?? symbolsIn(sought[1]!))?.filter(({ latex }) => BOUNDED.test(latex));
+  if (bounded?.length) return { intent: "instruction", action: { do: "evaluate", target: { ref: "math", readings: bounded } }, confidence: 0.9 * doubt };
+
   // "What is the derivative" is a question to answer. "Can you help me" is not.
   const ways = [requestOf(asked, options), looselyOf(asked, options), actionOf(asked, options), figure];
   const action = ways.find((way) => way !== null && way !== "unclear") ?? (ways.includes("unclear") ? "unclear" : null);
@@ -542,6 +553,9 @@ export function interpret(entry: string, options: InterpretOptions = {}): Interp
     const [best] = outcome.readings;
     return { intent: "expression", readings: outcome.readings, confidence: weightOf(best!.json, words !== asked) * 0.85 ** (outcome.repairs - repairsIn(words)) * doubt };
   }
+
+  const symbols = symbolsIn(written);
+  if (symbols) return { intent: "expression", readings: symbols, confidence: 0.95 };
 
   if (action === "unclear") return { intent: "unclear", word: null, isInstruction: true, confidence: 0.4 };
   const outcome = parseWords(statement, options.preferences);

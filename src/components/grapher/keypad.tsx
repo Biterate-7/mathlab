@@ -4,10 +4,12 @@ import type { MathfieldElement } from "mathlive";
 import { ArrowLeft, ArrowRight, CornerDownLeft, Delete } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { FUNCTIONS, type FunctionGroup } from "@/lib/grapher/language/names";
-import { functionLatex } from "@/lib/grapher/project/suggest";
+import { functionLatex, isGraphed } from "@/lib/grapher/project/suggest";
 import type { Session } from "@/lib/grapher/runtime/session";
+import { notation } from "@/lib/notation/registry";
 import { useUi } from "@/lib/store/ui";
 import { MathStatic } from "@/components/math/math-static";
+import { SymbolPicker } from "@/components/math/symbol-picker";
 import { useDisclosure } from "@/components/ui/menu";
 import { Popover } from "@/components/ui/popover";
 import { addExpression } from "./commands";
@@ -19,6 +21,11 @@ interface Key {
   name: string;
 }
 const key = (shows: string, insert: string, name: string): Key => ({ shows, insert, name });
+/** One of the library's, filled in the way a graph is most likely to want it if it isn't as it stands. */
+const from = (id: string, insert?: string): Key => {
+  const n = notation(id)!;
+  return key(n.shows, insert ?? n.insert, n.name);
+};
 const same = (text: string) => key(text, text, text);
 const LEFT: Key[][] = [
   [same("x"), same("y"), key("a^2", "#@^2", "Squared"), key("a^b", "#@^{#?}", "Power")],
@@ -33,9 +40,9 @@ const RIGHT: Key[][] = [
   [same("0"), key(".", ".", "Decimal point"), key("=", "=", "Equals"), key("+", "+", "Plus")],
 ];
 const WRITTEN: Key[] = [
-  key("\\frac{d}{dx}", "\\frac{d}{dx}#?", "Derivative"), key("\\int_a^b", "\\int_{#?}^{#?}#?\\,dx", "Definite integral"), key("\\lim", "\\lim_{x\\to #?}#?", "Limit"), key("\\sum", "\\sum_{n=#?}^{#?}#?", "Sum"), key("\\prod", "\\prod_{n=#?}^{#?}#?", "Product"),
-  key("\\{", "\\left\\{#?:#?,#?:#?\\right\\}", "Piecewise function"), key("\\begin{pmatrix}\\cdot&\\cdot\\\\\\cdot&\\cdot\\end{pmatrix}", "\\begin{pmatrix}#? & #?\\\\ #? & #?\\end{pmatrix}", "Matrix"), key("[\\ldots]", "\\left[#?...#?\\right]", "List of numbers"),
-  key("n!", "#@!", "Factorial"), key("a_n", "#@_{#?}", "Subscript"), key("\\sqrt[n]{\\phantom{x}}", "\\sqrt[#?]{#?}", "nth root"), key("\\to", "\\to ", "Action arrow"), key("\\sim", "\\sim ", "Line of best fit"), key("\\infty", "\\infty ", "Infinity"),
+  from("derivative", "\\frac{d}{dx}#?"), from("definite-integral"), from("limit-at"), from("sum-limits", "\\sum_{n=#?}^{#?}#?"), from("product-limits", "\\prod_{n=#?}^{#?}#?"),
+  key("\\{", "\\left\\{#?:#?,#?:#?\\right\\}", "Piecewise function"), from("matrix-2"), key("[\\ldots]", "\\left[#?...#?\\right]", "List of numbers"),
+  from("factorial"), from("subscript"), from("nth-root"), key("\\to", "\\to ", "Action arrow"), key("\\sim", "\\sim ", "Line of best fit"), from("infty"),
 ];
 
 /** Puts something in the field being typed in, or in a new line if there is none. */
@@ -57,6 +64,7 @@ const fieldInUse = (): MathfieldElement | null => (document.activeElement?.tagNa
 export function Keypad() {
   const session = useSession();
   const functions = useDisclosure();
+  const symbols = useDisclosure();
   const button = (k: Key, className = "") => (
     <KeyButton key={k.name} label={k.name} className={className} onPress={() => insertInto(session, k.insert)}>
       <MathStatic latex={k.shows} />
@@ -73,12 +81,17 @@ export function Keypad() {
             event.preventDefault();
             functions.trigger.onPointerDown();
           }} aria-haspopup="dialog" aria-expanded={functions.trigger["aria-expanded"]} onClick={functions.trigger.onClick}>Functions</button>
+          <button type="button" className="keypad-key col-span-2" onPointerDown={(event) => {
+            event.preventDefault();
+            symbols.trigger.onPointerDown();
+          }} aria-haspopup="dialog" aria-expanded={symbols.trigger["aria-expanded"]} onClick={symbols.trigger.onClick}>Symbols</button>
           <KeyButton label="Move left" onPress={act("moveToPreviousChar")}><ArrowLeft size={16} /></KeyButton>
           <KeyButton label="Move right" onPress={act("moveToNextChar")}><ArrowRight size={16} /></KeyButton>
           <KeyButton label="Delete" className="col-span-2" onPress={act("deleteBackward")}><Delete size={17} /></KeyButton>
           <KeyButton label="New line" className="col-span-2" onPress={() => addExpression(session, session.selected)}><CornerDownLeft size={16} /></KeyButton>
         </div>
       </div>
+      {symbols.anchor && <SymbolPicker anchor={symbols.anchor} isOffered={isGraphed} onClose={symbols.close} onPick={(latex) => insertInto(session, latex)} />}
       {functions.anchor && (
         <Popover anchor={functions.anchor} align="end" onClose={functions.close} className="w-88 max-w-[95vw]">
           <Functions onPick={(latex) => {

@@ -2,10 +2,11 @@
 
 import type { Editor } from "@tiptap/core";
 import { create } from "zustand";
+import type { Notation } from "@/lib/notation/types";
 
 /** What the tool strip acts on: whichever editor was used last. */
 export type ActiveTool =
-  | { kind: "math"; owner: string; insert(latex: string): void }
+  | { kind: "math"; owner: string; insert(latex: string): void; isOffered?(notation: Notation): boolean }
   | { kind: "text"; owner: string; editor: Editor };
 
 export interface InsertMenuState {

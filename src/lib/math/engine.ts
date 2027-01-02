@@ -1,5 +1,6 @@
 import { CancellationError, ComputeEngine, type Expression } from "@cortex-js/compute-engine";
 import { describeParseError, hasEmptySlot, headOf, someNode } from "./mathjson";
+import { plainNotation } from "./notation";
 import { withTimesSigns } from "./times-sign";
 import { issue, type MathIssue, type MathJson, type ParseResult } from "./types";
 
@@ -37,8 +38,8 @@ export const stop = (code: MathIssue["code"], message: string): never => {
 export const asJson = (value: unknown) => value as MathJson;
 export const box = (json: MathJson): Expr => ce.box(json as never);
 
-/** LaTeX with \times for an x that was typed for a times sign. */
-export const signed = (latex: string, isNumeric = false): string => withTimesSigns(latex, { sign: "\\times ", isNumeric });
+/** LaTeX the engine reads as it was meant, with \times for an x that was typed for a times sign. */
+export const signed = (latex: string, isNumeric = false): string => withTimesSigns(plainNotation(latex), { sign: "\\times ", isNumeric });
 
 /** Reads LaTeX as written, without rearranging it. */
 export function read(latex: string): ParseResult {

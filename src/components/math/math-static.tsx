@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useMemo } from "react";
+import { spelledOut } from "@/lib/notation/macros";
 import { useMathLive } from "./mathlive";
 
 /** Typeset, read-only mathematics. MathLive escapes its input. */
@@ -15,7 +16,7 @@ export const MathStatic = memo(function MathStatic({
 }) {
   const mathlive = useMathLive();
   const markup = useMemo(
-    () => mathlive?.convertLatexToMarkup(latex, { defaultMode: display ? "math" : "inline-math" }),
+    () => mathlive?.convertLatexToMarkup(spelledOut(latex), { defaultMode: display ? "math" : "inline-math" }),
     [mathlive, latex, display],
   );
   if (markup === undefined) return <span className={`text-faint ${className}`}>{latex}</span>;

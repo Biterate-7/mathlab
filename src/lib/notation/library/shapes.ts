@@ -1,0 +1,91 @@
+import { sign, structure, type Entry, type More } from "../types";
+
+const unit = (char: string, name: string, means: string, more: More = {}): Entry =>
+  sign(char, "", name, means, { id: `unit-${char}`, insert: `\\mathrm{${char}}`, words: char, when: "number", isValue: true, also: "unit, length", ...more });
+
+export const geometry: Entry[] = [
+  sign("∠", "angle", "Angle", "The turn between two lines", { words: "angle", also: "corner, turn", does: { reads: "\\angle A" } }),
+  sign("∡", "measuredangle", "Measured angle", "The size of an angle", { also: "angle measure" }),
+  sign("∢", "sphericalangle", "Spherical angle", "An angle on a sphere", { also: "angle, sphere" }),
+  sign("°", "degree", "Degree", "A 360th of a full turn", { insert: "\\degree", words: "degree degrees deg", isValue: true, also: "angle, temperature", does: { calculates: "\\sin\\left(30\\degree\\right)", graphs: "y=\\sin\\left(30\\degree\\right)x" } }),
+  structure("arcminute", "′", "Minute of arc", "A 60th of a degree", "#@'", { isValue: true, also: "angle, arcminute, feet" }),
+  sign("rad", "", "Radians", "The angle whose arc is as long as the radius", { id: "radian", insert: "\\operatorname{rad}", words: "rad", when: "number", isValue: true, also: "angle, radian" }),
+  sign("⊥", "perp", "Perpendicular to", "At right angles", { words: "perp perpendicular", also: "right angle, orthogonal, normal", does: { reads: "a\\perp b" } }),
+  sign("∥", "parallel", "Parallel to", "Never meeting", { words: "parallel", also: "same direction", does: { reads: "a\\parallel b" } }),
+  sign("∦", "nparallel", "Not parallel to", "Lines that meet, or would if they went on", { words: "nparallel", also: "intersecting" }),
+  sign("△", "triangle", "Triangle", "Names a triangle by its corners", { words: "triangle", also: "three sides, shape, symmetric difference", does: { reads: "\\triangle A" } }),
+  sign("□", "square", "Square", "Names a square or another four-sided shape, or ends a proof", { words: "square", also: "box, quadrilateral, parallelogram, end of proof, QED" }),
+  sign("◇", "Diamond", "Diamond", "Names a rhombus, or possibility in modal logic", { also: "rhombus, possibly" }),
+  sign("○", "bigcirc", "Circle", "Names a circle by its centre", { also: "round, shape" }),
+  structure("circle-centre", "⊙O", "Circle with centre", "A circle named by the point at its centre", "\\odot#?", { shows: "\\odot O", also: "circle" }),
+  structure("arc", "⌒", "Arc", "Part of a circle between two points", "\\overset{\\frown}{#?}", { shows: "\\overset{\\frown}{AB}", also: "curve, circle, minor arc" }),
+  structure("segment", "A͞B", "Line segment", "The straight line from one point to another", "\\overline{#?}", { shows: "\\overline{AB}", also: "line, length, side" }),
+  structure("line-through", "A↔B", "Line through two points", "A straight line that goes on for ever both ways", "\\overleftrightarrow{#?}", { shows: "\\overleftrightarrow{AB}", also: "infinite line" }),
+  structure("ray", "A→B", "Ray", "A straight line from one point through another and on", "\\overrightarrow{#?}", { shows: "\\overrightarrow{AB}", also: "half-line, vector between points" }),
+  structure("congruent-triangles", "△ ≅ △", "Congruent triangles", "Triangles of the same shape and size", "\\triangle#?\\cong\\triangle#?", { shows: "\\triangle ABC\\cong\\triangle DEF", also: "congruence, SSS, SAS, ASA" }),
+  structure("similar-triangles", "△ ∼ △", "Similar triangles", "Triangles of the same shape", "\\triangle#?\\sim\\triangle#?", { shows: "\\triangle ABC\\sim\\triangle DEF", also: "similarity, scale" }),
+  sign("∼", "sim", "Similar to", "The same shape, or distributed as", { words: "sim", also: "similarity, tilde, distributed as, asymptotic, line of best fit", does: { reads: "a\\sim b" } }),
+  structure("angle-at", "∠ABC", "Angle at a point", "The angle at the middle letter", "\\angle#?", { shows: "\\angle ABC", also: "three-letter angle" }),
+  structure("point", "(x, y)", "Point", "A place by its coordinates", "\\left(#?,#?\\right)", { shows: "(x,y)", also: "coordinates, ordered pair, coordinate geometry", does: { graphs: "\\left(2,3\\right)", reads: "\\left(2,3\\right)" } }),
+  structure("point-space", "(x, y, z)", "Point in space", "A place by its three coordinates", "\\left(#?,#?,#?\\right)", { shows: "(x,y,z)", also: "coordinates, three dimensions, triple", does: { reads: "\\left(1,2,3\\right)" } }),
+  structure("distance", "√(Δx²+Δy²)", "Distance between two points", "How far apart two points are", "\\sqrt{\\left(x_{2}-x_{1}\\right)^{2}+\\left(y_{2}-y_{1}\\right)^{2}}", { isValue: true, also: "distance formula, Pythagoras, coordinate geometry", does: { reads: "\\sqrt{\\left(x_{2}-x_{1}\\right)^{2}+\\left(y_{2}-y_{1}\\right)^{2}}" } }),
+  structure("midpoint", "(x₁+x₂)⁄2", "Midpoint", "Half way between two points", "\\left(\\frac{x_{1}+x_{2}}{2},\\frac{y_{1}+y_{2}}{2}\\right)", { isValue: true, also: "middle, average of coordinates, coordinate geometry", does: { reads: "\\left(\\frac{x_{1}+x_{2}}{2},\\frac{y_{1}+y_{2}}{2}\\right)" } }),
+  structure("gradient-of-line", "Δy⁄Δx", "Gradient of a line", "How steep the line through two points is", "\\frac{y_{2}-y_{1}}{x_{2}-x_{1}}", { isValue: true, also: "slope, rise over run, coordinate geometry", does: { reads: "\\frac{y_{2}-y_{1}}{x_{2}-x_{1}}" } }),
+  structure("straight-line", "y = mx + c", "Equation of a line", "A straight line by its gradient and where it crosses the y-axis", "y=mx+c", { isValue: true, also: "slope intercept, linear, coordinate geometry", does: { graphs: "y=mx+c", reads: "y=mx+c" } }),
+  structure("circle-equation", "(x−a)²+…", "Equation of a circle", "Every point the same distance from a centre", "\\left(x-#?\\right)^{2}+\\left(y-#?\\right)^{2}=#?^{2}", { shows: "(x-a)^{2}+(y-b)^{2}=r^{2}", also: "centre, radius, coordinate geometry", does: { graphs: "\\left(x-1\\right)^{2}+\\left(y-2\\right)^{2}=3^{2}" } }),
+  structure("circle-area", "πr²", "Area of a circle", "From its radius", "\\pi r^{2}", { isValue: true, also: "area formula", does: { reads: "\\pi r^{2}" } }),
+  structure("sphere-volume", "4⁄3 πr³", "Volume of a sphere", "From its radius", "\\frac{4}{3}\\pi r^{3}", { isValue: true, also: "volume formula, ball", does: { reads: "\\frac{4}{3}\\pi r^{3}" } }),
+  structure("area-of", "area( )", "Area of a shape", "How much of the plane a shape covers", "\\operatorname{area}\\left(#?\\right)", { shows: "\\operatorname{area}(R)", words: "area", when: "call", typed: "\\operatorname{area}", also: "surface" }),
+  structure("volume-of", "vol( )", "Volume of a solid", "How much space a solid takes up", "\\operatorname{vol}\\left(#?\\right)", { shows: "\\operatorname{vol}(V)", words: "vol volume", when: "call", typed: "\\operatorname{vol}", also: "capacity" }),
+  sign("⌢", "frown", "Frown", "An arc drawn as a sign of its own", { also: "arc, curve" }),
+  sign("⌣", "smile", "Smile", "A curve opening upwards", { also: "arc, cup product" }),
+  unit("mm", "Millimetres", "Thousandths of a metre"),
+  unit("cm", "Centimetres", "Hundredths of a metre"),
+  unit("km", "Kilometres", "Thousands of metres"),
+  unit("ft", "Feet", "Twelve inches"),
+  unit("inch", "Inches", "2.54 centimetres"),
+  unit("mi", "Miles", "1.609 kilometres"),
+  unit("kg", "Kilograms", "A unit of mass", { also: "unit, mass, weight" }),
+];
+
+interface Trig { command: string; name: string; means: string; words?: string; also?: string; calculates?: string; graphs?: false }
+const trig = ({ command, name, means, words = command, also = "", calculates, graphs }: Trig, isNative = true): Entry => {
+  const written = isNative ? `\\${command}` : `\\operatorname{${command}}`;
+  return sign(command, command, name, means, {
+    insert: `${written}\\left(#?\\right)`, typed: written, shows: written, words, also: `trigonometry, ${also}`,
+    does: { ...(calculates ? { calculates: `${written}\\left(${calculates}\\right)` } : {}), ...(graphs === false ? {} : { graphs: `y=${written}\\left(x\\right)` }) },
+  });
+};
+
+export const trigonometry: Entry[] = [
+  trig({ command: "sin", name: "Sine", means: "Opposite over hypotenuse", calculates: "\\frac{\\pi}{6}" }),
+  trig({ command: "cos", name: "Cosine", means: "Adjacent over hypotenuse", calculates: "\\frac{\\pi}{3}" }),
+  trig({ command: "tan", name: "Tangent", means: "Opposite over adjacent", calculates: "\\frac{\\pi}{4}" }),
+  trig({ command: "csc", name: "Cosecant", means: "One over sine", words: "csc cosec", also: "cosec", calculates: "\\frac{\\pi}{6}" }),
+  trig({ command: "sec", name: "Secant", means: "One over cosine", calculates: "\\frac{\\pi}{3}" }),
+  trig({ command: "cot", name: "Cotangent", means: "One over tangent", words: "cot cotan", also: "cotan", calculates: "\\frac{\\pi}{4}" }),
+  trig({ command: "arcsin", name: "Inverse sine", means: "The angle with a given sine", also: "asin, sin inverse", calculates: "\\frac{1}{2}" }),
+  trig({ command: "arccos", name: "Inverse cosine", means: "The angle with a given cosine", also: "acos, cos inverse", calculates: "\\frac{1}{2}" }),
+  trig({ command: "arctan", name: "Inverse tangent", means: "The angle with a given tangent", also: "atan, tan inverse", calculates: "1" }),
+  trig({ command: "arccsc", name: "Inverse cosecant", means: "The angle with a given cosecant", also: "cosec inverse", calculates: "2" }, false),
+  trig({ command: "arcsec", name: "Inverse secant", means: "The angle with a given secant", also: "sec inverse", calculates: "2" }, false),
+  trig({ command: "arccot", name: "Inverse cotangent", means: "The angle with a given cotangent", also: "cot inverse", calculates: "1" }, false),
+  trig({ command: "sinh", name: "Hyperbolic sine", means: "Half of eˣ − e⁻ˣ", also: "hyperbolic", calculates: "0" }),
+  trig({ command: "cosh", name: "Hyperbolic cosine", means: "Half of eˣ + e⁻ˣ, the shape of a hanging chain", also: "hyperbolic, catenary", calculates: "0" }),
+  trig({ command: "tanh", name: "Hyperbolic tangent", means: "sinh over cosh", also: "hyperbolic", calculates: "0" }),
+  trig({ command: "sech", name: "Hyperbolic secant", means: "One over cosh", also: "hyperbolic", calculates: "0" }, false),
+  trig({ command: "csch", name: "Hyperbolic cosecant", means: "One over sinh", words: "csch cosech", also: "hyperbolic, cosech", calculates: "1" }, false),
+  trig({ command: "coth", name: "Hyperbolic cotangent", means: "One over tanh", also: "hyperbolic", calculates: "1" }),
+  trig({ command: "arsinh", name: "Inverse hyperbolic sine", means: "Undoes sinh", words: "arsinh arcsinh", also: "hyperbolic, asinh, arcsinh", calculates: "0" }, false),
+  trig({ command: "arcosh", name: "Inverse hyperbolic cosine", means: "Undoes cosh", words: "arcosh arccosh", also: "hyperbolic, acosh, arccosh", calculates: "1" }, false),
+  trig({ command: "artanh", name: "Inverse hyperbolic tangent", means: "Undoes tanh", words: "artanh arctanh", also: "hyperbolic, atanh, arctanh", calculates: "0" }, false),
+  structure("sin-squared", "sin²", "Sine squared", "The sine, multiplied by itself", "\\sin^{2}\\left(#?\\right)", { shows: "\\sin^{2}", also: "trigonometry, power of sine", does: { calculates: "\\sin^{2}\\left(\\frac{\\pi}{4}\\right)", graphs: "y=\\sin^{2}\\left(x\\right)" } }),
+  structure("cos-squared", "cos²", "Cosine squared", "The cosine, multiplied by itself", "\\cos^{2}\\left(#?\\right)", { shows: "\\cos^{2}", also: "trigonometry, power of cosine", does: { calculates: "\\cos^{2}\\left(\\frac{\\pi}{4}\\right)", graphs: "y=\\cos^{2}\\left(x\\right)" } }),
+  structure("tan-squared", "tan²", "Tangent squared", "The tangent, multiplied by itself", "\\tan^{2}\\left(#?\\right)", { shows: "\\tan^{2}", also: "trigonometry, power of tangent", does: { calculates: "\\tan^{2}\\left(\\frac{\\pi}{4}\\right)", graphs: "y=\\tan^{2}\\left(x\\right)" } }),
+  structure("sin-inverse", "sin⁻¹", "Inverse sine, as a power", "Another way to write arcsin", "\\sin^{-1}\\left(#?\\right)", { shows: "\\sin^{-1}", also: "trigonometry, arcsin, asin", does: { calculates: "\\sin^{-1}\\left(\\frac{1}{2}\\right)", graphs: "y=\\sin^{-1}\\left(x\\right)" } }),
+  structure("cos-inverse", "cos⁻¹", "Inverse cosine, as a power", "Another way to write arccos", "\\cos^{-1}\\left(#?\\right)", { shows: "\\cos^{-1}", also: "trigonometry, arccos, acos", does: { calculates: "\\cos^{-1}\\left(\\frac{1}{2}\\right)", graphs: "y=\\cos^{-1}\\left(x\\right)" } }),
+  structure("tan-inverse", "tan⁻¹", "Inverse tangent, as a power", "Another way to write arctan", "\\tan^{-1}\\left(#?\\right)", { shows: "\\tan^{-1}", also: "trigonometry, arctan, atan", does: { calculates: "\\tan^{-1}\\left(1\\right)", graphs: "y=\\tan^{-1}\\left(x\\right)" } }),
+  structure("pythagorean-identity", "sin²+cos²=1", "Pythagorean identity", "True for every angle", "\\sin^{2}\\theta+\\cos^{2}\\theta=1", { isValue: true, also: "trigonometric identity" }),
+  structure("sine-rule", "a⁄sin A", "Sine rule", "Sides and opposite angles of a triangle", "\\frac{a}{\\sin A}=\\frac{b}{\\sin B}=\\frac{c}{\\sin C}", { isValue: true, also: "law of sines, triangle" }),
+  structure("cosine-rule", "a²=b²+c²−…", "Cosine rule", "The third side of a triangle", "a^{2}=b^{2}+c^{2}-2bc\\cos A", { isValue: true, also: "law of cosines, triangle" }),
+];

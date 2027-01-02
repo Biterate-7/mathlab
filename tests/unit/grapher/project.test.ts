@@ -6,8 +6,10 @@ import { GRAPH_VERSION, arranged, copiesOf, graphSchema, isConcealed, newColumn,
 import { asNew, fileOf, fromFile, listText, packed, unpacked } from "@/lib/grapher/project/share";
 import { GraphStore } from "@/lib/grapher/project/store";
 import { curvesIn, shortName, STUDIES, studiesFor } from "@/lib/grapher/project/studies";
-import { suggest } from "@/lib/grapher/project/suggest";
+import { graphNotation } from "@/lib/grapher/project/suggest";
 import { Session } from "@/lib/grapher/runtime/session";
+import { suggestionsFor } from "@/lib/notation/search";
+import { completed } from "@/lib/notation/typing";
 import { pasteMany, readCells } from "@/components/grapher/commands";
 import { addStudy } from "@/components/grapher/study-row";
 
@@ -227,12 +229,21 @@ describe("words", () => {
     expect(describeGraph(start([""]))).toContain("Nothing is drawn yet.");
   });
   it("suggests functions from their first letters, and the graph’s own", () => {
-    const none = { functions: [] };
-    expect(suggest("y=perpb", none).found.map((s) => s.name)).toEqual(["perpbisector"]);
-    expect(suggest("2asin", none).typed).toBeGreaterThan(0);
-    expect(suggest("y=x", none).found).toEqual([]);
-    expect(suggest("\\sin", none).found).toEqual([]);
-    expect(suggest("y=wa", { functions: [{ name: "wave", params: ["x"] }] }).found[0]).toMatchObject({ name: "wave", does: "Defined in this graph" });
+    const none = graphNotation({ functions: [] });
+    expect(suggestionsFor("perpb", none).found[0]).toMatchObject({ char: "perpbisector", insert: "\\operatorname{perpbisector}\\left(#?,#?\\right)" });
+    expect(suggestionsFor("anormalc", none)).toMatchObject({ typed: 7, found: [{ char: "normalcdf" }] });
+    expect(suggestionsFor("x", none).found).toEqual([]);
+    expect(suggestionsFor("wa", graphNotation({ functions: [{ name: "wave", params: ["x"] }] })).found[0]).toMatchObject({ name: "wave(x)", means: "Defined in this graph" });
+  });
+  it("lets a function win over a symbol of the same name when it is used as one", () => {
+    const words = new Map(graphNotation({ functions: [] }).flatMap((n) => n.words.map((word) => [word, n] as const)));
+    const typed = (word: string, ending: "open" | "space" | "sign") => completed(word, { before: "nothing", isSpaced: false, ending }, words)?.latex ?? null;
+    expect(typed("angle", "open")).toBe("\\operatorname{angle}");
+    expect(typed("angle", "space")).toBe("\\angle");
+    expect(typed("gamma", "open")).toBe("\\operatorname{gamma}");
+    expect(typed("normalcdf", "sign")).toBe("\\operatorname{normalcdf}");
+    expect(typed("dot", "space")).toBeNull();
+    expect(typed("dot", "open")).toBe("\\operatorname{dot}");
   });
   it("shortens a line for a list of lines", () => {
     const session = start(["y=\\frac{1}{x-2}", "y=\\frac{x}{2}"]);

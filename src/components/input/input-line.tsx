@@ -1,14 +1,16 @@
 "use client";
 
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, Omega, X } from "lucide-react";
 import { lazy, Suspense, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { blockDefinitions, getBlockPlainText } from "@/lib/notebook/block-definitions";
+import { isOneSign, symbolAtEnd, symbolsFrom } from "@/lib/notation/plain";
 import { useWorkspace } from "@/lib/store";
 import { useUi } from "@/lib/store/ui";
 import { useWords, words } from "@/lib/words";
 import type { Completion } from "@/lib/words/complete";
 import { curvesOn, expressionsOf } from "@/lib/words/context";
 import { MathStatic } from "@/components/math/math-static";
+import { SymbolPicker } from "@/components/math/symbol-picker";
 import { InlineText } from "@/components/text/rich-text-view";
 import { AutoTextarea } from "@/components/ui/auto-textarea";
 import { Completions, Progress, Reading, useThoughts } from "./thoughts";
@@ -27,6 +29,7 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
   const [marked, setMarked] = useState<number | null>(null);
   const [isClosed, setClosed] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
+  const wasOpen = useRef(false);
   const [hintId, listId] = [useId(), useId()];
   const selectedId = useUi((s) => s.activeBlockId);
   const isOnPage = useWorkspace((s) => s.pages[pageId]?.blockIds.includes(selectedId ?? "") ?? false);
@@ -34,7 +37,11 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
   const waiting = useWords((s) => s.proposals.filter((p) => p.pageId === pageId).length);
   const hasProgress = useWords((s) => s.progress.length > 0);
   const { preview, completions: found } = useThoughts(text, isFocused && ready, selectedId);
-  const completions = isClosed || recalled !== null ? [] : found;
+  const [symbolAnchor, setSymbolAnchor] = useState<Element | null>(null);
+  const named = symbolsFrom(text);
+  // The symbol a name is turning into comes before whole instructions.
+  const symbols: Completion[] = named?.found.map((n) => ({ say: `${text.slice(0, named.at)}${n.char} `, isOpen: true, label: `${n.char}  ${n.name}` })) ?? [];
+  const completions = isClosed || recalled !== null ? [] : [...symbols, ...found];
 
   useEffect(() => {
     if (ready) words.open(notebookId, pageId);
@@ -82,8 +89,24 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
     field.current?.focus();
   };
 
+  /** Typed as if by hand, so that undo gives back what was there. */
+  const type = (from: number, to: number, entry: string) => {
+    const box = field.current;
+    if (!box) return;
+    box.focus();
+    box.setSelectionRange(from, to);
+    // It is the only way to change a field without losing what can be undone.
+    if (!document.execCommand("insertText", false, entry)) write(`${text.slice(0, from)}${entry}${text.slice(to)}`);
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.nativeEvent.isComposing) return;
+    const box = event.currentTarget;
+    if (event.key.length === 1 && !/[a-zA-Z]/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey && box.selectionStart === box.selectionEnd) {
+      // iint is complete, and becomes ∬, before whatever shows that it is.
+      const symbol = symbolAtEnd(box.value.slice(0, box.selectionStart));
+      if (symbol) type(symbol.at, box.selectionStart, symbol.char);
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       const chosen = marked === null ? undefined : completions[marked];
@@ -96,8 +119,8 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
       } else field.current?.blur();
     } else if (event.key === "Tab" && !event.shiftKey && text !== "" && completions[marked ?? 0]) {
       // Only what begins with the words already there is filled in. Otherwise Tab moves on, as it does elsewhere.
-      const { say } = completions[marked ?? 0]!;
-      if (marked === null && !say.toLowerCase().startsWith(text.trimStart().toLowerCase())) return;
+      const { say, label } = completions[marked ?? 0]!;
+      if (marked === null && !label && !say.toLowerCase().startsWith(text.trimStart().toLowerCase())) return;
       event.preventDefault();
       write(say);
     } else if (event.key === "ArrowDown" && recalled === null && completions.length > 0) {
@@ -150,6 +173,27 @@ export function InputLine({ notebookId, pageId, ready }: { notebookId: string; p
             onKeyDown={onKeyDown}
             className="max-h-40 min-w-0 flex-1 overflow-y-auto py-1.5 leading-5"
           />
+          <button
+            type="button"
+            aria-label="Symbols"
+            title="Symbols"
+            aria-haspopup="dialog"
+            aria-expanded={symbolAnchor !== null}
+            // The browser closes the popover on the way down, and this would open it again.
+            onPointerDown={() => (wasOpen.current = symbolAnchor !== null)}
+            onClick={(event) => !wasOpen.current && setSymbolAnchor(event.currentTarget)}
+            className="flex size-8 items-center justify-center rounded text-muted hover:bg-hover hover:text-ink"
+          >
+            <Omega size={16} />
+          </button>
+          {symbolAnchor && (
+            <SymbolPicker
+              anchor={symbolAnchor}
+              isShown={isOneSign}
+              onClose={() => setSymbolAnchor(null)}
+              onPick={(_, { char }) => type(field.current?.selectionStart ?? text.length, field.current?.selectionEnd ?? text.length, char)}
+            />
+          )}
           <button
             type="submit"
             disabled={!canSend}

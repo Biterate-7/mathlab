@@ -24,6 +24,13 @@ MathLab only listens to this computer. To open it from other devices, start it w
 
 The browser tests need Chromium once: `npx playwright install chromium`.
 
+## Writing symbols
+
+In any equation, type a symbol's name and go on: `iint` becomes ∬, `alpha` α, `forall` ∀, `sqrt` √. LaTeX commands such as `\iint` work too. Suggestions come up
+while you type: Tab takes the first, the arrows choose, Escape sends them away. Ctrl+Z or Backspace straight after gives the letters back. Ctrl+. opens
+all the symbols, which can be searched by name, meaning, sign, category or LaTeX command. In the box for words, names of symbols work where the line is
+mathematics, and in text blocks `\alpha` and a space does.
+
 ## Where things are
 
 | Path | Contents |
@@ -32,6 +39,7 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 | `src/lib/persistence` | IndexedDB storage, migrations, autosave and crash recovery |
 | `src/lib/store` | Application state |
 | `src/lib/theme` | Light, dark and system: the choice, the script that applies it before the first paint, and what drawings' colours are on screen |
+| `src/lib/notation` | Every mathematical symbol and structure: how it is typed, found, typeset, and what MathLab can do with it. See its `README.md` |
 | `src/lib/math` | Parsing, algebra and exact answers, in a worker |
 | `src/lib/visualisation` | Figures: what each works out, how it is drawn as a list of shapes, and playing it through time |
 | `src/lib/space` | 3D: meshes, the camera, the three.js view, and a flat drawing for when WebGL is missing |
@@ -60,5 +68,7 @@ A graph has the page's colours unless it is given its own, which its block then 
 Drawings take their colours from `PALETTE` in `src/lib/visualisation/scene.ts`, which are the ones for white paper, and pass through `onScreen` on their way to the screen. To add one, give it a `--draw-…` value in the dark theme too. A PDF is always set on white, and its preview shows it that way.
 
 ## Fonts
+
+Mathematics on the page is set in KaTeX's fonts, which come with MathLive. The few signs they lack are in `src/app/fonts`, taken from STIX Two Math.
 
 PDFs are set in STIX Two Text, under the SIL Open Font Licence 1.1. The licence is beside the fonts in `public/fonts/stix-two-text`.
