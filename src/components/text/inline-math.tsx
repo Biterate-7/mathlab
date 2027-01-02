@@ -2,12 +2,15 @@
 
 import { InputRule, Node, mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { NodeSelection } from "@tiptap/pm/state";
 import { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MathField } from "@/components/math/math-field";
 import { MathStatic } from "@/components/math/math-static";
 import { Popover } from "@/components/ui/popover";
 import { withTimesSigns } from "@/lib/math/times-sign";
+import { fromPlain } from "@/lib/notation/plain";
+import { notationForCommand } from "@/lib/notation/registry";
 
 declare module "@tiptap/core" {
   interface Commands<ReturnType> {
@@ -55,7 +58,24 @@ export const InlineMath = Node.create({
       new InputRule({
         find: /\$([^$\s](?:[^$]*[^$\s])?)\$$/,
         handler: ({ state, range, match }) => {
-          state.tr.replaceWith(range.from, range.to, this.type.create({ latex: withTimesSigns(match[1]!, { sign: "\\times " }) }));
+          const written = match[1]!;
+          state.tr.replaceWith(range.from, range.to, this.type.create({ latex: fromPlain(written) ?? withTimesSigns(written, { sign: "\\times " }) }));
+        },
+      }),
+      // \iint and a space. The bare word stays a word, since this is a sentence.
+      new InputRule({
+        find: /(?:^|[\s(])\\([a-zA-Z]+)\s$/,
+        handler: ({ state, range, match }) => {
+          const known = notationForCommand(match[1]!);
+          // One with slots to fill opens for filling them, and the others are complete.
+          if (!known || known.typed.includes("#@")) return null;
+          // After whatever was before the backslash. The space isn't in the text yet.
+          const from = range.from + match[0].length - match[1]!.length - 2;
+          const isOpen = known.typed.includes("#");
+          const { tr } = state;
+          tr.replaceWith(from, range.to, this.type.create({ latex: known.typed.replace(/#[?0]/g, "\\placeholder{}") }));
+          if (isOpen) tr.setSelection(NodeSelection.create(tr.doc, from));
+          else tr.insertText(" ");
         },
       }),
     ];
@@ -130,7 +150,7 @@ function InlineMathView({ node, selected, editor, getPos }: NodeViewProps) {
               placeholder="Type an expression"
               value={latex}
               onChange={change}
-              onReady={(handle) => queueMicrotask(() => handle.focus("end"))}
+              onReady={(handle) => queueMicrotask(() => (latex.includes("\\placeholder") ? handle.fill() : handle.focus("end")))}
               onEnter={() => finish("after", true)}
               onEscape={() => finish("after", true)}
               onRemove={() => finish("after", true)}

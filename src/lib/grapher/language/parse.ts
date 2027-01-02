@@ -158,6 +158,7 @@ class Parser {
       else if (this.take("dot")) left = { t: "mul", how: "dot", a: left, b: this.signed() };
       else if (this.take("cross")) left = { t: "mul", how: "cross", a: left, b: this.signed() };
       else if (this.take("/")) left = { t: "op", op: "/", a: left, b: this.signed() };
+      else if (this.take("mod")) left = { t: "call", f: "mod", args: [left, this.signed()], prime: 0 };
       else if (this.take("%")) {
         // 20% of something, or a remainder when a number follows straight away.
         left = this.startsOperand() ? { t: "call", f: "mod", args: [left, this.signed()], prime: 0 } : { t: "op", op: "/", a: left, b: num(100) };
@@ -509,6 +510,8 @@ class Parser {
       }
       case "sum": case "prod": return this.series(n);
       case "int": return this.integral();
+      case "iint": return this.integral(2);
+      case "iiint": return this.integral(3);
       case "lim": return this.limit();
     }
     return this.fail("This part can’t be read as mathematics.", start);
@@ -535,20 +538,26 @@ class Parser {
     return this.deeper(() => this.product());
   }
 
-  private integral(): Node {
+  /** Several signs with one pair of limits are one integral inside another, all between the same limits. */
+  private integral(signs = 1): Node {
     let from: Node | null = null;
     let to: Node | null = null;
     for (let k = 0; k < 2; k += 1) {
       if (this.take("_")) from = this.scripted();
       else if (this.take("^")) to = this.scripted();
     }
+    if (signs > 1 && (from === null || to === null)) this.fail("A graph can only work out a double or triple integral between two limits. Write one below it and one above.");
     if ((from === null) !== (to === null)) this.fail("An integral needs both of its limits, or neither.");
+    return this.integralBetween(from, to, signs);
+  }
+
+  private integralBetween(from: Node | null, to: Node | null, signs: number): Node {
     this.integrals += 1;
     let body: Node;
-    if (this.isDifferential()) body = num(1);
+    if (signs === 1 && this.isDifferential()) body = num(1);
     else {
       try {
-        body = this.sum();
+        body = signs > 1 ? this.deeper(() => this.integralBetween(from, to, signs - 1)) : this.sum();
       } finally {
         this.integrals -= 1;
       }

@@ -1,6 +1,8 @@
 import type { AngleUnit } from "@/lib/notebook/model";
+import { withNames } from "@/lib/notation/typing";
 import { asJson, box, ce, isClosedForm, isInexact, limited, read, signed } from "./engine";
 import { RELATIONS, argsOf, asEquation, hasHead, headOf, someNode } from "./mathjson";
+import { hasSharedLimits, letterFor, productOfTwo } from "./notation";
 import { definedParameter } from "./plot";
 import { issue, type CalculationResult, type MathJson, type ParseResult } from "./types";
 
@@ -48,11 +50,13 @@ export const evaluateExpression = (input: EvaluateInput): CalculationResult => l
 
 function evaluate(input: EvaluateInput): CalculationResult {
   // "2+2=" is a natural way to ask for a value.
-  const latex = signed(input.latex.replace(/=\s*$/, ""), true);
+  const latex = signed(withNames(input.latex.replace(/=\s*$/, "")), true);
   const parsed = read(latex);
   if (parsed.status !== "parsed") return parsed;
   ce.angularUnit = input.angleUnit === "degrees" ? "deg" : "rad";
 
+  const product = vectorProduct(latex);
+  if (product) return present(asJson(box(product).evaluate().json), latex, parsed.json);
   const problem = checkInput(parsed.json);
   if (problem) return problem;
 
@@ -62,14 +66,36 @@ function evaluate(input: EvaluateInput): CalculationResult {
     if (RELATIONS.has(headOf(parsed.json) ?? "")) {
       return issue("unsupported", "This is an equation, not a value. Calculations can’t solve equations yet, but you can graph it.");
     }
-    return issue("undefined-symbol", `${unknown} has no value, so there’s no single answer.`);
+    return issue("undefined-symbol", `${letterFor(unknown)} has no value, so there’s no single answer.`);
   }
   if (!expression.isValid) {
     return issue("unsupported", "These values can’t be combined this way.");
   }
 
   const value = expression.evaluate();
-  return present(asJson(value.json), latex, parsed.json);
+  return present(asJson(value.json), latex, parsed.json, hasSharedLimits(input.latex) ? "Every variable was taken between the same limits." : null);
+}
+
+/** The components of (1, 2, 3), or of a matrix with a single row or column. */
+function componentsOf(json: MathJson): MathJson[] | null {
+  if (headOf(json) === "Matrix") {
+    const rows = argsOf(argsOf(json)[0] ?? json).map(argsOf);
+    return rows.length === 1 ? rows[0]! : rows.every((row) => row.length === 1) ? rows.map((row) => row[0]!) : null;
+  }
+  const [inside, brackets] = argsOf(json);
+  return headOf(json) === "Delimiter" && headOf(inside ?? 0) === "Sequence" && String(brackets).includes(",") ? argsOf(inside!) : null;
+}
+
+/** The engine needs to be told which product of two vectors is meant. */
+function vectorProduct(latex: string): MathJson | null {
+  const product = productOfTwo(latex);
+  if (!product) return null;
+  const [u, v] = product.sides.map((side) => {
+    const parsed = read(side);
+    return parsed.status === "parsed" ? componentsOf(parsed.json) : null;
+  });
+  if (!u || !v || u.length < 2 || u.length !== v.length || (product.sign === "Cross" && u.length !== 3)) return null;
+  return [product.sign, ["List", ...u], ["List", ...v]];
 }
 
 function checkInput(json: MathJson): CalculationResult | null {
@@ -86,10 +112,10 @@ function checkInput(json: MathJson): CalculationResult | null {
   return null;
 }
 
-function present(json: MathJson, latex: string, input: MathJson): CalculationResult {
+function present(json: MathJson, latex: string, input: MathJson, about: string | null = null): CalculationResult {
   const value = (exact: string | null, decimal: Decimal | null, note: string | null = null): CalculationResult => ({
     status: "value",
-    value: { exact, decimal, note: note ?? divisionNote(latex, input) },
+    value: { exact, decimal, note: note ?? about ?? divisionNote(latex, input) },
   });
 
   if (json === "True") return value("\\text{True}", null);
@@ -101,8 +127,8 @@ function present(json: MathJson, latex: string, input: MathJson): CalculationRes
     return issue("undefined-value", "Undefined: this is an indeterminate form, such as 0 ÷ 0.");
   }
 
-  const matrix = matrixLatex(json);
-  if (matrix) return value(matrix, null);
+  const collection = matrixLatex(json) ?? setLatex(json);
+  if (collection) return value(collection, null);
 
   const numeric = box(json).N();
   const decimal = formatNumber(numeric);
@@ -220,6 +246,20 @@ function matrixLatex(json: MathJson): string | null {
   );
   if (cells.some((row) => row.includes(null))) return null;
   return `\\begin{pmatrix}${cells.map((row) => row.join(" & ")).join(" \\\\ ")}\\end{pmatrix}`;
+}
+
+/** A set with every member known, or some intervals. */
+function setLatex(json: MathJson): string | null {
+  const endless = json === "PositiveInfinity" ? "\\infty" : json === "NegativeInfinity" ? "-\\infty" : null;
+  const [head, parts] = [headOf(json), argsOf(json)];
+  const written = (part: MathJson) => (isClosedForm(part) ? box(part).latex : setLatex(part));
+  const all = parts.map(written);
+  if (json === "EmptySet") return "\\varnothing";
+  if (endless || all.includes(null)) return endless;
+  if (head === "Open") return all[0]!;
+  if (head === "Set") return `\\left\\{${all.join(",")}\\right\\}`;
+  if (head === "Interval") return `\\left${headOf(parts[0]!) === "Open" ? "(" : "["}${all.join(",")}\\right${headOf(parts[1]!) === "Open" ? ")" : "]"}`;
+  return head === "Union" ? all.join("\\cup") : null;
 }
 
 /**

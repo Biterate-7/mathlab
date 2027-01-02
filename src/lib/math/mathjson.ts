@@ -1,3 +1,4 @@
+import { onlyWritten } from "./notation";
 import type { MathIssue, MathJson } from "./types";
 
 /** Small helpers for reading MathJSON without depending on the engine. */
@@ -53,6 +54,8 @@ export function describeParseError(json: MathJson): MathIssue | null {
     return { code: "syntax", message: "A bracket is missing its partner." };
   }
   if (code === "unexpected-command") {
+    const written = onlyWritten(detail);
+    if (written) return { code: "unsupported", message: written };
     return { code: "syntax", message: `${detail || "A command"} isn’t recognised.` };
   }
   if (code === "unexpected-operator") {

@@ -1,5 +1,6 @@
 import type { MathfieldElement } from "mathlive";
 import { withTimesSigns } from "@/lib/math/times-sign";
+import { fromPlain } from "@/lib/notation/plain";
 
 /** What can begin a value that an x before it would multiply. */
 const BEGINS = /^[\d.([a-zA-Z\\]$/;
@@ -83,5 +84,7 @@ export function pastedTimes(data: DataTransfer | null, isNumeric: boolean): stri
   if (!data || data.getData("application/x-latex") || data.getData("application/json")) return null;
   const text = data.getData("text/plain");
   const signed = withTimesSigns(text, { sign: "\\times ", isNumeric });
-  return signed === text ? null : signed;
+  // "∬ f(x, y) dx dy" comes from a page or a message. LaTeX says what it means already.
+  const named = /[\\\n]/.test(text.trim()) ? null : fromPlain(signed);
+  return named ?? (signed === text ? null : signed);
 }

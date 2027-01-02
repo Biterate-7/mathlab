@@ -88,8 +88,8 @@ export function Completions({ id, completions, marked, onTake }: { id: string; c
           onClick={() => onTake(completion)}
           className={`rounded border px-2.5 py-1 ${i === marked ? "border-accent bg-accent-soft text-ink" : "border-line text-muted hover:border-line-strong hover:text-ink"}`}
         >
-          {completion.say.trim()}
-          {completion.isOpen && "…"}
+          {completion.label ?? completion.say.trim()}
+          {completion.isOpen && !completion.label && "…"}
         </button>
       ))}
     </div>

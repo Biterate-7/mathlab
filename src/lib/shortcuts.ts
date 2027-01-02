@@ -11,6 +11,7 @@ export const keys = {
   moveDown: `${alt}${shift}↓`,
   inlineMath: `${mod}M`,
   command: `${mod}K`,
+  symbols: `${mod}.`,
 };
 
 export const shortcuts = [
@@ -21,5 +22,6 @@ export const shortcuts = [
   { keys: keys.duplicate, does: "Duplicate the block" },
   { keys: keys.remove, does: "Delete the block" },
   { keys: `${keys.inlineMath} or $…$`, does: "Maths within text" },
+  { keys: keys.symbols, does: "Find a symbol, while writing maths" },
   { keys: keys.command, does: "Go to the line for writing in words" },
 ];

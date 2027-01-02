@@ -1,5 +1,19 @@
 @import "tailwindcss";
 
+/* Signs the fonts of mathematics lack, added to the two that are asked for them. */
+@font-face {
+  font-family: KaTeX_Main;
+  font-display: block;
+  src: url("./fonts/mathlab-symbols.woff2") format("woff2");
+  unicode-range: U+A7, U+A9, U+B6, U+C5, U+2030, U+2033-2034, U+2057, U+20DB-20DC, U+2102, U+210D, U+2115, U+2119-211A, U+211D, U+2124, U+212F, U+219A-219B, U+21A4, U+21A6, U+21AE, U+21CD-21CF, U+2201, U+2209, U+220B-220C, U+2210, U+2213, U+2221-2222, U+222F-2233, U+2241, U+2244, U+2247, U+2249, U+2254-2255, U+225F, U+2262, U+226D, U+2278-2279, U+2284-2285, U+22AC-22AF, U+22B6-22B7, U+22BB-22BD, U+22C9-22CC, U+2300, U+2312, U+25AD, U+25B1, U+25C7, U+25CB, U+27C2, U+27D5-27D7, U+27E6-27E7, U+27FB-27FC, U+29F5, U+2A0D, U+2A11, U+2A1D, U+2A2F-2A30, U+2A3F, U+2A74-2A75, U+2A7D-2A7E, U+2AEB, U+E0C0-E0C6, U+E0D0-E0D6, U+1D4B6-1D4CF, U+210A, U+2134, U+1D552-1D56B, U+1D7D8-1D7E1;
+}
+@font-face {
+  font-family: KaTeX_AMS;
+  font-display: block;
+  src: url("./fonts/mathlab-symbols.woff2") format("woff2");
+  unicode-range: U+A7, U+A9, U+B6, U+C5, U+2030, U+2033-2034, U+2057, U+20DB-20DC, U+2102, U+210D, U+2115, U+2119-211A, U+211D, U+2124, U+212F, U+219A-219B, U+21A4, U+21A6, U+21AE, U+21CD-21CF, U+2201, U+2209, U+220B-220C, U+2210, U+2213, U+2221-2222, U+222F-2233, U+2241, U+2244, U+2247, U+2249, U+2254-2255, U+225F, U+2262, U+226D, U+2278-2279, U+2284-2285, U+22AC-22AF, U+22B6-22B7, U+22BB-22BD, U+22C9-22CC, U+2300, U+2312, U+25AD, U+25B1, U+25C7, U+25CB, U+27C2, U+27D5-27D7, U+27E6-27E7, U+27FB-27FC, U+29F5, U+2A0D, U+2A11, U+2A1D, U+2A2F-2A30, U+2A3F, U+2A74-2A75, U+2A7D-2A7E, U+2AEB, U+E0C0-E0C6, U+E0D0-E0D6, U+1D4B6-1D4CF, U+210A, U+2134, U+1D552-1D56B, U+1D7D8-1D7E1;
+}
+
 @theme {
   --font-sans: "Instrument Sans Variable", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "STIX Two Text Variable", "STIX Two Text", Cambria, Georgia, serif;

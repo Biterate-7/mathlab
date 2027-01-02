@@ -2,11 +2,16 @@ import { liteAdaptor } from "mathjax-full/js/adaptors/liteAdaptor.js";
 import type { LiteElement } from "mathjax-full/js/adaptors/lite/Element.js";
 import { RegisterHTMLHandler } from "mathjax-full/js/handlers/html.js";
 import "mathjax-full/js/input/tex/ams/AmsConfiguration.js";
+import "mathjax-full/js/input/tex/boldsymbol/BoldsymbolConfiguration.js";
+import "mathjax-full/js/input/tex/cancel/CancelConfiguration.js";
 import "mathjax-full/js/input/tex/configmacros/ConfigMacrosConfiguration.js";
 import { TeX } from "mathjax-full/js/input/tex.js";
 import { mathjax } from "mathjax-full/js/mathjax.js";
 import { SVG } from "mathjax-full/js/output/svg.js";
+import { TeXFont } from "mathjax-full/js/output/svg/fonts/tex.js";
+import { PDF_MACROS } from "@/lib/notation/macros";
 import { times, type Matrix } from "./ops";
+import outlines from "./signs.json";
 
 /** A typeset formula as outlines, measured in ems from the left end of its baseline. */
 export interface Formula {
@@ -23,20 +28,29 @@ export type Mark =
   | { kind: "text"; text: string; x: number; y: number; size: number };
 
 const EM = 1000;
-// What MathLive writes that isn't standard LaTeX.
-const macros: Record<string, string | [string, number]> = {
-  differentialD: "\\mathrm{d}", exponentialE: "\\mathrm{e}", imaginaryI: "\\mathrm{i}", imaginaryJ: "\\mathrm{j}", capitalDifferentialD: "\\mathrm{D}",
-  mleft: "\\left", mright: "\\right", degree: "^{\\circ}", placeholder: ["\\square", 1],
-  R: "\\mathbb{R}", N: "\\mathbb{N}", Z: "\\mathbb{Z}", Q: "\\mathbb{Q}", C: "\\mathbb{C}",
-  arccot: "\\operatorname{arccot}", arcsec: "\\operatorname{arcsec}", arccsc: "\\operatorname{arccsc}", sech: "\\operatorname{sech}", csch: "\\operatorname{csch}",
-  arsinh: "\\operatorname{arsinh}", arcosh: "\\operatorname{arcosh}", artanh: "\\operatorname{artanh}", sgn: "\\operatorname{sgn}", lcm: "\\operatorname{lcm}",
-};
+const signs = outlines as unknown as Record<string, [height: number, depth: number, width: number, path: string]>;
+type Sign = [height: number, depth: number, width: number, { p: string }];
+const SIGNS = Object.entries(signs).map(([code, [height, depth, width, p]]) => [Number(code), [height, depth, width, { p }] as Sign] as const);
+/** The contour integrals, which come in two sizes: from E0C0 for a line of text, and from E0D0. */
+const RINGS = "∯∰∱∲∳⨑⨍";
+const rings = (from: number) => Object.fromEntries(SIGNS.flatMap(([code, sign]) => (code >= from && code < from + RINGS.length ? [[RINGS.charCodeAt(code - from), sign]] : [])));
+
+/** MathJax's own font, with the signs it lacks from MathLab's. */
+class Font extends TeXFont {
+  constructor() {
+    super();
+    const has = this.getVariant("normal").chars;
+    this.defineChars("normal", Object.fromEntries(SIGNS.filter(([code]) => !has[code])));
+    for (const variant of ["normal", "-smallop"]) this.defineChars(variant, rings(0xe0c0));
+    this.defineChars("-largeop", rings(0xe0d0));
+  }
+}
 
 const adaptor = liteAdaptor();
 RegisterHTMLHandler(adaptor);
 const page = mathjax.document("", {
-  InputJax: new TeX({ packages: ["base", "ams", "configmacros"], macros, formatError: (_: unknown, error: Error) => { throw error; } }),
-  OutputJax: new SVG({ fontCache: "none" }),
+  InputJax: new TeX({ packages: ["base", "ams", "boldsymbol", "cancel", "configmacros"], macros: PDF_MACROS, formatError: (_: unknown, error: Error) => { throw error; } }),
+  OutputJax: new SVG({ fontCache: "none", font: new Font() }),
 });
 const cache = new Map<string, Formula | null>();
 
@@ -46,7 +60,7 @@ export function typeset(latex: string, display: boolean): Formula | null {
   let formula = cache.get(key);
   if (formula === undefined) {
     try {
-      const tidy = latex.replace(/\\mleft(?![a-zA-Z])/g, "\\left").replace(/\\mright(?![a-zA-Z])/g, "\\right").replace(/\\placeholder(?!\s*[[{])/g, "\\square ").replace(/\\placeholder\[[^\]]*\]/g, "\\placeholder");
+      const tidy = latex.replace(/\\mleft(?![a-zA-Z])/g, "\\left").replace(/\\mright(?![a-zA-Z])/g, "\\right").replace(/\\left\\llbracket/g, "\\left[\\!\\!\\left[").replace(/\\right\\rrbracket/g, "\\right]\\!\\!\\right]").replace(/\\placeholder(?!\s*[[{])/g, "\\square ").replace(/\\placeholder\[[^\]]*\]/g, "\\placeholder");
       const container = page.convert(tidy, { display }) as LiteElement;
       formula = read(adaptor.firstChild(container) as LiteElement);
     } catch {
@@ -97,6 +111,13 @@ function read(svg: LiteElement): Formula {
       case "line": {
         const [x1, y1, x2, y2] = [at("x1"), at("y1"), at("x2"), at("y2")];
         const half = 25;
+        if (x1 !== x2 && y1 !== y2) {
+          // A slanted line, as through something cancelled, is a thin four-sided shape.
+          const along = Math.hypot(x2 - x1, y2 - y1);
+          const [dx, dy] = [(-(y2 - y1) * half) / along, ((x2 - x1) * half) / along];
+          marks.push({ kind: "outline", d: `M${x1 + dx} ${y1 + dy}L${x2 + dx} ${y2 + dy}L${x2 - dx} ${y2 - dy}L${x1 - dx} ${y1 - dy}Z`, matrix: m });
+          return;
+        }
         marks.push({ kind: "bar", ...(x1 === x2 ? boxOf(m, x1 - half, Math.min(y1, y2), 2 * half, Math.abs(y2 - y1)) : boxOf(m, Math.min(x1, x2), y1 - half, Math.abs(x2 - x1), 2 * half)) });
         return;
       }

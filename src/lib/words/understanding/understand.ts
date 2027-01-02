@@ -213,8 +213,9 @@ function meaningOf(written: string, options: InterpretOptions): Meaning {
   const told = (action: Action, score: number, intent: string): Meaning => ({ meaning: { intent: "instruction", action, confidence: confidenceOf(score, normal) }, intent, words: written, isImplied });
 
   const isOfVectors = best.intent.group === "geometry" && best.score >= 0.95 && best.action.do === "vector";
-  // The double integral isn't twice the integral.
-  if (best.intent.group === "unsupported" && /\b(?:double|triple|line|surface|multiple|iterated|repeated) integrals?\b/i.test(asked)) return told(best.action, 1, best.intent.id);
+  // The double integral isn't twice the integral. Written down, or between limits, it is notation like any other.
+  const isNotation = (exact.intent === "expression" && exact.readings[0]!.json === "") || (exact.intent === "instruction" && exact.action.do === "evaluate" && exact.action.target.ref === "math" && exact.action.target.readings[0]!.json === "");
+  if (best.intent.group === "unsupported" && !isNotation && /\b(?:double|triple|line|surface|multiple|iterated|repeated) integrals?\b/i.test(asked)) return told(best.action, 1, best.intent.id);
   // "|z|" of a complex number that was never given a name is the one being worked on.
   if (exact.intent === "instruction" && exact.action.do === "evaluate" && exact.action.target.ref === "math" && /^(?:\|z\||\\left\|z\\right\|)$/.test(exact.action.target.readings[0]!.latex)) {
     return told({ do: "complex", operation: "modulus", target: { ref: "named", name: "z" } }, 1, "modulus");

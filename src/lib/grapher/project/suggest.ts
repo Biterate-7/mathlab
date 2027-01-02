@@ -1,30 +1,11 @@
+import { notationForWord } from "@/lib/notation/registry";
+import type { Notation } from "@/lib/notation/types";
 import { nameLatex } from "../language/latex";
-import { FUNCTIONS } from "../language/names";
+import { FUNCTIONS, LOOSE } from "../language/names";
 
-/** Something that could complete what is being typed. */
-export interface Suggestion {
-  name: string;
-  takes: string;
-  does: string;
-  /** What to put in the place of the letters typed so far. `#?` is a slot to fill. */
-  insert: string;
-}
+/** Functions with a command of their own, and those that are written in a way of their own. */
 const NATIVE = new Set(["sin", "cos", "tan", "sec", "csc", "cot", "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "coth", "ln", "log", "exp", "min", "max", "det", "gcd", "arg"]);
 const WRITTEN: Record<string, string> = { sqrt: "\\sqrt{#?}", nthroot: "\\sqrt[#?]{#?}", abs: "\\left|#?\\right|", factorial: "#?!", ncr: "\\binom{#?}{#?}" };
-const own: [string, string, string, string][] = [
-  ["sum", "n = a to b", "Adds up a term for every whole number from a to b", "\\sum_{n=#?}^{#?}#?"],
-  ["prod", "n = a to b", "Multiplies a term for every whole number from a to b", "\\prod_{n=#?}^{#?}#?"],
-  ["integral", "a to b", "Area under a curve from a to b", "\\int_{#?}^{#?}#?\\,dx"],
-  ["derivative", "of f", "Gradient with respect to x", "\\frac{d}{dx}#?"],
-  ["limit", "x → a", "What an expression comes near to", "\\lim_{x\\to #?}#?"],
-  ["matrix", "2 by 2", "A matrix", "\\begin{pmatrix}#? & #?\\\\ #? & #?\\end{pmatrix}"],
-  ["piecewise", "cases", "Different rules on different parts", "\\left\\{#?:#?,#?:#?\\right\\}"],
-  ["infinity", "", "Without end", "\\infty "], ["theta", "", "The Greek letter θ", "\\theta "], ["pi", "", "3.14159…", "\\pi "],
-];
-const ALL: Suggestion[] = [
-  ...own.map(([name, takes, does, insert]) => ({ name, takes, does, insert })),
-  ...FUNCTIONS.map(({ name, takes, does }) => ({ name, takes, does, insert: functionLatex(name, takes) })),
-];
 
 /** A function ready to be filled in. */
 export function functionLatex(name: string, takes: string): string {
@@ -35,24 +16,27 @@ export function functionLatex(name: string, takes: string): string {
   return `${command}\\left(${slots.map(() => "#?").join(",")}\\right)`;
 }
 
-/** The letters just before the caret that could be the start of a name. */
-export function wordBefore(latex: string): string {
-  return /(?:^|[^\\a-zA-Z])([a-zA-Z]{2,})$/.exec(latex)?.[1] ?? "";
-}
+/** Whether a graph can use it, and it is worth suggesting in one. */
+export const isGraphed = (n: Notation): boolean => n.does.graphs !== undefined;
 
-const MOST = 6;
-/** The best completions of what has been typed, with how many letters each would replace. */
-export function suggest(latex: string, names: { functions: readonly { name: string; params: readonly string[] }[] }): { typed: number; found: Suggestion[] } {
-  const word = wordBefore(latex);
-  const mine: Suggestion[] = names.functions.filter((f) => f.name.length > 1).map((f) => ({ name: f.name.replace("_", ""), takes: f.params.join(", "), does: "Defined in this graph", insert: `${nameLatex(f.name)}\\left(${f.params.map(() => "#?").join(",")}\\right)` }));
-  const pool = [...mine, ...ALL];
-  // “anor” may be a times the start of normalcdf, though that takes three letters to be worth suggesting.
-  for (let from = 0; word.length - from >= (from === 0 ? 2 : 3); from += 1) {
-    const typed = word.slice(from).toLowerCase();
-    const starts = pool.filter((s) => s.name.toLowerCase().startsWith(typed));
-    const holds = typed.length >= 3 ? pool.filter((s) => !starts.includes(s) && s.name.toLowerCase().includes(typed)) : [];
-    const found = [...starts.sort((a, b) => a.name.length - b.name.length), ...holds].slice(0, MOST);
-    if (found.length > 0) return { typed: typed.length, found };
-  }
-  return { typed: 0, found: [] };
-}
+/** Something only graphs know, described the way the library describes its notation. */
+const own = (id: string, name: string, means: string, insert: string, more: Partial<Notation> = {}): Notation => ({
+  id: `graph-${id}`, char: id, name, means, category: "functions", insert, typed: insert, shows: insert, limits: null, commands: [], words: [id], when: "call", also: [], isValue: false, does: { graphs: insert }, ...more,
+});
+/** The library has these as well, and they mean the same there. */
+const isShared = (name: string) => NATIVE.has(name) || name in WRITTEN || notationForWord(name)?.typed === `\\operatorname{${name}}`;
+const GRAPH_ONLY: readonly Notation[] = [
+  ...FUNCTIONS.filter(({ name }) => !isShared(name)).map(({ name, takes, does }) =>
+    // The others are words that letters could make by chance, and wait for a bracket.
+    own(name, takes ? `${name}(${takes})` : name, does, functionLatex(name, takes), { typed: `\\operatorname{${name}}`, when: !LOOSE.has(name) && name.length > 3 ? "always" : "call" })),
+  own("piecewise", "piecewise", "Different rules on different parts", "\\left\\{#?:#?,#?:#?\\right\\}"),
+  own("integral", "integral from a to b", "Area under a curve from a to b", "\\int_{#?}^{#?}#?\\,dx", { when: "always" }),
+];
+
+/** What can be typed in a graph besides the library's own notation: every function, and those defined in the graph. */
+export const graphNotation = (names: { functions: readonly { name: string; params: readonly string[] }[] }): Notation[] => [
+  ...names.functions
+    .filter((f) => f.name.length > 1)
+    .map((f) => own(f.name.replace("_", ""), `${f.name.replace("_", "")}(${f.params.join(", ")})`, "Defined in this graph", `${nameLatex(f.name)}\\left(${f.params.map(() => "#?").join(",")}\\right)`, { typed: nameLatex(f.name) })),
+  ...GRAPH_ONLY,
+];

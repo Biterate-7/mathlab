@@ -3,56 +3,23 @@
 import { useEditorState } from "@tiptap/react";
 import type { Editor } from "@tiptap/core";
 import { Bold, Code, Italic, List, ListOrdered, Sigma, Strikethrough } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
+import { notation } from "@/lib/notation/registry";
+import type { Notation } from "@/lib/notation/types";
 import { keys } from "@/lib/shortcuts";
 import { useUi } from "@/lib/store/ui";
 import { useDisclosure } from "@/components/ui/menu";
-import { Popover } from "@/components/ui/popover";
 import { MathStatic } from "@/components/math/math-static";
+import { SymbolPicker } from "@/components/math/symbol-picker";
 
-/** `#@` takes in what is before the caret or selected; `#?` is a slot to fill. */
+/** What is used most, under the shortest name that says what it is. */
 const STRUCTURES = [
-  { label: "Fraction", show: "\\frac{a}{b}", insert: "\\frac{#@}{#?}" },
-  { label: "Power", show: "x^{n}", insert: "#@^{#?}" },
-  { label: "Subscript", show: "x_{n}", insert: "#@_{#?}" },
-  { label: "Square root", show: "\\sqrt{x}", insert: "\\sqrt{#0}" },
-  { label: "Root of any order", show: "\\sqrt[n]{x}", insert: "\\sqrt[#?]{#0}" },
-  { label: "Sum", show: "\\sum", insert: "\\sum_{#?}^{#?}#0" },
-  { label: "Integral", show: "\\int", insert: "\\int_{#?}^{#?}#0\\,\\mathrm{d}x" },
-  { label: "Limit", show: "\\lim", insert: "\\lim_{x\\to#?}#0" },
-];
-
-const MORE = [
-  {
-    title: "Structures",
-    items: [
-      { label: "Derivative", show: "\\frac{d}{dx}", insert: "\\frac{d}{dx}\\left(#0\\right)" },
-      { label: "Product", show: "\\prod", insert: "\\prod_{#?}^{#?}#0" },
-      { label: "Absolute value", show: "|x|", insert: "\\left|#0\\right|" },
-      { label: "Binomial coefficient", show: "\\binom{n}{k}", insert: "\\binom{#?}{#?}" },
-      { label: "2 by 2 matrix", show: "\\begin{pmatrix}a&b\\\\c&d\\end{pmatrix}", insert: "\\begin{pmatrix}#?&#?\\\\#?&#?\\end{pmatrix}" },
-      {
-        label: "3 by 3 matrix",
-        show: "\\begin{pmatrix}\\cdot&\\cdot&\\cdot\\\\\\cdot&\\cdot&\\cdot\\\\\\cdot&\\cdot&\\cdot\\end{pmatrix}",
-        insert: "\\begin{pmatrix}#?&#?&#?\\\\#?&#?&#?\\\\#?&#?&#?\\end{pmatrix}",
-      },
-    ],
-  },
-  {
-    title: "Greek",
-    items: symbols(
-      "alpha beta gamma delta epsilon zeta eta theta kappa lambda mu nu xi pi rho sigma tau phi chi psi omega Gamma Delta Theta Lambda Pi Sigma Phi Psi Omega",
-    ),
-  },
-  {
-    title: "Symbols",
-    items: symbols("infty pm times cdot div ne le ge approx equiv to Rightarrow Leftrightarrow in notin subset cup cap forall exists partial nabla therefore"),
-  },
-];
-
-function symbols(names: string) {
-  return names.split(" ").map((name) => ({ label: name, show: `\\${name}`, insert: `\\${name}` }));
-}
+  ["fraction", "Fraction"], ["power", "Power"], ["subscript", "Subscript"], ["square-root", "Square root"], ["nth-root", "Root of any order"],
+  ["sum-limits", "Sum", "\\sum"], ["definite-integral", "Integral", "\\int"], ["limit-at", "Limit", "\\lim"],
+].map(([id, label, show]) => {
+  const { insert, shows } = notation(id!)!;
+  return { label: label!, show: show ?? shows, insert };
+});
 
 /** Tools for the editor in use. Empty the rest of the time. */
 export function ToolStrip() {
@@ -63,11 +30,12 @@ export function ToolStrip() {
       role="toolbar"
       aria-label={tool.kind === "math" ? "Mathematical notation" : "Text formatting"}
       data-tool="strip"
-      className="flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
+      // Relative, so that the hidden names of tools that are scrolled out of it don't widen the page.
+      className="relative flex min-w-0 items-center gap-0.5 overflow-x-auto [scrollbar-width:none]"
       // Keep the caret where it is while a tool is pressed.
       onMouseDown={(event) => event.preventDefault()}
     >
-      {tool.kind === "math" ? <MathTools insert={tool.insert} /> : <TextTools editor={tool.editor} />}
+      {tool.kind === "math" ? <MathTools insert={tool.insert} isOffered={tool.isOffered} /> : <TextTools editor={tool.editor} />}
     </div>
   );
 }
@@ -97,8 +65,19 @@ function Tool({
   );
 }
 
-function MathTools({ insert }: { insert(latex: string): void }) {
-  const more = useDisclosure();
+function MathTools({ insert, isOffered }: { insert(latex: string): void; isOffered?(notation: Notation): boolean }) {
+  const symbols = useDisclosure();
+  const button = useRef<HTMLButtonElement>(null);
+  const { open } = symbols;
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "." || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      open(button.current);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   return (
     <>
       {STRUCTURES.map((item) => (
@@ -107,38 +86,17 @@ function MathTools({ insert }: { insert(latex: string): void }) {
         </Tool>
       ))}
       <button
+        ref={button}
         type="button"
         aria-haspopup="dialog"
-        className="ml-1 h-8 shrink-0 rounded px-2 text-muted hover:bg-hover hover:text-ink"
-        {...more.trigger}
+        title={`Every symbol (${keys.symbols})`}
+        // On a narrow screen the strip is cut off, and this is the way to all the rest.
+        className="ml-1 h-8 shrink-0 rounded px-2 text-muted hover:bg-hover hover:text-ink max-sm:order-first max-sm:ml-0"
+        {...symbols.trigger}
       >
-        More
+        Symbols
       </button>
-      {more.anchor && (
-        <Popover anchor={more.anchor} onClose={more.close} align="end" className="w-80 p-3">
-          <div data-tool="strip" onMouseDown={(event) => event.preventDefault()}>
-            {MORE.map((group) => (
-              <section key={group.title} className="mb-3 last:mb-0">
-                <h3 className="mb-1 text-xs text-muted">{group.title}</h3>
-                <div className="flex flex-wrap gap-0.5">
-                  {group.items.map((item) => (
-                    <Tool
-                      key={item.label}
-                      label={item.label}
-                      onClick={() => {
-                        more.close();
-                        insert(item.insert);
-                      }}
-                    >
-                      <MathStatic latex={item.show} className={group.title === "Structures" ? "text-xs" : "text-[15px]"} />
-                    </Tool>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </div>
-        </Popover>
-      )}
+      {symbols.anchor && <SymbolPicker anchor={symbols.anchor} isOffered={isOffered} onClose={symbols.close} onPick={insert} />}
     </>
   );
 }

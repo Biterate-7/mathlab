@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 1 January 2027, after adding the dark theme and making the graphing engine part of the notebook.
+Last updated 2 January 2027, after adding the library of mathematical notation.
 
 **Mathematics can be written in words.** The words are read by a written grammar and worked out in the browser. Nothing is sent
 to a server.
@@ -11,6 +11,7 @@ to a server.
 | --- | --- |
 | Phases 1 and 2 | Notebooks, pages, blocks, autosave and calculations still work. Old notebooks open unchanged. |
 | Mathematics in words | Every operation below can be asked for in everyday words, in many different ways. Several things can be asked for at once, and what worked is kept if one can't be done. "It" is whatever is selected, or else what was last worked on. Graphs, tables, figures and answers can be changed afterwards ("hide the grid", "use smaller intervals", "as a fraction"). Anything ambiguous is asked about. While you type, the box shows how it would take the words and offers ways to finish them. |
+| Notation | 755 symbols and structures in 22 categories, typed by name (`iint`), by LaTeX command (`\iint`) or picked from a list that can be searched. The same library serves equations, calculations, graphs, the box for words and text blocks. 149 have a value in calculations and 153 work in graphs. 470 are written and typeset only, such as ∇ and ⊗, and a calculation or graph says so. See `src/lib/notation/README.md`. |
 | Diagrams | Shapes drawn freehand or with tools, which stay exact and can be moved, measured, transformed, divided and shaded. Relations such as "these sides are equal" go on holding. Bar and area models, number lines, Venn diagrams, two-way tables and probability trees. Measurements can be used in calculations, which follow the drawing. All of it can be asked for in the instruction box too. See `src/lib/diagram/README.md`. |
 | Graphs | Blocks of a page, as many as wanted, each with its own lines, sliders, view and settings. One engine draws all of them. Functions, equations, inequalities, polar and parametric curves, sequences, lists, points that can be dragged. Sliders for any letter without a value, which play together. Tables with nine kinds of fit and models of your own. Tangents, areas, strips, limits, asymptotes and points of interest. Geometry, matrices, complex numbers, nine statistical tests with intervals, click actions, and 3D. Links, files, PNG, SVG, CSV and print. They can be asked for and changed in the instruction box ("plot y = sin x", "add the derivative to this graph"). Graphs from the Graphs section, which is gone, are in a notebook called Graphs, and links to them still work. See `src/lib/grapher/README.md`. |
 | Sums | Finite sums and infinite series. Bars, running total, and shapes for a few well-known sums. Play, step, reset. |
@@ -42,6 +43,10 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 - Multiplication can be written `×`, `*`, `·`, as an x (`5 x 4`, `5x4`) or, in the box for words, "into" and "times". An x is only
   taken for a sign where the letter would make no sense, or where it stands by itself between two values; `src/lib/math/times-sign.ts` is the
   one place that decides, for words, calculations, equations and graphs alike. `5 x y` is left as the letter, and `5 x -4` in words asks.
+- Double and triple integrals: between limits, either each with its own or one pair for all of them. Without limits, over a region such as D, or round
+  a closed path, they are written and understood but have no value. In graphs the answer is numerical.
+- Names of symbols become symbols only once something shows that they are complete. `in`, `and`, `or`, `to` and other English words need a value before
+  them and a space on each side. In the box for words, names are only taken where the whole line is mathematics.
 - Integrals: only where a formula can be found. Definite integrals fall back to a labelled numerical value.
   Figures refuse infinite limits, and functions with a gap between the limits.
 - Series: convergence is decided from the form of the term by standard tests, never from partial sums. Where no test applies, the
@@ -62,7 +67,7 @@ The engine does all of it, in the browser. Each answer says whether it was *veri
 
 **Not supported.** These are recognised when asked for, and MathLab says so and offers the nearest thing it can do: differential equations,
 hypothesis tests, conditional probability, distributions other than binomial and normal, statistical charts, Taylor and Maclaurin series, the working of
-numerical methods, solving triangles (sine and cosine rule) as worked steps, polar curves, multiple integrals and vector calculus, Laplace and
+numerical methods, solving triangles (sine and cosine rule) as worked steps, polar curves, contour, surface and line integrals and other vector calculus, Laplace and
 Fourier transforms, inverse functions in one step, proofs, and explaining why something is so. Integration by substitution and
 by parts give the answer, without the working.
 
@@ -102,8 +107,8 @@ by parts give the answer, without the working.
 | Check | Result |
 | --- | --- |
 | Types, lint, production build | Pass |
-| Unit and integration | All 3188 pass |
-| Browser, production build | All 103 pass. One of them can fail on a busy computer, see below |
+| Unit and integration | All 3382 pass |
+| Browser, production build | All 114 pass. One of them can fail on a busy computer, see below |
 
 **How well words are understood.** Every phrase is said to a page of its own, and counts as done only if the right answer from the real engine
 ends up on the page.

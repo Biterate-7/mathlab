@@ -1,4 +1,5 @@
 import { timesSigns, type Piece } from "@/lib/math/times-sign";
+import { notationIn } from "@/lib/notation/registry";
 
 /**
  * Turns words and symbols into tokens the grammar understands. People write the
@@ -181,7 +182,13 @@ const TYPED: [RegExp, string][] = [
   [/\[\s*\[([^[\]]+)\]\s*[,;]\s*\[([^[\]]+)\]\s*(?:[,;]\s*\[([^[\]]+)\]\s*)?\]/g, " matrix $1; $2; $3 "], [/\[\s*([^[\];]+(?:;[^[\];]+)+)\]/g, " matrix $1 "], [/(\bmatrix [^;]+;[^;]+); (?=\s|$)/g, "$1 "],
   [/<\s*([^<>=,]+(?:,[^<>=,]+)+)>/g, "($1)"],
 ];
+/** Every Greek letter, by its name. */
+const GREEK_LETTERS = notationIn("greek").flatMap(({ char, commands }): [RegExp, string][] => {
+  const name = commands[0]?.replace(/^var/, "") ?? "";
+  return GREEK.has(name.toLowerCase()) ? [[new RegExp(char, "g"), name === name.toLowerCase() ? ` ${name} ` : ` capital ${name.toLowerCase()} `]] : [];
+});
 const SYMBOLS: [RegExp, string][] = [
+  ...GREEK_LETTERS, [/∪/g, " union "], [/∩/g, " intersection "], [/∈/g, " is an element of "], [/⊂/g, " subset of "], [/→/g, " approaches "], [/∅/g, " the empty set "], [/ℝ/g, " the real numbers "], [/ℤ/g, " the integers "],
   [/²/g, " squared "], [/³/g, " cubed "], [/⁴/g, " to the 4 "], [/[−–—]/g, "-"], [/×|·|⋅|\*/g, " times "], [/÷/g, " divided by "], [/√/g, " square root of "],
   [/π/g, " pi "], [/θ/g, " theta "], [/∞/g, " infinity "], [/≤|<=/g, " less than or equal to "], [/≥|>=/g, " greater than or equal to "], [/≠|!=/g, " not equal to "],
   [/≈/g, " approximately equal to "], [/±|\+\/-/g, " plus or minus "], [/∫/g, " integral of "], [/½/g, " 1/2 "], [/¼/g, " 1/4 "], [/¾/g, " 3/4 "], [/[’‘`]/g, "'"],
